@@ -39,6 +39,9 @@ function makeTeam(overrides: Partial<Team> = {}): Team {
   }
 }
 
+/** Every container `setup` made, so afterEach can tear down what was rendered into it. */
+const mounted: HTMLElement[] = []
+
 function setup(team: Team): { container: HTMLElement; store: Store; pm: ReturnType<typeof fakePM> } {
   const doc = createEmptyDocument('en-US')
   doc.teams.push(team)
@@ -47,6 +50,7 @@ function setup(team: Team): { container: HTMLElement; store: Store; pm: ReturnTy
   const pm = fakePM()
   const container = document.createElement('div')
   document.body.appendChild(container)
+  mounted.push(container)
   return { container, store, pm }
 }
 
@@ -85,6 +89,10 @@ function offeredTemplates(editor: HTMLElement): string[] {
 }
 
 afterEach(() => {
+  // Dispose what each test rendered, as a closing pane does: the editor's destroy() flushes its debounced change
+  // instead of leaving the timer pending. Left pending, it could fire after the file ended and jsdom was torn down,
+  // failing the run with "Node is not defined" though every test had passed (seen once on CI).
+  for (const container of mounted.splice(0)) disposeContainer(container)
   vi.useRealTimers()
   document.body.innerHTML = ''
 })
