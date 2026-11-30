@@ -4,6 +4,11 @@ All notable changes to Team Tracker are documented here, written for people usin
 
 See [CLAUDE.md](CLAUDE.md#changelog) for how and when to update this file.
 
+## [4.0.2] - 2026-11-29
+
+### Fixed
+- The Edge crash detection added in 4.0.1 never kicked in: its record was lost in the crash. It now survives, so one crash switches Reopen last to the file picker.
+
 ## [4.0.1] - 2026-11-29
 
 ### Fixed

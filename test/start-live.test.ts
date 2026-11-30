@@ -30,6 +30,13 @@ vi.mock('../src/core/fs', () => fsMocks)
 // A working key/value store: core/file-identity.ts keeps its file registry there, so one file keeps one id across opens.
 const idbData = vi.hoisted(() => new Map<string, unknown>())
 vi.mock('../src/core/idb', () => ({ idbGet: vi.fn(async (k: string) => idbData.get(k)), idbSet: vi.fn(async (k: string, v: unknown) => { idbData.set(k, v) }) }))
+// The permission-prompt crash probe is permission-probe.test.ts's; here no prompt has ever crashed.
+vi.mock('../src/core/permission-probe', () => ({
+  checkPromptCrash: vi.fn(async () => {}),
+  promptCrashHere: vi.fn(async () => null),
+  armPromptProbe: vi.fn(async () => null),
+  holdPromptProbes: vi.fn(() => () => {}),
+}))
 const dialogs = vi.hoisted(() => ({ askOlderFile: vi.fn(), askBothChanged: vi.fn(), askOtherFile: vi.fn() }))
 vi.mock('../src/ui/reconcile-dialogs', () => dialogs)
 

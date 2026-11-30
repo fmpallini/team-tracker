@@ -42,6 +42,42 @@ test('del removes the key', async () => {
   await expect(idbGet('k3')).resolves.toBeUndefined()
 })
 
+test('idbSetDurable resolves only once its transaction has committed, asking for strict durability', async () => {
+  const { idbSetDurable, idbGet } = await freshIdb()
+  // Every transaction the module opens: the durability it asked for, and whether it had committed.
+  const seen: { durability: unknown; committed: boolean }[] = []
+  const open = indexedDB.open.bind(indexedDB)
+  const spy = vi.spyOn(indexedDB, 'open').mockImplementation((...args) => {
+    const req = open(...args)
+    req.addEventListener('success', () => {
+      const db = req.result
+      const transaction = db.transaction.bind(db)
+      db.transaction = ((names: string | string[], mode?: IDBTransactionMode, opts?: IDBTransactionOptions) => {
+        const t = transaction(names, mode, opts)
+        const entry = { durability: opts?.durability, committed: false }
+        seen.push(entry)
+        t.addEventListener('complete', () => { entry.committed = true })
+        return t
+      }) as typeof db.transaction
+    })
+    return req
+  })
+  await idbSetDurable('durable', { at: 1 })
+  expect(seen).toEqual([{ durability: 'strict', committed: true }]) // committed by the time it resolved
+  await expect(idbGet('durable')).resolves.toEqual({ at: 1 })
+  spy.mockRestore()
+})
+
+test('idbKeysWithPrefix lists exactly the string keys under the prefix', async () => {
+  const { idbSet, idbKeysWithPrefix } = await freshIdb()
+  await idbSet('tt-perm-probe:a', 1)
+  await idbSet('tt-perm-probe:b', 2)
+  await idbSet('tt-perm-prompt-crash', 3)
+  await idbSet('lastHandle', 4)
+  expect((await idbKeysWithPrefix('tt-perm-probe:')).sort()).toEqual(['tt-perm-probe:a', 'tt-perm-probe:b'])
+  expect(await idbKeysWithPrefix('nothing-here:')).toEqual([])
+})
+
 test('stores non-string values (e.g. a FileSystemFileHandle-shaped object) intact', async () => {
   const { idbSet, idbGet } = await freshIdb()
   const handle = { kind: 'file', name: 'team.tmv' }

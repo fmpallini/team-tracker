@@ -63,6 +63,29 @@ export async function idbSet(key: string, value: unknown): Promise<void> {
   await withStore('readwrite', (store) => store.put(value, key))
 }
 
+/**
+ * Like `idbSet`, but resolves only once the transaction has committed with `durability: 'strict'` (flushed to disk),
+ * so the value survives the whole browser dying the next moment. `idbSet` resolves on the request's success, before the
+ * commit. And localStorage is no substitute: Chromium writes it back seconds later (up to a minute after start-up), so a
+ * browser crash in between loses it — measured on Edge and Chromium, see permission-probe.ts.
+ */
+export async function idbSetDurable(key: string, value: unknown): Promise<void> {
+  const db = await openDb()
+  await stall(new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite', { durability: 'strict' })
+    tx.objectStore(STORE_NAME).put(value, key)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'))
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'))
+  }), 'IndexedDB durable write (team-tracker)')
+}
+
+/** Every string key starting with `prefix`. */
+export async function idbKeysWithPrefix(prefix: string): Promise<string[]> {
+  const keys = await withStore<IDBValidKey[]>('readonly', (store) => store.getAllKeys(IDBKeyRange.bound(prefix, `${prefix}￿`)))
+  return keys.filter((k): k is string => typeof k === 'string')
+}
+
 export async function idbGet<T>(key: string): Promise<T | undefined> {
   const result = await withStore<T | undefined>('readonly', (store) => store.get(key))
   return result
