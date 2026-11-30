@@ -12,6 +12,8 @@ const fsMocks = vi.hoisted(() => {
     ExternalChangeError,
     writeFile: vi.fn(async (_s: unknown, _b: Uint8Array) => {}),
     downloadFallback: vi.fn(),
+    // The asking itself (prompt, or picker where the prompt crashed) is fs.ts's, covered by fs.test.ts.
+    requestWriteAccess: vi.fn(async (_h: FileSystemFileHandle) => true),
   }
 })
 vi.mock('../src/core/fs', () => fsMocks)
@@ -53,6 +55,7 @@ beforeEach(() => {
   clock = 1_000_000
   fsMocks.writeFile.mockReset().mockImplementation(async () => {})
   fsMocks.downloadFallback.mockReset()
+  fsMocks.requestWriteAccess.mockReset().mockImplementation(async () => true)
 })
 
 describe('a write the file does not need is skipped', () => {
@@ -260,23 +263,23 @@ describe('failures', () => {
   })
 
   test('a lapsed permission shows as such; re-granting clears it and writes what was waiting', async () => {
-    const queryPermission = vi.fn(async () => 'prompt')
-    const requestPermission = vi.fn(async () => 'granted')
-    const handle = { queryPermission, requestPermission } as unknown as FileSystemFileHandle
+    const handle = {} as unknown as FileSystemFileHandle
+    fsMocks.requestWriteAccess.mockResolvedValueOnce(true)
     const { store, snap } = rig({ session: { handle, name: 'f.tmv', lastModified: 1 } })
     fsMocks.writeFile.mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
     expect(await snap.writeNow('timer')).toEqual({ ok: false, reason: 'permission' })
     expect(snap.health()).toEqual({ kind: 'permission' })
 
     expect(await snap.resolveGrants()).toBe(true)
-    expect(requestPermission).toHaveBeenCalledWith({ mode: 'readwrite' })
+    expect(fsMocks.requestWriteAccess).toHaveBeenCalledWith(handle)
     expect(snap.health().kind).toBe('ok')
     expect(store.dirty).toBe(false)
     expect(fsMocks.writeFile).toHaveBeenCalledTimes(2)
   })
 
   test('resolveGrants reports false when the user declines, and the health stays on permission', async () => {
-    const handle = { queryPermission: vi.fn(async () => 'prompt'), requestPermission: vi.fn(async () => 'denied') } as unknown as FileSystemFileHandle
+    const handle = {} as unknown as FileSystemFileHandle
+    fsMocks.requestWriteAccess.mockResolvedValueOnce(false)
     const { snap } = rig({ session: { handle, name: 'f.tmv', lastModified: 1 } })
     fsMocks.writeFile.mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
     await snap.writeNow('timer')

@@ -4,6 +4,12 @@ All notable changes to Team Tracker are documented here, written for people usin
 
 See [CLAUDE.md](CLAUDE.md#changelog) for how and when to update this file.
 
+## [4.0.1] - 2026-11-29
+
+### Fixed
+- Edge can crash when you answer its file-permission prompt from Reopen last. The app now notices on the next start and says so.
+- After such a crash, Reopen last opens the file picker in the file's folder instead, until the browser's next version.
+
 ## [4.0.0] - 2026-11-27
 
 ### Changed

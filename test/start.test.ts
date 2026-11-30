@@ -7,7 +7,7 @@ import { StallError } from '../src/core/stall'
 const fsMocks = vi.hoisted(() => ({
   FilePermissionError: class FilePermissionError extends Error {},
   FileMissingError: class FileMissingError extends Error {},
-  PermissionNeedsClickError: class PermissionNeedsClickError extends Error { constructor(readonly fileName: string) { super() } },
+  PermissionNeedsClickError: class PermissionNeedsClickError extends Error { constructor(readonly fileName: string, readonly repick = false) { super() } },
   supportsFsApi: true,
   pickOpen: vi.fn(),
   pickCreate: vi.fn(),
@@ -24,6 +24,14 @@ const idbMocks = vi.hoisted(() => ({
   idbSet: vi.fn(async () => {}),
 }))
 vi.mock('../src/core/idb', () => idbMocks)
+
+const probeMocks = vi.hoisted(() => ({
+  release: vi.fn(),
+  checkPromptCrash: vi.fn(async () => {}),
+  promptCrashHere: vi.fn(async () => null as unknown),
+  holdPromptProbes: vi.fn(() => probeMocks.release),
+}))
+vi.mock('../src/core/permission-probe', () => probeMocks)
 
 const cryptoMocks = vi.hoisted(() => {
   class WrongPasswordError extends Error {}
@@ -80,6 +88,10 @@ beforeEach(() => {
   fsMocks.downloadFallback.mockReset()
   fsMocks.openFromHandle.mockReset()
   fsMocks.hasReadWriteAccess.mockReset().mockResolvedValue(false)
+  probeMocks.release.mockReset()
+  probeMocks.checkPromptCrash.mockClear()
+  probeMocks.promptCrashHere.mockReset().mockResolvedValue(null)
+  probeMocks.holdPromptProbes.mockClear()
   delete (window as unknown as { launchQueue?: unknown }).launchQueue
   idbMocks.idbGet.mockReset().mockImplementation(async () => undefined)
   idbMocks.idbSet.mockReset().mockImplementation(async () => {})
@@ -915,4 +927,82 @@ describe('remembered file and auto-reopen on startup', () => {
     expect(onOpen).toHaveBeenCalledTimes(1)
     expect((onOpen.mock.calls[0]![0] as OpenedDocument).session).toBe(picked)
   })
+})
+
+describe('where the browser\'s permission prompt crashed it', () => {
+  const lastHandle = { name: 'last.tmv' } as unknown as FileSystemFileHandle
+  const crashed = { browser: 'Microsoft Edge 158', count: 1, lastAt: 1 }
+  const note = (): HTMLElement => document.querySelector('.tt-start-crash-note') as HTMLElement
+  const hint = (): HTMLElement => document.querySelector('.tt-start-autoload-hint') as HTMLElement
+  function remember({ autoLoad = true, access = false }: { autoLoad?: boolean; access?: boolean } = {}): void {
+    idbMocks.idbGet.mockImplementation(async (key?: string) => (key === 'lastHandle' ? lastHandle : key === 'autoLoadLast' ? autoLoad : undefined))
+    fsMocks.hasReadWriteAccess.mockResolvedValue(access)
+  }
+
+  test('the start screen judges a crash left from last time as it opens', async () => {
+    showStartScreen('en-US', () => {})
+    await flush()
+    expect(probeMocks.checkPromptCrash).toHaveBeenCalled()
+  })
+
+  test('a note names the browser and says Reopen last opens the picker; the "Allow on every visit" hint gives way to it', async () => {
+    remember()
+    probeMocks.promptCrashHere.mockResolvedValue(crashed)
+    showStartScreen('en-US', () => {})
+    await flush()
+    expect(note().style.display).toBe('')
+    expect(note().textContent).toContain('Microsoft Edge 158')
+    expect(note().textContent).toContain('file picker')
+    expect(hint().style.display).toBe('none')
+  })
+
+  test('the note shows whatever the auto-reopen box says, in Portuguese too', async () => {
+    remember({ autoLoad: false })
+    probeMocks.promptCrashHere.mockResolvedValue(crashed)
+    showStartScreen('pt-BR', () => {})
+    await flush()
+    expect(note().style.display).toBe('')
+    expect(note().textContent).toContain('falha do Microsoft Edge 158')
+  })
+
+  test('no note while the browser kept the access (Reopen last needs neither prompt nor picker), nor without a crash', async () => {
+    remember({ access: true })
+    probeMocks.promptCrashHere.mockResolvedValue(crashed)
+    showStartScreen('en-US', vi.fn(), { skipAutoLoad: true })
+    await flush()
+    expect(note().style.display).toBe('none')
+    remember()
+    probeMocks.promptCrashHere.mockResolvedValue(null)
+    showStartScreen('en-US', () => {})
+    await flush()
+    expect(note().style.display).toBe('none')
+    expect(hint().style.display).toBe('')
+  })
+
+  test('an OS-launched file the picker has to open: the dialog says the picker comes next, not the browser\'s prompt', async () => {
+    const getConsumer = mockLaunchQueue()
+    fsMocks.openFromHandle.mockRejectedValue(new fsMocks.PermissionNeedsClickError('team.tmv', true))
+    showStartScreen('en-US', () => {})
+    await flush()
+    getConsumer()({ files: [{} as unknown as FileSystemFileHandle] })
+    await flush()
+    const message = document.querySelector('.tt-modal-message')?.textContent ?? ''
+    expect(message).toContain('file picker')
+    expect(message).not.toContain('The browser will then ask')
+  })
+})
+
+test('an open holds the permission probes until it has settled — mounted, or backed out of', async () => {
+  idbMocks.idbGet.mockImplementation(async () => ({}) as unknown)
+  let finish!: (v: unknown) => void
+  fsMocks.reopenLast.mockReturnValue(new Promise((r) => { finish = r }))
+  showStartScreen('en-US', () => {})
+  await flush()
+  clickByText('Reopen last…')
+  await flush()
+  expect(probeMocks.holdPromptProbes).toHaveBeenCalledTimes(1)
+  expect(probeMocks.release).not.toHaveBeenCalled()
+  finish(null) // picker cancelled
+  await flush()
+  expect(probeMocks.release).toHaveBeenCalledTimes(1)
 })

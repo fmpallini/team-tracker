@@ -1,4 +1,4 @@
-import { writeFile, forceWrite, openFromHandle, reopenLast, hasReadWriteAccess, sameEntry, pickCreate, pickOpen, readCurrent, downloadFallback, ExternalChangeError, FilePermissionError, FileMissingError, PermissionNeedsClickError, type FileSession } from '../src/core/fs'
+import { writeFile, forceWrite, openFromHandle, reopenLast, hasReadWriteAccess, requestWriteAccess, sameEntry, pickCreate, pickOpen, readCurrent, downloadFallback, ExternalChangeError, FilePermissionError, FileMissingError, PermissionNeedsClickError, type FileSession } from '../src/core/fs'
 
 function mockHandle(initialMtime: number, permission?: PermissionState) {
   let mtime = initialMtime
@@ -27,6 +27,20 @@ const idbMocks = vi.hoisted(() => ({
   idbDel: vi.fn(async (_key: string) => {}),
 }))
 vi.mock('../src/core/idb', () => idbMocks)
+
+// The probe's own logic is permission-probe.test.ts's; here only whether fs.ts asks it, and what it does with the answer.
+const probeMocks = vi.hoisted(() => ({
+  answered: vi.fn((_shown: boolean) => {}),
+  armPromptProbe: vi.fn(async () => null as ((shown: boolean) => void) | null),
+  promptCrashHere: vi.fn(async () => null as unknown),
+}))
+vi.mock('../src/core/permission-probe', () => probeMocks)
+
+beforeEach(() => {
+  probeMocks.answered.mockReset()
+  probeMocks.armPromptProbe.mockReset().mockResolvedValue(probeMocks.answered)
+  probeMocks.promptCrashHere.mockReset().mockResolvedValue(null)
+})
 
 test('writeFile ok updates lastModified', async () => {
   const { handle, getWritten } = mockHandle(1000)
@@ -163,7 +177,7 @@ test('hasReadWriteAccess only queries: granted is true, anything else false, nev
 test('openFromHandle with prompt off (auto-reopen, no click) reads an already granted file', async () => {
   const handle = mockLaunchHandle('granted')
   const result = await openFromHandle(handle, false, false)
-  expect(result.bytes).toEqual(new Uint8Array([7]))
+  expect(result!.bytes).toEqual(new Uint8Array([7]))
 })
 
 test('openFromHandle with prompt off never asks: a grant not already there is a FilePermissionError', async () => {
@@ -359,5 +373,116 @@ describe('downloadFallback', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('the permission prompt, watched, and the picker where it crashed the browser', () => {
+  const crashed = { browser: 'Microsoft Edge 158', count: 1, lastAt: 1 }
+  let picker: ReturnType<typeof vi.fn>
+  beforeEach(() => {
+    picker = vi.fn()
+    ;(window as unknown as { showOpenFilePicker: unknown }).showOpenFilePicker = picker
+  })
+  afterEach(() => {
+    delete (window as unknown as { showOpenFilePicker?: unknown }).showOpenFilePicker
+  })
+
+  test('a prompt shown is armed first and reported answered', async () => {
+    const handle = mockLaunchHandle('prompt')
+    await openFromHandle(handle)
+    expect(probeMocks.armPromptProbe).toHaveBeenCalledTimes(1)
+    expect(probeMocks.answered).toHaveBeenCalledWith(true)
+  })
+
+  test('a prompt that threw (never shown) is reported as such, so its probe goes at once', async () => {
+    const handle = mockLaunchHandle('prompt')
+    ;(handle.requestPermission as ReturnType<typeof vi.fn>).mockRejectedValueOnce(Object.assign(new Error('no click'), { name: 'SecurityError' }))
+    await openFromHandle(handle).catch(() => {})
+    expect(probeMocks.answered).toHaveBeenCalledWith(false)
+  })
+
+  test('access already there: no prompt, no probe, no picker — even where the prompt crashed', async () => {
+    probeMocks.promptCrashHere.mockResolvedValue(crashed)
+    const handle = mockLaunchHandle('granted')
+    expect((await openFromHandle(handle))!.bytes).toEqual(new Uint8Array([7]))
+    expect(probeMocks.armPromptProbe).not.toHaveBeenCalled()
+    expect(picker).not.toHaveBeenCalled()
+  })
+
+  test("where the prompt crashed: the picker opens in the file's folder instead, and the file picked there opens", async () => {
+    probeMocks.promptCrashHere.mockResolvedValue(crashed)
+    const handle = mockLaunchHandle('prompt')
+    const picked = mockLaunchHandle('granted')
+    picker.mockResolvedValue([picked])
+    const result = await openFromHandle(handle)
+    expect(handle.requestPermission).not.toHaveBeenCalled()
+    expect(probeMocks.armPromptProbe).not.toHaveBeenCalled()
+    expect(picker).toHaveBeenCalledWith(expect.objectContaining({ startIn: handle, mode: 'readwrite' }))
+    expect(result!.session.handle).toBe(picked)
+  })
+
+  test('where the prompt crashed: cancelling the picker opens nothing', async () => {
+    probeMocks.promptCrashHere.mockResolvedValue(crashed)
+    picker.mockRejectedValue(new DOMException('cancelled', 'AbortError'))
+    expect(await openFromHandle(mockLaunchHandle('prompt'))).toBeNull()
+  })
+
+  test('where the prompt crashed, with no click to open the picker from (an OS launch): a click is asked for, saying the picker will open', async () => {
+    probeMocks.promptCrashHere.mockResolvedValue(crashed)
+    picker.mockRejectedValue(Object.assign(new Error('no click'), { name: 'SecurityError' }))
+    const failure = await openFromHandle(mockLaunchHandle('prompt')).catch((e: unknown) => e)
+    expect(failure).toBeInstanceOf(PermissionNeedsClickError)
+    expect((failure as PermissionNeedsClickError).repick).toBe(true)
+  })
+
+  test('where the prompt crashed, a folder or file that is gone reads as FileMissingError', async () => {
+    probeMocks.promptCrashHere.mockResolvedValue(crashed)
+    picker.mockRejectedValue(Object.assign(new Error('gone'), { name: 'NotFoundError' }))
+    await expect(openFromHandle(mockLaunchHandle('prompt'))).rejects.toBeInstanceOf(FileMissingError)
+  })
+
+  test('the auto-reopen (prompt off) never opens the picker either', async () => {
+    probeMocks.promptCrashHere.mockResolvedValue(crashed)
+    await expect(openFromHandle(mockLaunchHandle('prompt'), false, false)).rejects.toBeInstanceOf(FilePermissionError)
+    expect(picker).not.toHaveBeenCalled()
+  })
+
+  describe('requestWriteAccess ("Grant access…" mid-session)', () => {
+    type WriteHandle = FileSystemFileHandle & { queryPermission: ReturnType<typeof vi.fn>; requestPermission: ReturnType<typeof vi.fn> }
+    const writeHandle = (state: PermissionState, request: PermissionState = 'granted'): WriteHandle => ({
+      queryPermission: vi.fn(async () => state),
+      requestPermission: vi.fn(async () => request),
+      isSameEntry: vi.fn(async () => false),
+    }) as unknown as WriteHandle
+
+    test('already granted: true without asking', async () => {
+      const handle = writeHandle('granted')
+      expect(await requestWriteAccess(handle)).toBe(true)
+      expect(handle.requestPermission).not.toHaveBeenCalled()
+    })
+
+    test('otherwise the watched prompt decides', async () => {
+      expect(await requestWriteAccess(writeHandle('prompt', 'granted'))).toBe(true)
+      expect(await requestWriteAccess(writeHandle('prompt', 'denied'))).toBe(false)
+      expect(probeMocks.armPromptProbe).toHaveBeenCalledTimes(2)
+    })
+
+    test('where the prompt crashed: picking that same file restores the grant, which follows the file', async () => {
+      probeMocks.promptCrashHere.mockResolvedValue(crashed)
+      const handle = writeHandle('prompt')
+      handle.queryPermission.mockResolvedValueOnce('prompt').mockResolvedValueOnce('granted')
+      picker.mockResolvedValue([{ isSameEntry: vi.fn(async (other: unknown) => other === handle) }])
+      expect(await requestWriteAccess(handle)).toBe(true)
+      expect(handle.requestPermission).not.toHaveBeenCalled()
+      expect(picker).toHaveBeenCalledWith(expect.objectContaining({ startIn: handle, mode: 'readwrite' }))
+    })
+
+    test('where the prompt crashed: another file picked, or the picker cancelled, grants nothing', async () => {
+      probeMocks.promptCrashHere.mockResolvedValue(crashed)
+      picker.mockResolvedValueOnce([{ isSameEntry: vi.fn(async () => false) }])
+      expect(await requestWriteAccess(writeHandle('prompt'))).toBe(false)
+      picker.mockRejectedValueOnce(new DOMException('cancelled', 'AbortError'))
+      expect(await requestWriteAccess(writeHandle('prompt'))).toBe(false)
+    })
   })
 })

@@ -1,4 +1,5 @@
 import { idbGet, idbSet } from './idb'
+import { armPromptProbe, promptCrashHere } from './permission-probe'
 
 export interface FileSession {
   handle: FileSystemFileHandle | null // null in fallback mode
@@ -30,7 +31,8 @@ export class FileMissingError extends Error {}
  * a click (a dialog's button) and calls again from inside it.
  */
 export class PermissionNeedsClickError extends Error {
-  constructor(readonly fileName: string) {
+  /** `repick`: the click will open the file picker in the file's folder, not the browser's prompt (see `openFromHandle`). */
+  constructor(readonly fileName: string, readonly repick = false) {
     super(`read-write access to ${fileName} needs a click to be asked for`)
   }
 }
@@ -73,7 +75,7 @@ async function rememberHandle(handle: FileSystemFileHandle): Promise<void> {
 }
 
 function isAbortError(e: unknown): boolean {
-  return e instanceof Error && e.name === 'AbortError'
+  return errorName(e) === 'AbortError'
 }
 
 async function readHandle(handle: FileSystemFileHandle): Promise<{ bytes: Uint8Array; lastModified: number }> {
@@ -82,9 +84,14 @@ async function readHandle(handle: FileSystemFileHandle): Promise<{ bytes: Uint8A
   return { bytes: new Uint8Array(buf), lastModified: file.lastModified }
 }
 
-export async function pickOpen(): Promise<{ session: FileSession; bytes: Uint8Array } | null> {
+/** The picker's filter. An unregistered app-specific MIME type keeps it to .tmv — see `pickOpen`. */
+const TMV_TYPES = [{ description: 'Team Tracker', accept: { 'application/vnd.teamtracker.tmv': ['.tmv'] } }]
+
+/** `startIn`: a file whose folder the picker opens in. */
+export async function pickOpen(startIn?: FileSystemHandle): Promise<{ session: FileSession; bytes: Uint8Array } | null> {
   try {
     const [handle] = await window.showOpenFilePicker({
+      ...(startIn ? { startIn } : {}),
       // A bare showOpenFilePicker() grant is read-only, so the first save then
       // has to upgrade `readwrite` from 'prompt' — and off a no-activation
       // trigger (the auto-save interval) that upgrade can't prompt and fails
@@ -96,8 +103,8 @@ export async function pickOpen(): Promise<{ session: FileSession; bytes: Uint8Ar
       // into every OS-associated extension for that type, so the picker's
       // filter ends up listing far more than .tmv. An unregistered app-
       // specific MIME type has no OS associations to merge in, keeping the
-      // filter to just the extension below.
-      types: [{ description: 'Team Tracker', accept: { 'application/vnd.teamtracker.tmv': ['.tmv'] } }],
+      // filter to .tmv alone (TMV_TYPES).
+      types: TMV_TYPES,
     })
     if (!handle) return null
     const { bytes, lastModified } = await readHandle(handle)
@@ -115,8 +122,7 @@ export async function pickCreate(suggestedName: string): Promise<FileSession | n
   try {
     const handle = await window.showSaveFilePicker({
       suggestedName,
-      // Unregistered MIME type keeps the filter to .tmv — see pickOpen above.
-      types: [{ description: 'Team Tracker', accept: { 'application/vnd.teamtracker.tmv': ['.tmv'] } }],
+      types: TMV_TYPES,
     })
     const { lastModified } = await readHandle(handle)
     // No idbSet('lastHandle') here: the picker has just created an EMPTY file,
@@ -140,11 +146,11 @@ export async function pickCreate(suggestedName: string): Promise<FileSession | n
  *
  * A lapsed grant on a handle restored from IndexedDB makes `requestPermission()`
  * below show Chromium's "Persistent Permissions" prompt ("Allow this time" /
- * "Allow on every visit" / "Don't allow"). On Edge (seen on 158) answering
- * Allow can crash the whole browser shortly after, intermittently — in a
- * plain tab as well as the installed app, so it is Edge's own bug, not this
- * page's: v2.4.6's window-controls-overlay titlebar was once thought to fix
- * it and does not. The picker's own prompt (pickOpen) has never crashed.
+ * "Allow on every visit" / "Don't allow"), which can crash Edge itself (seen on
+ * 158, in a plain tab as well as the installed app). The prompt is watched by
+ * permission-probe.ts; once it has crashed this browser at this major version,
+ * the file picker opens in the file's folder instead (it has never crashed), and
+ * whatever file the user picks there opens — null when they cancel.
  */
 export async function openFromHandle(
   handle: FileSystemFileHandle,
@@ -154,11 +160,12 @@ export async function openFromHandle(
    * auto-reopen, which runs without a click: a prompt with no user gesture either auto-denies or throws in Chromium.
    */
   prompt = true
-): Promise<{ session: FileSession; bytes: Uint8Array }> {
+): Promise<{ session: FileSession; bytes: Uint8Array } | null> {
   let permission = await handle.queryPermission({ mode: 'readwrite' })
   if (permission !== 'granted' && prompt) {
+    if (await promptCrashHere()) return repick(handle)
     try {
-      permission = await handle.requestPermission({ mode: 'readwrite' })
+      permission = await askReadWrite(handle)
     } catch (e) {
       if (errorName(e) === 'SecurityError') throw new PermissionNeedsClickError(handle.name)
       throw e
@@ -180,6 +187,56 @@ export async function openFromHandle(
   // same IndexedDB entry, so writing it straight back is a no-op round trip.
   if (persist) await rememberHandle(handle)
   return { session, bytes }
+}
+
+/**
+ * The picker in place of the prompt that crashed, opened in the file's folder; it needs a click just the same. Whether
+ * Chromium falls back to its default folder when that folder is gone, or refuses, is not documented: a NotFoundError
+ * (from the picker or from reading the picked file) reads as the file having moved, which is what it means here.
+ */
+async function repick(handle: FileSystemFileHandle): Promise<{ session: FileSession; bytes: Uint8Array } | null> {
+  try {
+    return await pickOpen(handle)
+  } catch (e) {
+    if (errorName(e) === 'SecurityError') throw new PermissionNeedsClickError(handle.name, true)
+    if (errorName(e) === 'NotFoundError') throw new FileMissingError()
+    throw e
+  }
+}
+
+/**
+ * `requestPermission`, watched (permission-probe.ts). A prompt that threw never showed (no click to ask from), so its
+ * probe goes at once; one that was answered stays armed until the open it started has settled.
+ */
+async function askReadWrite(handle: FileSystemHandle): Promise<PermissionState> {
+  const answered = await armPromptProbe()
+  try {
+    const state = await handle.requestPermission({ mode: 'readwrite' })
+    answered?.(true)
+    return state
+  } catch (e) {
+    answered?.(false)
+    throw e
+  }
+}
+
+/**
+ * Read-write access to the open file again, after the browser dropped it mid-session ("Grant access…"). Needs the
+ * click that got here. Where the prompt has crashed this browser (permission-probe.ts), the picker opens in the file's
+ * folder instead: the grant follows the file, so picking that same file restores it; another file grants nothing.
+ */
+export async function requestWriteAccess(handle: FileSystemFileHandle): Promise<boolean> {
+  if ((await handle.queryPermission({ mode: 'readwrite' })) === 'granted') return true
+  if (!(await promptCrashHere())) return (await askReadWrite(handle)) === 'granted'
+  let picked: FileSystemFileHandle | undefined
+  try {
+    ;[picked] = await window.showOpenFilePicker({ startIn: handle, mode: 'readwrite', types: TMV_TYPES })
+  } catch (e) {
+    if (isAbortError(e)) return false
+    throw e
+  }
+  if (!picked || !(await picked.isSameEntry(handle))) return false
+  return (await handle.queryPermission({ mode: 'readwrite' })) === 'granted'
 }
 
 export async function reopenLast(): Promise<{ session: FileSession; bytes: Uint8Array } | null> {
