@@ -18,6 +18,7 @@ import {
   type FileSession,
 } from '../core/fs'
 import { idbGet, idbSet } from '../core/idb'
+import { checkPromptCrash, holdPromptProbes, promptCrashHere, type PromptCrash } from '../core/permission-probe'
 import { decryptDocumentWithVersion, parsePlainWithVersion, looksLikeTmv, blobCodec, WrongPasswordError, CorruptFileError, type OpenedDoc } from '../core/crypto'
 import { createImageStore } from '../core/image-store'
 import { createEmptyDocument, SchemaTooNewError, SCHEMA_VERSION } from '../core/document'
@@ -111,6 +112,8 @@ export function showStartScreen(
     showMobileBlockScreen(container, locale)
     return
   }
+  // A permission prompt that crashed the browser last time is judged now, before anything can ask again (runs once).
+  if (supportsFsApi) void checkPromptCrash()
 
   function reportUnexpected(e: unknown): void {
     console.error(e)
@@ -225,6 +228,17 @@ export function showStartScreen(
   // for a password.
   async function openAndDecrypt(fetchResult: () => Promise<{ session: FileSession; bytes: Uint8Array } | null>): Promise<void> {
     openStarted = true
+    // A permission prompt this open shows can crash the browser after it is answered, while the document mounts
+    // (core/permission-probe.ts): its probe stays armed until this whole open has settled.
+    const release = holdPromptProbes()
+    try {
+      await fetchAndDecode(fetchResult)
+    } finally {
+      release()
+    }
+  }
+
+  async function fetchAndDecode(fetchResult: () => Promise<{ session: FileSession; bytes: Uint8Array } | null>): Promise<void> {
     let result: { session: FileSession; bytes: Uint8Array } | null
     try {
       result = await fetchWithClick(fetchResult)
@@ -263,7 +277,7 @@ export function showStartScreen(
         let answered = false
         const handle: ModalHandle = showModal({
           title: t(locale, 'open_file'),
-          body: el('p', { class: 'tt-modal-message' }, t(locale, 'start_open_launched', { name: e.fileName })),
+          body: el('p', { class: 'tt-modal-message' }, t(locale, e.repick ? 'start_open_launched_repick' : 'start_open_launched', { name: e.fileName })),
           buttons: [
             { label: t(locale, 'cancel'), icon: 'close', onClick: () => handle.close() },
             {
@@ -273,7 +287,7 @@ export function showStartScreen(
               onClick: () => {
                 answered = true
                 handle.close()
-                // Still inside the click: the permission prompt may show.
+                // Still inside the click: the permission prompt (or the picker standing in for it) may show.
                 fetchResult().then(resolve, reject)
               },
             },
@@ -460,13 +474,21 @@ export function showStartScreen(
   const autoLoadHint = el('p', { class: 'tt-start-autoload-hint' }, t(locale, 'start_auto_load_needs_grant'))
   /** Whether the browser still lets this page read and write the last file; null until the check answers. */
   let accessKept: boolean | null = null
+  /**
+   * The browser's permission prompt crashed it at this version (core/permission-probe.ts), so Reopen last opens the
+   * picker instead: the note says so whenever reopening would need that, and replaces the hint, whose "Allow on every
+   * visit" lives in the prompt no longer shown.
+   */
+  let promptCrash: PromptCrash | null = null
+  const crashNote = el('p', { class: 'tt-start-crash-note' })
   const syncAutoLoadHint = (): void => {
-    autoLoadHint.style.display = autoLoadCheckbox.checked && accessKept === false ? '' : 'none'
+    autoLoadHint.style.display = autoLoadCheckbox.checked && accessKept === false && !promptCrash ? '' : 'none'
+    crashNote.style.display = promptCrash && accessKept === false ? '' : 'none'
   }
   autoLoadCheckbox.addEventListener('change', syncAutoLoadHint)
   syncAutoLoadHint()
 
-  const reopenRow = el('div', { class: 'tt-start-reopen-row' }, reopenBtn, autoLoadRow, autoLoadHint)
+  const reopenRow = el('div', { class: 'tt-start-reopen-row' }, reopenBtn, autoLoadRow, autoLoadHint, crashNote)
   const buttonsCol = el('div', { class: 'tt-start-buttons' }, reopenRow, openBtn, createBtn, openingStatus)
   reopenBtn.style.display = 'none'
   reopenRow.style.display = 'none'
@@ -499,12 +521,13 @@ export function showStartScreen(
     reopenBtn.style.display = ''
     reopenRow.style.display = ''
     if (document.activeElement === openBtn) reopenBtn.focus()
-    accessKept = await hasReadWriteAccess(handle)
+    ;[accessKept, promptCrash] = await Promise.all([hasReadWriteAccess(handle), promptCrashHere()])
+    if (promptCrash) crashNote.textContent = t(locale, 'start_prompt_crash_note', { browser: promptCrash.browser })
     syncAutoLoadHint()
     // skipAutoLoad: this render came from closeFile() (main.ts) — the user just chose to leave this exact file, so
     // re-opening it right back would trap them. And an open the user (or the OS launch) already started wins outright.
     if (!accessKept || !autoLoadCheckbox.checked || opts?.skipAutoLoad || openStarted) return
-    let result: { session: FileSession; bytes: Uint8Array }
+    let result: { session: FileSession; bytes: Uint8Array } | null
     try {
       result = await openFromHandle(handle, false, false)
     } catch (e) {
@@ -512,6 +535,7 @@ export function showStartScreen(
       if (e instanceof FileMissingError || e instanceof FilePermissionError) return
       throw e
     }
+    if (!result) return // never without a prompt; kept for the type
     // Checked again by finishOpen (and before any password prompt): a slow read or a stalled browser storage can keep
     // this open waiting long enough for the user to open a file themselves, and that one wins.
     const superseded = (): boolean => openStarted

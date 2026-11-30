@@ -23,7 +23,7 @@
 import type { Store } from './store'
 import type { Prefs } from './types'
 import type { LivePersister } from './live-persist'
-import { writeFile, downloadFallback, ExternalChangeError, type FileSession } from './fs'
+import { writeFile, downloadFallback, requestWriteAccess, ExternalChangeError, type FileSession } from './fs'
 import { buildSnapshot, commitSnapshot, contentFingerprint, type Snapshot } from './snapshot'
 
 export type WriteReason = 'open' | 'close' | 'timer' | 'export'
@@ -257,9 +257,7 @@ export function createFileSnapshot(deps: FileSnapshotDeps): FileSnapshot {
     if (!handle) return false
     try {
       // Re-prompting a downgraded grant needs the user activation of the click that got us here.
-      let permission = await handle.queryPermission({ mode: 'readwrite' })
-      if (permission !== 'granted') permission = await handle.requestPermission({ mode: 'readwrite' })
-      if (permission !== 'granted') return false
+      if (!(await requestWriteAccess(handle))) return false
     } catch (e) {
       console.error(e)
       return false

@@ -118,7 +118,9 @@ exact command for your browser, ready to copy.
 Either way, the start screen's **Reopen last…** opens your file again, and
 ticking **Reopen this file automatically next time** skips the start screen;
 for a file to open on its own, choose "Allow on every visit" when the browser
-asks for access to it.
+asks for access to it. If that prompt ever crashes your browser (a known Edge
+fault), the app notices on the next start and, until the browser's next
+version, **Reopen last…** opens the file picker in the file's folder instead.
 
 ## Your data
 

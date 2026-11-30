@@ -1,6 +1,6 @@
 {
   "name": "team-tracker",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "homepage": "https://fmpallini.github.io/team-tracker/",
   "repository": "fmpallini/team-tracker",
   "private": true,
@@ -29,5 +29,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.72.2",
     "vitest": "^5.1.0"
+  },
+  "allowScripts": {
+    "esbuild": true
   }
 }
