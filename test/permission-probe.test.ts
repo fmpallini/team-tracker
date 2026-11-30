@@ -1,23 +1,44 @@
-import { browserKey, createPromptProbe, CRASH_KEY, PROBE_PREFIX, SETTLE_MS, type ProbeEnv, type PromptProbe } from '../src/core/permission-probe'
+import { browserKey, createPromptProbe, CLOSED_PREFIX, CRASH_KEY, PROBE_PREFIX, SETTLE_MS, type ProbeEnv, type ProbeStore, type PromptProbe } from '../src/core/permission-probe'
 
-/** A Storage over a Map, shared by every "launch" of a test like a browser profile's localStorage. */
-function fakeStorage(): Storage & { failWrites: boolean } {
+/**
+ * The durable store (IndexedDB in the app) over a Map, shared by every "launch" of a profile. `put` resolving means on
+ * disk; `hangDeletes` is a delete cut off by the page unloading (it never lands).
+ */
+function fakeStore(): ProbeStore & { data: Map<string, unknown>; hangDeletes: boolean; hangWrites: boolean } {
+  const data = new Map<string, unknown>()
+  const s = {
+    data,
+    hangDeletes: false,
+    hangWrites: false,
+    put: vi.fn(async (k: string, v: unknown) => {
+      if (s.hangWrites) return new Promise<void>(() => {})
+      data.set(k, structuredClone(v))
+    }),
+    get: vi.fn(async (k: string) => structuredClone(data.get(k))),
+    del: vi.fn(async (k: string) => {
+      if (s.hangDeletes) return new Promise<void>(() => {})
+      data.delete(k)
+    }),
+    keys: vi.fn(async (prefix: string) => [...data.keys()].filter((k) => k.startsWith(prefix))),
+  }
+  return s
+}
+
+/** localStorage over a Map. A browser crash loses what it holds (Chromium writes it back seconds later): `crash()`. */
+function fakeMarks(): Storage & { crash: () => void } {
   const m = new Map<string, string>()
   return {
-    failWrites: false,
     get length() { return m.size },
     key: (i: number) => [...m.keys()][i] ?? null,
     getItem: (k: string) => m.get(k) ?? null,
-    setItem(k: string, v: string) {
-      if (this.failWrites) throw new DOMException('quota', 'QuotaExceededError')
-      m.set(k, v)
-    },
+    setItem: (k: string, v: string) => { m.set(k, v) },
     removeItem: (k: string) => { m.delete(k) },
     clear: () => m.clear(),
+    crash: () => m.clear(),
   }
 }
 
-/** Exclusive locks only, as the probe uses them. `crash()` drops every lock it holds without settling anything — what a browser crash does. */
+/** Exclusive locks only, as the probe uses them. `crash()` drops every lock without settling anything. */
 function fakeLocks() {
   const held = new Map<string, () => void>()
   let grant = true
@@ -68,16 +89,21 @@ const EDGE_158 = { userAgent: 'x', userAgentData: { brands: [{ brand: 'Not?A_Bra
 const EDGE_159 = { userAgent: 'x', userAgentData: { brands: [{ brand: 'Microsoft Edge', version: '159' }, { brand: 'Chromium', version: '159' }] } } as unknown as Navigator
 const CHROME_158 = { userAgent: 'x', userAgentData: { brands: [{ brand: 'Google Chrome', version: '158' }, { brand: 'Chromium', version: '158' }] } } as unknown as Navigator
 
+/** Lets every pending promise callback run. */
+const settle = async (): Promise<void> => { for (let i = 0; i < 5; i++) await Promise.resolve() }
+
 /** One "browser profile": storage and locks outlive a launch; each `launch()` is a fresh page load. */
 function profile() {
-  const storage = fakeStorage()
+  const store = fakeStore()
+  const marks = fakeMarks()
   const lockMgr = fakeLocks()
   const timers = fakeTimers()
   let nav: Navigator = EDGE_158
   let ids = 0
   const pageHides: (() => void)[] = []
   const launch = (overrides: Partial<ProbeEnv> = {}): PromptProbe => createPromptProbe({
-    storage: () => storage,
+    store: () => store,
+    marks: () => marks,
     locks: () => lockMgr.locks,
     nav: () => nav,
     now: timers.now,
@@ -88,10 +114,13 @@ function profile() {
     ...overrides,
   })
   return {
-    storage, lockMgr, timers, launch,
+    store, marks, lockMgr, timers, launch,
     setNav: (n: Navigator) => { nav = n },
     pageHide: () => { for (const fn of pageHides.splice(0)) fn() },
-    probeKeys: () => Array.from({ length: storage.length }, (_, i) => storage.key(i)!).filter((k) => k.startsWith(PROBE_PREFIX)),
+    /** The whole browser dies: no pagehide, every lock gone, localStorage not yet written back lost; IndexedDB kept. */
+    crash: () => { lockMgr.crash(); marks.crash() },
+    probeKeys: () => [...store.data.keys()].filter((k) => k.startsWith(PROBE_PREFIX)),
+    crashRecord: () => store.data.get(CRASH_KEY),
   }
 }
 
@@ -120,32 +149,26 @@ describe('browserKey: brand and major version, nothing finer', () => {
 })
 
 describe('arming a probe', () => {
-  test('takes the lock, then writes the key naming the browser', async () => {
+  test('takes the lock, then writes the record durably, before the prompt may show', async () => {
     const p = profile()
-    const probe = p.launch()
-    expect(await probe.arm()).not.toBeNull()
+    expect(await p.launch().arm()).not.toBeNull()
     const [key] = p.probeKeys()
     expect(key).toBe(`${PROBE_PREFIX}p1`)
     expect(p.lockMgr.held.has(key!)).toBe(true)
-    expect(JSON.parse(p.storage.getItem(key!)!)).toEqual({ browser: 'Microsoft Edge 158', at: 0 })
+    expect(p.store.data.get(key!)).toEqual({ browser: 'Microsoft Edge 158', at: 0 })
+    // the lock was asked for before the record was written
+    expect(p.lockMgr.locks.request).toHaveBeenCalled()
+    expect((p.lockMgr.locks.request as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(p.store.put).mock.invocationCallOrder[0]!)
   })
 
-  test('no Web Locks or no storage: null, nothing written (the prompt goes ahead unwatched)', async () => {
+  test('no Web Locks or no store: null, nothing written (the prompt goes ahead unwatched)', async () => {
     const p = profile()
     expect(await p.launch({ locks: () => null }).arm()).toBeNull()
-    expect(await p.launch({ storage: () => null }).arm()).toBeNull()
+    expect(await p.launch({ store: () => null }).arm()).toBeNull()
     expect(p.probeKeys()).toEqual([])
   })
 
-  test('storage refusing the write: null, and the lock is handed back', async () => {
-    const p = profile()
-    p.storage.failWrites = true
-    expect(await p.launch().arm()).toBeNull()
-    await Promise.resolve()
-    expect(p.lockMgr.held.size).toBe(0)
-  })
-
-  test('a lock that is never granted: null after the deadline, no key written', async () => {
+  test('a lock that is never granted: null after the deadline, nothing written', async () => {
     const p = profile()
     p.lockMgr.neverGrant()
     const armed = p.launch().arm()
@@ -153,22 +176,33 @@ describe('arming a probe', () => {
     expect(await armed).toBeNull()
     expect(p.probeKeys()).toEqual([])
   })
+
+  test('a write that never lands: null after its deadline, and the lock is handed back', async () => {
+    const p = profile()
+    p.store.hangWrites = true
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await p.launch().arm()).toBeNull() // stall.ts's real 1.5 s deadline
+    await settle()
+    expect(p.lockMgr.held.size).toBe(0)
+    error.mockRestore()
+  })
 })
 
-describe('a probe stays armed through the open and goes once it settles', () => {
-  test('answered and no open holding it: removed SETTLE_MS later, lock released', async () => {
+describe('a probe stays armed through the open and ends once it settles', () => {
+  test('answered and no open holding it: ended SETTLE_MS later — record deleted, mark gone, lock released', async () => {
     const p = profile()
     const answered = (await p.launch().arm())!
     answered(true)
     p.timers.advance(SETTLE_MS - 1)
     expect(p.probeKeys()).toHaveLength(1)
     p.timers.advance(1)
+    await settle()
     expect(p.probeKeys()).toEqual([])
-    await Promise.resolve()
+    expect(p.marks.length).toBe(0)
     expect(p.lockMgr.held.size).toBe(0)
   })
 
-  test('not answered yet: never settles, however long the prompt stays up', async () => {
+  test('not answered yet: never ends, however long the prompt stays up', async () => {
     const p = profile()
     await p.launch().arm()
     p.timers.advance(10 * SETTLE_MS)
@@ -185,23 +219,26 @@ describe('a probe stays armed through the open and goes once it settles', () => 
     expect(p.probeKeys()).toHaveLength(1)
     release()
     p.timers.advance(SETTLE_MS)
+    await settle()
     expect(p.probeKeys()).toEqual([])
   })
 
-  test('a prompt that never showed (it threw): removed at once', async () => {
+  test('a prompt that never showed (it threw): ended at once', async () => {
     const p = profile()
     const answered = (await p.launch().arm())!
     answered(false)
+    await settle()
     expect(p.probeKeys()).toEqual([])
   })
 
-  test('pagehide (the page went away normally): every probe removed at once, armed or settling', async () => {
+  test('the lock is handed back only once the record is gone: no tab ever sees a live probe with its lock free', async () => {
     const p = profile()
-    const probe = p.launch()
-    await probe.arm()
-    ;(await probe.arm())!(true)
-    p.pageHide()
-    expect(p.probeKeys()).toEqual([])
+    p.store.hangDeletes = true
+    const answered = (await p.launch().arm())!
+    answered(false)
+    await settle()
+    expect(p.probeKeys()).toHaveLength(1)
+    expect(p.lockMgr.held.size).toBe(1)
   })
 
   test('settling twice or releasing a hold twice changes nothing', async () => {
@@ -214,48 +251,70 @@ describe('a probe stays armed through the open and goes once it settles', () => 
     answered(true)
     answered(true)
     p.timers.advance(SETTLE_MS)
+    await settle()
     expect(p.probeKeys()).toEqual([])
   })
 })
 
 describe('the next launch learns from a probe a crash left behind', () => {
+  /** A prompt is up when the whole browser dies. */
   async function crashMidPrompt(p: ReturnType<typeof profile>): Promise<void> {
     await p.launch().arm()
-    p.lockMgr.crash() // the browser died: no pagehide, no settle, every lock gone
+    p.crash()
   }
 
-  test('a leftover probe with its lock free is a crash: recorded for that browser version, probe removed', async () => {
+  test('a probe left with its lock free and no closed mark is a crash: recorded for that browser version, probe removed', async () => {
     const p = profile()
     p.timers.advance(5_000)
     await crashMidPrompt(p)
-    const next = p.launch()
-    expect(await next.crashHere()).toEqual({ browser: 'Microsoft Edge 158', count: 1, lastAt: 5_000 })
+    expect(await p.launch().crashHere()).toEqual({ browser: 'Microsoft Edge 158', count: 1, lastAt: 5_000 })
     expect(p.probeKeys()).toEqual([])
   })
 
-  test('a crash after the answer, while the document mounted, is caught the same way', async () => {
+  test('a crash after the answer, while the document mounts, is caught the same way', async () => {
     const p = profile()
     const probe = p.launch()
     probe.hold() // the open never lets go: the browser dies while it mounts
     ;(await probe.arm())!(true)
-    p.lockMgr.crash()
+    p.crash()
     expect(await p.launch().crashHere()).toMatchObject({ browser: 'Microsoft Edge 158' })
+  })
+
+  test('a crash in the settle window after a normal answer is still a crash', async () => {
+    const p = profile()
+    ;(await p.launch().arm())!(true)
+    p.timers.advance(SETTLE_MS - 1)
+    p.crash()
+    expect(await p.launch().crashHere()).not.toBeNull()
+  })
+
+  test('the window closed normally (pagehide) with the delete cut off by the unload: the closed mark says so, nothing recorded', async () => {
+    const p = profile()
+    p.store.hangDeletes = true
+    ;(await p.launch().arm())!(true)
+    p.pageHide()
+    p.lockMgr.crash() // the page is gone: its locks with it (the browser itself lives on and keeps localStorage)
+    p.store.hangDeletes = false
+    expect(await p.launch().crashHere()).toBeNull()
+    expect(p.crashRecord()).toBeUndefined()
+    expect(p.probeKeys()).toEqual([]) // cleaned up, and its mark with it
+    expect(p.marks.length).toBe(0)
   })
 
   test('a probe whose lock another tab still holds (mid-prompt there) is left alone', async () => {
     const p = profile()
     await p.launch().arm() // tab A, prompt up
-    const tabB = p.launch()
-    expect(await tabB.crashHere()).toBeNull()
+    expect(await p.launch().crashHere()).toBeNull() // tab B
     expect(p.probeKeys()).toHaveLength(1)
   })
 
-  test('a probe settled normally leaves nothing to learn', async () => {
+  test('a probe that ended normally leaves nothing to learn', async () => {
     const p = profile()
     ;(await p.launch().arm())!(true)
     p.timers.advance(SETTLE_MS)
+    await settle()
     expect(await p.launch().crashHere()).toBeNull()
-    expect(p.storage.getItem(CRASH_KEY)).toBeNull()
+    expect(p.crashRecord()).toBeUndefined()
   })
 
   test('minor updates keep it in force; the next major version tries the prompt again', async () => {
@@ -268,7 +327,7 @@ describe('the next launch learns from a probe a crash left behind', () => {
     expect(await p.launch().crashHere()).toBeNull()
   })
 
-  test('another browser sharing nothing but the record format is not affected by it', async () => {
+  test('another browser is not affected by it', async () => {
     const p = profile()
     await crashMidPrompt(p)
     p.setNav(CHROME_158)
@@ -281,7 +340,7 @@ describe('the next launch learns from a probe a crash left behind', () => {
     await crashMidPrompt(p) // a later page load of the same browser arms and crashes again (e.g. a double-clicked file)
     p.setNav(EDGE_159)
     expect(await p.launch().crashHere()).toBeNull()
-    expect(JSON.parse(p.storage.getItem(CRASH_KEY)!)).toMatchObject({ browser: 'Microsoft Edge 158', count: 2 })
+    expect(p.crashRecord()).toMatchObject({ browser: 'Microsoft Edge 158', count: 2 })
     await crashMidPrompt(p) // 159 crashes too
     expect(await p.launch().crashHere()).toEqual(expect.objectContaining({ browser: 'Microsoft Edge 159', count: 1 }))
   })
@@ -291,10 +350,7 @@ describe('the next launch learns from a probe a crash left behind', () => {
     await crashMidPrompt(p)
     p.lockMgr.hangQuery()
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const stuck = p.launch()
-    const answer = stuck.crashHere()
-    await new Promise((r) => setTimeout(r, 2_100)) // stall.ts's real deadline
-    expect(await answer).toBeNull()
+    expect(await p.launch().crashHere()).toBeNull() // stall.ts's real 2 s deadline
     expect(p.probeKeys()).toHaveLength(1)
     error.mockRestore()
   })
@@ -311,9 +367,18 @@ describe('the next launch learns from a probe a crash left behind', () => {
 
   test('an unreadable leftover probe is removed without recording anything', async () => {
     const p = profile()
-    p.storage.setItem(`${PROBE_PREFIX}junk`, '{not json')
+    p.store.data.set(`${PROBE_PREFIX}junk`, 'not a probe')
     expect(await p.launch().crashHere()).toBeNull()
     expect(p.probeKeys()).toEqual([])
-    expect(p.storage.getItem(CRASH_KEY)).toBeNull()
+    expect(p.crashRecord()).toBeUndefined()
+  })
+
+  test('closed marks whose probe is already gone are swept', async () => {
+    const p = profile()
+    p.marks.setItem(`${CLOSED_PREFIX}old`, '1')
+    p.marks.setItem('unrelated', 'kept')
+    await p.launch().check()
+    expect(p.marks.getItem(`${CLOSED_PREFIX}old`)).toBeNull()
+    expect(p.marks.getItem('unrelated')).toBe('kept')
   })
 })
