@@ -230,6 +230,93 @@ describe('buildSwitcher favorite dedupe vs the row cap', () => {
   })
 })
 
+describe('buildSwitcher notes', () => {
+  /** Alpha: Carla has "Career plan"; team folder "Planning" holds "Q1 kickoff". Beta: José has "Career notes", Beta tree has "Career roadmap". */
+  function notesDoc(): Doc {
+    const doc = twoTeamDoc()
+    const [a, b] = doc.teams as [Doc['teams'][number], Doc['teams'][number]]
+    a.stakeholders[0]!.name = 'Mei Chen'
+    a.stakeholders[0]!.notePages = [{ id: 'n-career', title: 'Career plan', body: '', order: 0 }]
+    a.noteTree = [
+      { id: 'f-plan', kind: 'folder', title: 'Planning', parentId: null, order: 0, body: '' },
+      { id: 'n-kick', kind: 'note', title: 'Q1 kickoff', parentId: 'f-plan', order: 0, body: '' },
+    ]
+    b.members[0]!.notePages = [{ id: 'n-jcareer', title: 'Career notes', body: '', order: 0 }]
+    b.noteTree = [{ id: 'n-road', kind: 'note', title: 'Career roadmap', parentId: null, order: 0, body: '' }]
+    return doc
+  }
+
+  test("query 'career' lists Mei Chen › Career plan in Current team with its noteId", () => {
+    const rows = rowsOf(notesDoc(), 'career', 'current')
+    const row = rows.find((r) => r.label === 'Mei Chen › Career plan')
+    expect(row).toBeDefined()
+    expect(row!.teamId).toBe('a')
+    expect(row!.ref).toEqual({ kind: 'person', personId: 'p-carla', group: 'stakeholders', noteId: 'n-career' })
+  })
+
+  test('a team note matches on its title or its folder path and opens as a general note', () => {
+    const doc = notesDoc()
+    for (const q of ['kickoff', 'planning']) {
+      const row = rowsOf(doc, q, 'current').find((r) => r.ref.kind === 'general' && r.ref.noteId === 'n-kick')
+      expect(row?.label).toBe('General notes › Q1 kickoff')
+      expect(row?.teamId).toBe('a')
+    }
+  })
+
+  test('empty query lists no notes', () => {
+    const sections = buildSwitcher(notesDoc(), '', 'en-US', TODAY)
+    const refs = sections.flatMap((s) => s.rows.map((r) => r.ref))
+    expect(refs.some((r) => 'noteId' in r && r.noteId !== undefined)).toBe(false)
+  })
+
+  test('notes from another team appear under Other teams with a badge', () => {
+    const others = rowsOf(notesDoc(), 'career', 'others')
+    const person = others.find((r) => r.ref.kind === 'person' && r.ref.noteId === 'n-jcareer')
+    const team = others.find((r) => r.ref.kind === 'general' && r.ref.noteId === 'n-road')
+    expect(person?.teamId).toBe('b')
+    expect(person?.teamBadge).toBe('🅱️ Beta')
+    expect(team?.label).toBe('General notes › Career roadmap')
+    expect(team?.teamId).toBe('b')
+  })
+
+  test('the fixed Team notes entry is not a note row', () => {
+    const doc = notesDoc()
+    const rows = rowsOf(doc, 'team notes', 'current')
+    expect(rows.some((r) => r.ref.kind === 'general' && r.ref.noteId !== undefined)).toBe(false)
+  })
+
+  test('module rows come before note rows', () => {
+    const rows = rowsOf(notesDoc(), 'mei', 'current')
+    const i = rows.findIndex((r) => r.ref.kind === 'person' && r.ref.noteId === undefined)
+    const j = rows.findIndex((r) => r.ref.kind === 'person' && r.ref.noteId === 'n-career')
+    expect(i).toBeGreaterThanOrEqual(0)
+    expect(j).toBeGreaterThan(i)
+  })
+
+  test('a shown favorite note drops its twin from Current team', () => {
+    const doc = notesDoc()
+    toggleFavorite(doc, { teamId: 'a', ref: { kind: 'person', personId: 'p-carla', group: 'stakeholders', noteId: 'n-career' } })
+    const sections = buildSwitcher(doc, 'career', 'en-US', TODAY)
+    const all = sections.flatMap((s) => s.rows).filter((r) => r.ref.kind === 'person' && r.ref.noteId === 'n-career')
+    expect(all).toHaveLength(1)
+    expect(all[0]!.favorite).toBeDefined()
+  })
+
+  test('cap still 20 with many matching notes', () => {
+    const doc = notesDoc()
+    const a = doc.teams[0]!
+    const b = doc.teams[1]!
+    for (let i = 0; i < 30; i++) {
+      a.noteTree!.push({ id: `a${i}`, kind: 'note', title: `Career ${i}`, parentId: null, order: i + 1, body: '' })
+      b.noteTree!.push({ id: `b${i}`, kind: 'note', title: `Career ${i}`, parentId: null, order: i + 1, body: '' })
+    }
+    const sections = buildSwitcher(doc, 'career', 'en-US', TODAY)
+    expect(sections.flatMap((s) => s.rows).length).toBeLessThanOrEqual(SWITCHER_MAX_ROWS)
+    expect(sections.find((s) => s.id === 'current')!.total).toBeGreaterThan(30)
+    expect(sections.find((s) => s.id === 'others')!.rows.length).toBeGreaterThanOrEqual(4)
+  })
+})
+
 describe('matchCommands', () => {
   const list = [{ label: 'Add risk' }, { label: 'Add task' }, { label: 'Configurações' }]
 

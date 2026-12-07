@@ -2,13 +2,14 @@
 // sections (Favorites → Due dates → Current team → Other teams), matching,
 // dedupe and the 20-row allocation. No DOM, no store: callers pass the Doc.
 // ui/palette.ts only renders what this returns.
-import type { Doc, Favorite, ModuleRef } from './types'
+import type { Doc, Favorite, ModuleRef, Team } from './types'
 import { findTeam, teamLabel } from './document'
 import { t, type Locale } from './i18n'
 import { collectDueItems, dueItemLabel, dueRelativeLabel } from './due'
 import { favoriteKey, liveFavorites } from './favorites'
 import { buildModuleItems, titleFor } from './module-items'
-import { normalize } from './search'
+import { normalize, teamRefCandidates } from './search'
+import { TEAM_MAIN_NOTE } from './notes'
 
 export const SWITCHER_MAX_ROWS = 20
 export const SWITCHER_MIN_PER_SECTION = 4
@@ -89,6 +90,30 @@ export function matchCommands<T extends { label: string }>(commands: readonly T[
   })
 }
 
+/**
+ * The notes of a team that a non-empty query finds, after its module rows: a person's extra notes
+ * (`Mei Chen › Career plan`) and the team's tree notes (`General notes › Q1 kickoff`). Matched on the
+ * note's title and its path (folder chain / owner), so "planning" finds a note inside that folder.
+ * Never the fixed Main / Team notes: the person and General notes module rows already reach those.
+ * No query, no note rows: an empty box stays about places.
+ */
+function noteRows(doc: Doc, team: Team, words: string[], locale: Locale): { label: string; ref: ModuleRef }[] {
+  if (words.length === 0) return []
+  const cands = teamRefCandidates(team, locale)
+  const rows: { label: string; ref: ModuleRef }[] = []
+  for (const c of cands.personNotes) {
+    if (c.personId === undefined || c.group === undefined || !matches(words, team.name, `${c.title} ${c.path}`)) continue
+    const ref: ModuleRef = { kind: 'person', personId: c.personId, group: c.group, noteId: c.id }
+    rows.push({ label: titleFor(doc, { teamId: team.id, ref }, locale), ref })
+  }
+  for (const c of cands.teamNotes) {
+    if (c.id === TEAM_MAIN_NOTE || !matches(words, team.name, `${c.title} ${c.path}`)) continue
+    const ref: ModuleRef = { kind: 'general', noteId: c.id }
+    rows.push({ label: titleFor(doc, { teamId: team.id, ref }, locale), ref })
+  }
+  return rows
+}
+
 export function buildSwitcher(doc: Doc, query: string, locale: Locale, today: string): SwitcherSection[] {
   const words = queryWords(query)
   const active = doc.nav.activeTeamId === null ? undefined : findTeam(doc, doc.nav.activeTeamId)
@@ -122,6 +147,8 @@ export function buildSwitcher(doc: Doc, query: string, locale: Locale, today: st
       if (!matches(words, active.name, item.label)) continue
       currentMatches.push({ label: item.label, teamId: active.id, ref: item.ref })
     }
+    // Note rows go through the same favorite dedupe below: they carry no itemId, so a shown favorite twin drops them.
+    for (const item of noteRows(doc, active, words, locale)) currentMatches.push({ label: item.label, teamId: active.id, ref: item.ref })
   }
 
   // 4. Other teams: only once there is a query (or when no team is active, so the box is never blank).
@@ -131,6 +158,9 @@ export function buildSwitcher(doc: Doc, query: string, locale: Locale, today: st
       if (team.id === active?.id) continue
       for (const item of buildModuleItems(team, locale)) {
         if (!matches(words, team.name, item.label)) continue
+        otherRows.push({ label: item.label, teamId: team.id, ref: item.ref, teamBadge: teamLabel(team) })
+      }
+      for (const item of noteRows(doc, team, words, locale)) {
         otherRows.push({ label: item.label, teamId: team.id, ref: item.ref, teamBadge: teamLabel(team) })
       }
     }
