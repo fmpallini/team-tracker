@@ -2215,6 +2215,9 @@ select option { background: var(--bg); color: var(--fg); }
 /* The 1:1 status, plain text right beside the New 1:1 button (the edit button opens its fields). */
 .tt-person-cadence { display: flex; flex-direction: column; margin-right: var(--sp-2); white-space: nowrap; font-size: .75rem; line-height: 1.2; color: var(--muted); }
 .tt-person-cadence.overdue { color: var(--danger-text); }
+/* Under the header: the notes side list (ui/notes-list.ts), then the editor. */
+.tt-person-notes-body { flex: 1; min-height: 0; display: flex; }
+.tt-person-notes-editor-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tt-person-notes .tt-editor { flex: 1; }
 
 /* Preferences modal */

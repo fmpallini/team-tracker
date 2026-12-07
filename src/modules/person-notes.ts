@@ -1,11 +1,13 @@
 // src/modules/person-notes.ts — notes editor for a single person
 // (stakeholder or member). Mirrors src/modules/daily-notes.ts's editor +
-// atref + template-picker wiring, but persists into `person.notes` and
-// additionally has to cope with the person being deleted (from the people
-// tree, possibly in the *other* pane) while this module is mounted.
-import type { Loc, Person, Team } from '../core/types'
+// atref + template-picker wiring, but persists into `person.notes` (Main) or
+// one of the person's extra notes (`person.notePages`, picked by the ref's
+// `noteId`), with the side list of those notes beside the editor. It
+// additionally has to cope with the person, or the open note, being deleted
+// (from the people tree or the other pane's list) while this module is mounted.
+import type { Loc, Person, PersonNote, Team } from '../core/types'
 import { t, todayIso } from '../core/i18n'
-import { focusPaneBar, NEW_ONE_ON_ONE_EVENT, type ModuleCtx } from '../ui/panes'
+import { focusPaneBar, NEW_ONE_ON_ONE_EVENT, requestNewOneOnOne, type ModuleCtx } from '../ui/panes'
 import { createModuleEditor } from '../ui/rich-editor'
 import { findTeam as docFindTeam } from '../core/document'
 import { scopeAffects, type Section } from '../core/scope'
@@ -21,6 +23,16 @@ import { buildOneOnOne } from '../core/one-on-one'
 import { effectiveCadenceDays, isIsoDate, oneOnOneOverdueDays } from '../core/cadence'
 import { diffDays } from '../core/date'
 import { isOneOnOneCandidate } from '../core/templates'
+import { addPersonNote, findPersonNote, personNotes, placePersonNote, removePersonNote, resolveNoteLoc } from '../core/notes'
+import { createNotesList, type NotesListRow } from '../ui/notes-list'
+import { openNoteNameModal } from '../ui/note-name-modal'
+import { showContextMenu, type ContextMenuItem } from '../ui/context-menu'
+import { icon } from '../ui/icons'
+import { deleteInTeamWithUndo } from '../core/undo-delete'
+import { offerUndoToast } from '../ui/undo-toast'
+
+/** The side list's id for the Main row (its callbacks speak null for it; note ids are UUIDs, so no clash). */
+const MAIN_ROW = 'main'
 
 export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc, ctx: ModuleCtx) => {
   if (loc.ref.kind !== 'person') return // registered only for 'person'; defensive
@@ -35,15 +47,26 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     return findTeam()?.[group].find((p) => p.id === personId)
   }
 
-  function showNotFound(): void {
+  function showPlaceholder(text: string): void {
     container.innerHTML = ''
-    container.appendChild(el('div', { class: 'tt-pane-placeholder' }, t(lc, 'toast_person_not_found')))
+    container.appendChild(el('div', { class: 'tt-pane-placeholder' }, text))
   }
 
   const person = findPerson()
   if (!person) {
-    showNotFound()
+    showPlaceholder(t(lc, 'toast_person_not_found'))
     return
+  }
+  // undefined = Main (`person.notes`). ui/panes.ts's renderBody resolves a stale noteId before mounting, so a
+  // missing note here only comes from a caller that skipped it; Main is what that loc resolves to anyway.
+  const noteId = loc.ref.noteId !== undefined && findPersonNote(person, loc.ref.noteId) ? loc.ref.noteId : undefined
+  const isMain = noteId === undefined
+  /** This person's note `id` (undefined = Main) as a loc. */
+  function locFor(id: string | undefined): Loc {
+    return { teamId, ref: id === undefined ? { kind: 'person', personId, group } : { kind: 'person', personId, group, noteId: id } }
+  }
+  function findNote(p: Person | undefined): PersonNote | undefined {
+    return p && noteId !== undefined ? findPersonNote(p, noteId) : undefined
   }
 
   const headerTitleEl = el('span', { class: 'tt-person-header-title' })
@@ -58,8 +81,14 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
   renderIdentity(person)
 
   const headerBadgeSlot = el('div', {})
-  const initialChip = createModuleBacklinksChip(ctx, teamId, 'person', personId)
-  if (initialChip) headerBadgeSlot.appendChild(initialChip)
+  // Main keeps the person's chip (mentions of them); another note shows mentions of that note.
+  function renderBacklinks(): void {
+    const chip = noteId === undefined
+      ? createModuleBacklinksChip(ctx, teamId, 'person', personId)
+      : createModuleBacklinksChip(ctx, teamId, 'pnote', noteId)
+    headerBadgeSlot.replaceChildren(...(chip ? [chip] : []))
+  }
+  renderBacklinks()
 
   // The header's edit button and the 1:1 status line both open this.
   function openEdit(): void {
@@ -94,12 +123,15 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     onclick: openEdit,
   })
 
-  // A labelled button, like "+ Person": the 1:1 is this page's main action.
-  const oneOnOneBtn = el(
-    'button',
-    { class: 'tt-btn tt-btn-primary tt-action tt-person-header-one-on-one-btn', type: 'button', title: t(lc, 'person_new_one_on_one_title'), onclick: () => newOneOnOne() },
-    t(lc, 'person_new_one_on_one_btn')
-  )
+  // A labelled button, like "+ Person": the 1:1 is Main's main action. Only Main has it: a 1:1 block lives
+  // in Main, so on another note Alt+O goes there first (onNewOneOnOneEvent).
+  const oneOnOneBtn = isMain
+    ? el(
+      'button',
+      { class: 'tt-btn tt-btn-primary tt-action tt-person-header-one-on-one-btn', type: 'button', title: t(lc, 'person_new_one_on_one_title'), onclick: () => newOneOnOne() },
+      t(lc, 'person_new_one_on_one_btn')
+    )
+    : null
 
   // "Last 1:1: 3 days ago" over "Every 14 days", red once the next one is late.
   // Plain text: the edit button beside it opens the same dialog.
@@ -144,17 +176,23 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
   )
 
   const bundle = createModuleEditor(ctx, teamId, {
-    initialMd: person.notes,
+    initialMd: findNote(person)?.body ?? person.notes,
     // Person notes are for the person: Shared templates (scope 'any': Meeting, Decision, …) belong to the shared notes and items.
     templateScopes: ['personal'],
     personName: () => findPerson()?.name,
     onEscape: () => focusPaneBar(container),
     onChange: (md) => {
+      // Checked before the update too: the editor's dispose() flushes a pending change, and when that runs
+      // because the note (or person) is gone, an empty update would still mark the file dirty for nothing.
+      const exists = (p: Person | undefined): boolean => !!p && (isMain || !!findPersonNote(p, noteId))
+      if (!exists(findPerson())) return
       ctx.store.update((d) => {
         const tm = docFindTeam(d, teamId)
         const p = tm?.[group].find((pp) => pp.id === personId)
         if (!p) return
-        p.notes = md
+        const note = findNote(p)
+        if (note) note.body = md
+        else if (isMain) p.notes = md
         // 'notes', not 'people': a person's notes are note content, same
         // bucket as daily/general notes. people-tree watches 'people' and
         // renders only name/role/hierarchy — none of it derived from notes —
@@ -169,10 +207,13 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
   // Unlike src/modules/daily-notes.ts's calendar-marks refresh, the notes
   // editor's *content* is deliberately never rebuilt from a live store
   // subscription (that would clobber the user's caret on every unrelated
-  // change elsewhere in the doc) — the one exception is the person being
-  // deleted out from under this pane (e.g. from the people tree in the other
-  // split), which this module must detect and degrade to a placeholder
-  // rather than keep showing/editing a ghost record.
+  // change elsewhere in the doc); only the header and the side list re-render.
+  // Switching notes is a navigation (openInPane), which remounts this module
+  // with a fresh editor — so the editor's own undo stack (ui/editor-undo.ts)
+  // never carries one note's history into another. The exceptions are the
+  // person or the open note being deleted out from under this pane (e.g. from
+  // the people tree or the list in the other split), which this module must
+  // detect rather than keep showing/editing a ghost record.
   // `torn` and `stopDayWatch` are declared ahead of the New 1:1 listener and
   // the store subscription that read them, so neither can hit them uninitialised.
   let torn = false
@@ -205,7 +246,174 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
       if (p) p.lastOneOnOne = todayIso()
     }, { teamId, sections: ['people'] })
   }
-  container.addEventListener(NEW_ONE_ON_ONE_EVENT, newOneOnOne)
+
+  /**
+   * NEW_ONE_ON_ONE_EVENT (Alt+O). On Main it runs the 1:1 here. On another note the 1:1 belongs in Main, so
+   * this pane navigates there and the event is dispatched again: the navigation tears this instance down
+   * (withDisposal) and mounts Main into the same container synchronously (ui/panes.ts's renderBody), and
+   * it is that new instance's listener, not this closure (its editor already disposed), that must run it.
+   * `torn` tells the two outcomes apart: set by the teardown when the navigation went through; still clear
+   * when openInPane refused because the other pane already shows Main, in which case it moved focus there
+   * and the event goes to that pane instead. Neither path can loop: both targets are on Main.
+   */
+  function onNewOneOnOneEvent(): void {
+    if (isMain) {
+      newOneOnOne()
+      return
+    }
+    if (torn || ctx.store.readOnly) return
+    ctx.pm.openInPane(ctx.paneIdx, locFor(undefined))
+    if (torn) container.dispatchEvent(new CustomEvent(NEW_ONE_ON_ONE_EVENT))
+    else if (ctx.store.doc.nav.focusedPane !== ctx.paneIdx) requestNewOneOnOne(ctx.store.doc.nav.focusedPane)
+  }
+  container.addEventListener(NEW_ONE_ON_ONE_EVENT, onNewOneOnOneEvent)
+
+  // --- side list ---------------------------------------------------------------------------------------
+
+  const headingFor = (p: Person): string => t(lc, 'notes_list_heading_person', { name: p.name })
+
+  function listRows(): NotesListRow[] {
+    const p = findPerson()
+    if (!p) return []
+    return [
+      { id: MAIN_ROW, kind: 'main', title: t(lc, 'notes_person_main'), depth: 0, badge: t(lc, 'notes_person_main_badge') },
+      ...personNotes(p).map((n): NotesListRow => ({ id: n.id, kind: 'note', title: n.title, depth: 0 })),
+    ]
+  }
+
+  /** Opens note `id` (undefined = Main) in this pane: a navigation, so the editor is remounted, never hot-swapped. */
+  function openNote(id: string | undefined): void {
+    if (torn) return
+    // The open note itself: re-navigating would only remount the editor and drop its caret and undo history.
+    if (id === noteId) {
+      editor.focus()
+      return
+    }
+    ctx.pm.openInPane(ctx.paneIdx, locFor(id))
+  }
+
+  function newNote(): void {
+    openNoteNameModal(lc, {
+      title: t(lc, 'notes_name_title_new'),
+      onSave: (name) => {
+        // The pane may have moved on (or the person gone) while the dialog was open: then nothing to open into.
+        if (torn) return
+        let created: string | null = null
+        ctx.store.update((d) => {
+          const p = docFindTeam(d, teamId)?.[group].find((pp) => pp.id === personId)
+          if (p) created = addPersonNote(p, name).id
+        }, { teamId })
+        // null when the update was blocked (read-only tab) or the person is gone.
+        if (created !== null) ctx.pm.openInPane(ctx.paneIdx, locFor(created))
+      },
+    })
+  }
+
+  function renameNote(id: string): void {
+    const p = findPerson()
+    const note = p && findPersonNote(p, id)
+    if (!note) return
+    openNoteNameModal(lc, {
+      title: t(lc, 'notes_name_title_rename'),
+      initial: note.title,
+      onSave: (name) => {
+        // { teamId }, not 'notes': the title is the label every pnote: mention in this team resolves through.
+        ctx.store.update((d) => {
+          const p = docFindTeam(d, teamId)?.[group].find((pp) => pp.id === personId)
+          const n = p && findPersonNote(p, id)
+          if (n) n.title = name
+        }, { teamId })
+      },
+    })
+  }
+
+  /**
+   * Deletes note `id` with an Undo toast (no confirm: a single item). The open note is left first, so its
+   * editor flushes its pending text before the team is captured and Undo brings back what was typed last.
+   * When openInPane refuses (the other pane already shows Main) this instance is still mounted: it degrades
+   * to a placeholder instead, as the deleted-elsewhere path does.
+   */
+  function deleteNote(id: string): void {
+    if (ctx.store.readOnly) return
+    if (id === noteId && !torn) {
+      ctx.pm.openInPane(ctx.paneIdx, locFor(undefined))
+      if (!torn) leave(t(lc, 'notes_note_gone'))
+    }
+    // { teamId }: removePersonNote also flattens this note's pnote: mentions across the team (refs.ts), and
+    // the deep team copy deleteInTeamWithUndo captures is what lets Undo put those mentions back.
+    const offer = deleteInTeamWithUndo(ctx.store, teamId,
+      (tm) => {
+        const p = tm[group].find((pp) => pp.id === personId)
+        return !!p && !!findPersonNote(p, id)
+      },
+      (tm) => {
+        const p = tm[group].find((pp) => pp.id === personId)
+        if (p) removePersonNote(tm, p, id)
+      },
+      { teamId })
+    offerUndoToast(ctx.store, lc, t(lc, 'notes_deleted_toast'), offer)
+  }
+
+  /** A row's menu. Main is neither renamed nor deleted, so it has none. */
+  function rowMenuItems(id: string | null): ContextMenuItem[] {
+    if (id === null) return []
+    return [
+      { label: t(lc, 'notes_rename'), icon: icon('edit'), onClick: () => renameNote(id) },
+      { label: t(lc, 'notes_delete'), icon: icon('trash'), danger: true, onClick: () => deleteNote(id) },
+    ]
+  }
+
+  const list = createNotesList({
+    store: ctx.store,
+    locale: lc,
+    heading: headingFor(person),
+    tree: false,
+    rows: listRows,
+    currentId: () => noteId ?? null,
+    onOpen: (id) => openNote(id ?? undefined),
+    onNew: () => newNote(),
+    onRename: renameNote,
+    onDelete: deleteNote,
+    onMenu: (id, x, y) => {
+      const items = rowMenuItems(id)
+      if (items.length > 0) showContextMenu(x, y, items)
+    },
+    // In-list reorder: content, but no Undo (an add/reorder is put back by hand).
+    onPlace: (id, _parentId, index) => {
+      ctx.store.update((d) => {
+        const p = docFindTeam(d, teamId)?.[group].find((pp) => pp.id === personId)
+        if (p) placePersonNote(p, id, index)
+      }, { teamId })
+    },
+    onToggleFolder: () => {}, // a person's list is flat: no folders
+  })
+  function renderListHeading(p: Person): void {
+    const heading = headingFor(p)
+    const headingEl = list.root.querySelector('.tt-notes-list-heading')
+    if (headingEl) headingEl.textContent = heading
+    list.root.querySelector('.tt-notes-list-body')?.setAttribute('aria-label', heading)
+  }
+
+  /**
+   * Releases everything this instance holds outside its own DOM, once: the teardown below, and `leave()` when
+   * the pane degrades to a placeholder. `torn` also tells listeners that outlive a release (the 1:1 handler,
+   * a name dialog still open) and a navigation's caller (onNewOneOnOneEvent, deleteNote) that it happened.
+   */
+  let released = false
+  function release(): void {
+    if (released) return
+    released = true
+    torn = true
+    unsubscribe()
+    stopDayWatch()
+    container.removeEventListener(NEW_ONE_ON_ONE_EVENT, onNewOneOnOneEvent)
+    list.dispose()
+    bundle.dispose()
+  }
+  function leave(text: string): void {
+    release()
+    showPlaceholder(text)
+  }
 
   // This person's backlinks chip must react to a mention of them
   // appearing/disappearing anywhere BACKLINK_SECTIONS covers — a daily
@@ -220,11 +428,18 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     if (torn) return
     const currentPerson = findPerson()
     if (!currentPerson) {
-      torn = true
-      unsubscribe()
-      stopDayWatch()
-      bundle.dispose()
-      showNotFound()
+      leave(t(lc, 'toast_person_not_found'))
+      return
+    }
+    // The open note deleted from elsewhere (the other pane's list, an Undo of its creation…): this pane goes
+    // where a stale link to it would, the person's Main (resolveNoteLoc). It runs inside this store
+    // notification, which is safe: the store iterates a copy of its subscribers, and this instance's teardown
+    // (run by the navigation) sets `torn`, so nothing below touches the disposed editor. When openInPane
+    // refuses — the other pane already shows Main, and two editors on one note would overwrite each other —
+    // this instance is still mounted and degrades to a placeholder instead.
+    if (!isMain && !findNote(currentPerson)) {
+      ctx.pm.openInPane(ctx.paneIdx, resolveNoteLoc(ctx.store.doc, locFor(noteId)))
+      if (!torn) leave(t(lc, 'notes_note_gone'))
       return
     }
     // 'people' is in WATCHED, and a rename/re-title is the one edit to this
@@ -235,27 +450,25 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     renderIdentity(currentPerson)
     // 'people' also carries lastOneOnOne / oneOnOneEveryDays.
     renderCadence(currentPerson)
-    headerBadgeSlot.innerHTML = ''
-    const chip = createModuleBacklinksChip(ctx, teamId, 'person', personId)
-    if (chip) headerBadgeSlot.appendChild(chip)
+    renderBacklinks()
+    // The list re-renders (titles, order, a note added or deleted elsewhere); the editor does not.
+    renderListHeading(currentPerson)
+    list.refresh()
     // Patches this note's own @mention chips in place — safe even mid-typing
     // (see Editor.refreshRefLabels' doc comment), unlike rebuilding the
     // editor content outright.
     editor.refreshRefLabels()
   })
 
-  container.appendChild(el('div', { class: 'tt-person-notes' }, headerEl, editor.root))
+  container.appendChild(el('div', { class: 'tt-person-notes' },
+    headerEl,
+    el('div', { class: 'tt-person-notes-body' }, list.root, el('div', { class: 'tt-person-notes-editor-col' }, editor.root))))
   // Only for the pane the user is actually in, same guard as daily-notes.ts.
   if (ctx.paneIdx === ctx.store.doc.nav.focusedPane) {
     editor.focus()
   }
 
-  return () => {
-    unsubscribe()
-    stopDayWatch()
-    container.removeEventListener(NEW_ONE_ON_ONE_EVENT, newOneOnOne)
-    bundle.dispose()
-  }
+  return release
 })
 
 /**

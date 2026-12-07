@@ -8,6 +8,7 @@ import { todayIso } from '../src/core/i18n'
 import { addDaysIso } from '../src/core/date'
 import { setEditorsReadOnly } from '../src/ui/editor'
 import { disposeContainer } from '../src/modules/lifecycle'
+import { removePersonNote, resolveNoteLoc } from '../src/core/notes'
 
 function fakePM(): PaneManager & { calls: { idx: 0 | 1; loc: Loc; secondary?: boolean }[] } {
   const calls: { idx: 0 | 1; loc: Loc; secondary?: boolean }[] = []
@@ -698,5 +699,219 @@ describe('New 1:1', () => {
       add.mockRestore()
       remove.mockRestore()
     }
+  })
+})
+
+describe('several notes per person', () => {
+  const originalScrollIntoView = Element.prototype.scrollIntoView
+  beforeEach(() => { Element.prototype.scrollIntoView = () => {} })
+  afterEach(() => { Element.prototype.scrollIntoView = originalScrollIntoView })
+
+  const MAIN_LOC: Loc = { teamId: 'T1', ref: { kind: 'person', personId: 'mem-1', group: 'members' } }
+  const NOTE_LOC: Loc = { teamId: 'T1', ref: { kind: 'person', personId: 'mem-1', group: 'members', noteId: 'n1' } }
+
+  function withPages(): Team {
+    return makeTeam({
+      members: [{
+        id: 'mem-1', name: 'Bruno', role: 'Dev', parentId: null, order: 0, notes: '- [ ] a',
+        notePages: [{ id: 'n1', title: 'Career plan', body: 'career body', order: 0 }],
+      }],
+      dailyNotes: { '2026-12-01': 'See @[Career plan](pnote:n1)' },
+    })
+  }
+  const member = (store: Store): Person => store.doc.teams[0]!.members[0]!
+
+  /** A pane manager that remounts the container on openInPane, as ui/panes.ts's renderBody does (resolving stale refs). */
+  function remountingPM(container: HTMLElement, store: Store): ReturnType<typeof fakePM> {
+    const pm = fakePM()
+    pm.openInPane = (idx: 0 | 1, loc: Loc) => {
+      pm.calls.push({ idx, loc })
+      remount(container, resolveNoteLoc(store.doc, loc), store, pm, idx)
+    }
+    return pm
+  }
+  /** As ui/panes.ts's renderBody: the outgoing module is torn down and its DOM cleared before the next mounts. */
+  function remount(container: HTMLElement, loc: Loc, store: Store, pm: PaneManager, idx: 0 | 1 = 0): void {
+    disposeContainer(container)
+    container.innerHTML = ''
+    render(container, loc, store, pm, idx)
+  }
+  const listRows = (container: HTMLElement): HTMLElement[] => Array.from(container.querySelectorAll<HTMLElement>('.tt-notes-list-row'))
+  const row = (container: HTMLElement, id: string): HTMLElement => container.querySelector<HTMLElement>(`.tt-notes-list-row[data-item-id="${id}"]`)!
+
+  test('typing in an extra note writes its body, not person.notes', () => {
+    vi.useFakeTimers()
+    const { container, store, pm } = setup(withPages())
+    render(container, NOTE_LOC, store, pm)
+    expect(editorEl(container).textContent).toBe('career body')
+
+    const seen: unknown[] = []
+    store.subscribe((scope) => seen.push(scope))
+    setBlockText(editorEl(container), 'Grow into lead')
+    fireInput(editorEl(container))
+    vi.advanceTimersByTime(400)
+
+    expect(member(store).notePages![0]!.body).toBe('Grow into lead')
+    expect(member(store).notes).toBe('- [ ] a')
+    expect(seen).toEqual([{ teamId: 'T1', sections: ['notes'] }])
+  })
+
+  test('New 1:1 button is absent on an extra note', () => {
+    const { container, store, pm } = setup(withPages())
+    render(container, NOTE_LOC, store, pm)
+    expect(container.querySelector('.tt-person-header-one-on-one-btn')).toBeNull()
+    remount(container, MAIN_LOC, store, pm)
+    expect(container.querySelector('.tt-person-header-one-on-one-btn')).not.toBeNull()
+  })
+
+  test('NEW_ONE_ON_ONE_EVENT on an extra note opens Main and runs the 1:1 there', () => {
+    vi.useFakeTimers()
+    const { container, store } = setup(withPages())
+    const pm = remountingPM(container, store)
+    render(container, NOTE_LOC, store, pm)
+
+    container.dispatchEvent(new CustomEvent(NEW_ONE_ON_ONE_EVENT))
+    vi.advanceTimersByTime(1000)
+
+    expect(pm.calls.map((c) => c.loc)).toEqual([MAIN_LOC])
+    expect(member(store).notes).toContain('- [>] a\n\n---\n\n### 1:1')
+    expect(member(store).lastOneOnOne).toBe(todayIso())
+    expect(member(store).notePages![0]!.body).toBe('career body')
+  })
+
+  test('deleting the open note lands on Main and Undo restores the note and a mention of it', () => {
+    const { container, store } = setup(withPages())
+    const pm = remountingPM(container, store)
+    render(container, NOTE_LOC, store, pm)
+
+    const r = row(container, 'n1')
+    r.focus()
+    r.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }))
+
+    expect(pm.calls.map((c) => c.loc)).toEqual([MAIN_LOC])
+    expect(container.querySelector('.tt-person-header-one-on-one-btn')).not.toBeNull()
+    expect(member(store).notePages).toEqual([])
+    expect(store.doc.teams[0]!.dailyNotes['2026-12-01']).not.toContain('pnote:n1')
+    expect(listRows(container).map((x) => x.dataset.kind)).toEqual(['main'])
+    expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Note deleted')
+
+    document.querySelector<HTMLButtonElement>('.tt-toast-action')!.click()
+    expect(member(store).notePages!.map((n) => n.title)).toEqual(['Career plan'])
+    expect(store.doc.teams[0]!.dailyNotes['2026-12-01']).toBe('See @[Career plan](pnote:n1)')
+    expect(listRows(container).map((x) => x.dataset.kind)).toEqual(['main', 'note'])
+  })
+
+  test('a note deleted from the other pane sends this pane to Main', () => {
+    const { container, store } = setup(withPages())
+    const pm = remountingPM(container, store)
+    render(container, NOTE_LOC, store, pm)
+
+    store.update((d) => {
+      const tm = d.teams[0]!
+      removePersonNote(tm, tm.members[0]!, 'n1')
+    }, { teamId: 'T1' })
+
+    expect(pm.calls.map((c) => c.loc)).toEqual([MAIN_LOC])
+    expect(container.querySelector('.tt-person-header-one-on-one-btn')).not.toBeNull()
+    expect(editorEl(container).textContent).toContain('a')
+    expect(editorEl(container).textContent).not.toContain('career body')
+  })
+
+  test('a note deleted while the other pane holds Main (navigation refused) leaves a placeholder, not a ghost editor', () => {
+    vi.useFakeTimers()
+    const { container, store, pm } = setup(withPages()) // fakePM: openInPane never remounts, as a refused openInPane
+    render(container, NOTE_LOC, store, pm)
+    setBlockText(editorEl(container), 'typed last')
+    fireInput(editorEl(container))
+
+    store.update((d) => {
+      const tm = d.teams[0]!
+      removePersonNote(tm, tm.members[0]!, 'n1')
+    }, { teamId: 'T1' })
+
+    expect(pm.calls.map((c) => c.loc)).toEqual([MAIN_LOC])
+    expect(container.querySelector('.editor')).toBeNull()
+    expect(container.textContent).toBe('This note was deleted')
+    expect(member(store).notes).toBe('- [ ] a')
+  })
+
+  test('the side list lists Main first with the 1:1s badge', () => {
+    const { container, store, pm } = setup(withPages())
+    render(container, MAIN_LOC, store, pm)
+    expect(container.querySelector('.tt-notes-list-heading')?.textContent).toBe("Bruno's notes")
+    const rows = listRows(container)
+    expect(rows.map((x) => x.querySelector('.tt-notes-list-title')?.textContent)).toEqual(['Main', 'Career plan'])
+    expect(rows[0]!.dataset.kind).toBe('main')
+    expect(rows[0]!.querySelector('.tt-notes-list-badge')?.textContent).toBe('1:1s')
+    expect(rows[0]!.classList.contains('tt-notes-list-current')).toBe(true)
+    // The list sits beside the editor, under the header.
+    expect(container.querySelector('.tt-notes-list')?.nextElementSibling?.contains(editorEl(container))).toBe(true)
+  })
+
+  test('clicking a row opens that note in the same pane; the main row opens Main', () => {
+    const { container, store, pm } = setup(withPages())
+    render(container, MAIN_LOC, store, pm)
+    row(container, 'n1').click()
+    expect(pm.calls).toEqual([{ idx: 0, loc: NOTE_LOC }])
+    remount(container, NOTE_LOC, store, pm)
+    expect(row(container, 'n1').classList.contains('tt-notes-list-current')).toBe(true)
+    listRows(container)[0]!.click()
+    expect(pm.calls[1]).toEqual({ idx: 0, loc: MAIN_LOC })
+  })
+
+  test('+ New note asks a name, appends the note and opens it', () => {
+    const { container, store, pm } = setup(withPages())
+    render(container, MAIN_LOC, store, pm)
+    const seen: unknown[] = []
+    store.subscribe((scope) => seen.push(scope))
+    container.querySelector<HTMLButtonElement>('.tt-notes-list-new-note')!.click()
+    const input = document.querySelector<HTMLInputElement>('input[name="tt-note-name"]')!
+    input.value = 'Feedback'
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-modal-buttons button')).find((b) => b.textContent?.includes('Save'))!.click()
+
+    const pages = member(store).notePages!
+    expect(pages.map((n) => n.title)).toEqual(['Career plan', 'Feedback'])
+    expect(seen[0]).toEqual({ teamId: 'T1' })
+    expect(pm.calls.at(-1)!.loc).toEqual({ teamId: 'T1', ref: { kind: 'person', personId: 'mem-1', group: 'members', noteId: pages[1]!.id } })
+  })
+
+  test('Rename from the row menu renames the note; Main has no menu items', () => {
+    const { container, store, pm } = setup(withPages())
+    render(container, MAIN_LOC, store, pm)
+    row(container, 'n1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    const items = Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-context-menu-item'))
+    expect(items.map((b) => b.textContent)).toEqual(['Rename', 'Delete'])
+    items[0]!.click()
+    const input = document.querySelector<HTMLInputElement>('input[name="tt-note-name"]')!
+    expect(input.value).toBe('Career plan')
+    input.value = 'Growth'
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-modal-buttons button')).find((b) => b.textContent?.includes('Save'))!.click()
+    expect(member(store).notePages![0]!.title).toBe('Growth')
+    expect(row(container, 'n1').querySelector('.tt-notes-list-title')?.textContent).toBe('Growth')
+
+    listRows(container)[0]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    expect(document.querySelectorAll('.tt-context-menu-item')).toHaveLength(0)
+  })
+
+  test('the backlinks chip counts mentions of the open note on an extra note', () => {
+    const { container, store, pm } = setup(withPages())
+    render(container, NOTE_LOC, store, pm)
+    expect(container.querySelector('.tt-backlinks-chip')?.textContent).toBe('↩ 1')
+  })
+
+  test('teardown leaves no subscriptions', () => {
+    const { container, store, pm } = setup(withPages())
+    let live = 0
+    const subscribe = store.subscribe.bind(store)
+    store.subscribe = (fn) => {
+      live++
+      const off = subscribe(fn)
+      return () => { live--; off() }
+    }
+    render(container, NOTE_LOC, store, pm)
+    expect(container.querySelector('.tt-notes-list')).not.toBeNull()
+    expect(live).toBeGreaterThan(0)
+    disposeContainer(container)
+    expect(live).toBe(0)
   })
 })
