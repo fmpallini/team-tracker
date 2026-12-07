@@ -25,7 +25,7 @@ import { diffDays } from '../core/date'
 import { isOneOnOneCandidate } from '../core/templates'
 import { addPersonNote, findPersonNote, personNotes, placePersonNote, removePersonNote, resolveNoteLoc } from '../core/notes'
 import { createNotesList, rowsUnchangedBy, type NotesListRow } from '../ui/notes-list'
-import { noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from '../ui/note-menu'
+import { leavePanesShowing, noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from '../ui/note-menu'
 import { openNoteNameModal } from '../ui/note-name-modal'
 import { showContextMenu } from '../ui/context-menu'
 import { deleteInTeamWithUndo } from '../core/undo-delete'
@@ -351,13 +351,17 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
   }
 
   /**
-   * Deletes note `id` with an Undo toast (no confirm: a single item). The open note is left first, so its
-   * editor flushes its pending text before the team is captured and Undo brings back what was typed last.
-   * When openInPane refuses (the other pane already shows Main) this instance is still mounted: it degrades
-   * to a placeholder instead, as the deleted-elsewhere path does.
+   * Deletes note `id` with an Undo toast (no confirm: a single item). Every visible pane showing it, this one
+   * or the other, goes to Main first (ui/note-menu.ts's leavePanesShowing says why: its editor must mount before
+   * the mentions flatten, or the Undo cannot relink them), after every editor's pending text is committed, so Undo
+   * brings back what was typed last. When this pane could not go (the other pane already shows Main) this
+   * instance is still mounted: it degrades to a placeholder instead, as the deleted-elsewhere path does.
    */
   function deleteNote(id: string): void {
     if (ctx.store.readOnly) return
+    leavePanesShowing(ctx, { kind: 'person', teamId, personId, group, noteId: id }, id)
+    // Still here on the doomed note: leavePanesShowing skipped this pane (the other one shows Main, or the pane's
+    // nav did not name this note). Asking again keeps the refusal's own feedback, then the placeholder.
     if (id === noteId && !torn) {
       ctx.pm.openInPane(ctx.paneIdx, locFor(undefined))
       if (!torn) leave(t(lc, 'notes_note_gone'))

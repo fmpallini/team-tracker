@@ -1,10 +1,16 @@
-import { noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from '../src/ui/note-menu'
+import { leavePanesShowing, noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from '../src/ui/note-menu'
+import { createShell } from '../src/ui/shell'
+import { createPaneManager, type AppPaneManager } from '../src/ui/panes'
+import { renderPersonNotes } from '../src/modules/person-notes'
+import { renderGeneralNotes } from '../src/modules/general-notes'
+import { flushAllEditors } from '../src/ui/editor'
+import { currentLoc } from '../src/core/nav'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 import { childrenOf, findTeamNode } from '../src/core/notes'
 import { showContextMenu } from '../src/ui/context-menu'
 import type { ModuleCtx, PaneManager } from '../src/ui/panes'
-import type { Person, Team, TeamNoteNode } from '../src/core/types'
+import type { Loc, Person, Team, TeamNoteNode } from '../src/core/types'
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -269,5 +275,136 @@ describe('team notes', () => {
     modalButton('Copy').click()
     expect(childrenOf(store.doc.teams[1]!, null).map((n) => [n.title, n.body])).toEqual([['Inbox', ''], ['Team notes', 'team text']])
     expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Copied to Beta')
+  })
+})
+
+// --- split view: the other pane on a note that leaves -------------------------------------------------------
+// Pane 1 shows a note that pane 0 deletes or moves to another team, and the note's fallback (Main / Team notes)
+// mentions it. Pane 1 must mount that fallback *before* the change: mounted after, its editor read the flattened
+// `~Title~` (no ref to relink), and one keystroke after the Undo wrote it over the restored mention.
+describe('split view: a pane on a leaving note goes first, so the Undo relinks its mentions', () => {
+  function stubMatchMedia(): void {
+    window.matchMedia = ((query: string): MediaQueryList => ({
+      matches: false, media: query, onchange: null,
+      addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+  }
+
+  function app(...teams: Team[]): { store: Store; pm: AppPaneManager; ctx0: ModuleCtx } {
+    stubMatchMedia()
+    const doc = createEmptyDocument('en-US')
+    doc.teams.push(...teams)
+    doc.nav.activeTeamId = teams[0]!.id
+    const store = createStore(doc)
+    const shell = createShell('en-US')
+    document.body.appendChild(shell.root)
+    const pm = createPaneManager(shell, store)
+    pm.registerModule('person', renderPersonNotes)
+    pm.registerModule('general', renderGeneralNotes)
+    if (!store.doc.nav.split) pm.toggleSplit()
+    const ctx0 = { store, pm, paneIdx: 0, locale: 'en-US' } as unknown as ModuleCtx
+    return { store, pm, ctx0 }
+  }
+
+  const paneEditor = (idx: 0 | 1): HTMLElement | null => document.querySelector<HTMLElement>(`[data-pane-idx="${idx}"] .editor`)
+  const paneBody = (idx: 0 | 1): HTMLElement => document.querySelectorAll<HTMLElement>('.tt-pane-body')[idx]!
+
+  /** A keystroke in pane `idx`'s editor, committed at once. */
+  function typeIn(idx: 0 | 1, text: string): void {
+    const ed = paneEditor(idx)!
+    ;(ed.lastElementChild ?? ed).appendChild(document.createTextNode(text))
+    ed.dispatchEvent(new Event('input', { bubbles: true }))
+    flushAllEditors()
+  }
+
+  function undo(): void {
+    document.querySelector<HTMLButtonElement>('.tt-toast-action')!.click()
+  }
+
+  const ana = (store: Store): Person => store.doc.teams[0]!.members[0]!
+  const personLoc = (noteId?: string): Loc =>
+    ({ teamId: 'T1', ref: noteId === undefined ? { kind: 'person', personId: 'p1', group: 'members' } : { kind: 'person', personId: 'p1', group: 'members', noteId } })
+
+  function personTeams(): Team[] {
+    return [
+      team('T1', 'Alpha', {
+        members: [person('p1', 'Ana', '', {
+          notes: 'See @[Career plan](pnote:n1)',
+          notePages: [{ id: 'n1', title: 'Career plan', body: 'grow', order: 0 }, { id: 'n2', title: 'Goals', body: '', order: 1 }],
+        })],
+      }),
+      team('T2', 'Beta', { members: [person('q1', 'Carla')] }),
+    ]
+  }
+
+  test('person note deleted from the other pane (the ▾ route): pane 1 goes to Main first; typed after Undo, the mention survives', () => {
+    const { store, pm } = app(...personTeams())
+    pm.openInPane(0, personLoc('n2'))
+    pm.openInPane(1, personLoc('n1'))
+    paneBody(0).dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'delete', id: 'n1' } satisfies NoteActionDetail }))
+    expect(currentLoc(store.doc.nav.panes[1])).toEqual(personLoc())
+    expect(ana(store).notes).toBe('See ~Career plan~')
+    undo()
+    expect(paneEditor(1)!.querySelector('a.ref[data-ref="pnote:n1"]')).not.toBeNull()
+    typeIn(1, ' more')
+    expect(ana(store).notes).toContain('@[Career plan](pnote:n1)')
+    expect(ana(store).notes).toContain('more')
+  })
+
+  test('folder deleted from the other pane: pane 1 on a note inside goes to Team notes first; typed after Undo, the mention survives', () => {
+    const { store, pm } = app(team('T1', 'Alpha', {
+      generalNotes: 'See @[Kickoff](tnote:k)',
+      noteTree: [node('f', 'folder', 'Projects', null, 0), node('k', 'note', 'Kickoff', 'f', 0, 'agenda'), node('r', 'note', 'Retro', null, 1)],
+    }))
+    pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'r' } })
+    pm.openInPane(1, { teamId: 'T1', ref: { kind: 'general', noteId: 'k' } })
+    paneBody(0).dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'delete', id: 'f' } satisfies NoteActionDetail }))
+    expect(currentLoc(store.doc.nav.panes[1])).toEqual({ teamId: 'T1', ref: { kind: 'general' } })
+    expect(store.doc.teams[0]!.generalNotes).toBe('See ~Kickoff~')
+    undo()
+    typeIn(1, ' more')
+    expect(store.doc.teams[0]!.generalNotes).toContain('@[Kickoff](tnote:k)')
+  })
+
+  test('person note moved to another team from pane 0: pane 1 on it goes to Main first; typed after Undo, the mention survives', () => {
+    const { store, pm, ctx0 } = app(...personTeams())
+    pm.openInPane(0, personLoc('n2'))
+    pm.openInPane(1, personLoc('n1'))
+    open(noteMenuItems(ctx0, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }))
+    clickMenu('Move to…')
+    pick('T2', 'q1')
+    modalButton('Move').click()
+    expect(store.doc.teams[1]!.members[0]!.notePages!.map((n) => n.id)).toEqual(['n1'])
+    expect(currentLoc(store.doc.nav.panes[1])).toEqual(personLoc())
+    undo()
+    typeIn(1, ' more')
+    expect(ana(store).notes).toContain('@[Career plan](pnote:n1)')
+  })
+
+  test('a pane that cannot go (the other pane already shows Main) becomes a placeholder, never an editor on flattened text', () => {
+    const { store, pm } = app(...personTeams())
+    pm.openInPane(0, personLoc())
+    pm.openInPane(1, personLoc('n1'))
+    paneBody(0).dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'delete', id: 'n1' } satisfies NoteActionDetail }))
+    expect(paneEditor(1)).toBeNull()
+    expect(document.querySelector('[data-pane-idx="1"] .tt-pane-placeholder')).not.toBeNull()
+    // Pane 0's editor was mounted before the delete: flattened in place, relinked by the Undo.
+    undo()
+    expect(paneEditor(0)!.querySelector('a.ref[data-ref="pnote:n1"]')).not.toBeNull()
+    typeIn(0, ' more')
+    expect(ana(store).notes).toContain('@[Career plan](pnote:n1)')
+  })
+
+  test('a read-only tab moves no pane', () => {
+    const { store, ctx } = setup(...personTeams())
+    const calls: unknown[] = []
+    ctx.pm.openInPane = (idx, loc) => { calls.push({ idx, loc }) }
+    store.doc.nav.panes[0] = { history: [personLoc('n1')], index: 0 }
+    store.setReadOnly(true)
+    leavePanesShowing(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }, 'n1')
+    expect(calls).toEqual([])
+    store.setReadOnly(false)
+    leavePanesShowing(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }, 'n1')
+    expect(calls).toEqual([{ idx: 0, loc: personLoc() }])
   })
 })

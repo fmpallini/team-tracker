@@ -19,7 +19,7 @@ import {
   addTeamNode, childrenOf, descendantIds, findTeamNode, nodePath, placeTeamNode, removeTeamNode, resolveNoteLoc, TEAM_MAIN_NOTE,
 } from '../core/notes'
 import { createNotesList, rowsUnchangedBy, type NotesListRow } from '../ui/notes-list'
-import { noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from '../ui/note-menu'
+import { leavePanesShowing, noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from '../ui/note-menu'
 import { openNoteNameModal } from '../ui/note-name-modal'
 import { showContextMenu } from '../ui/context-menu'
 import { deleteInTeamWithUndo } from '../core/undo-delete'
@@ -226,17 +226,21 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
 
   /**
    * Deletes a note, or a folder with everything in it, with an Undo toast (no confirm: a single item; a folder's
-   * toast says how many notes went). When the open note goes with it, this pane leaves for Team notes first, as
-   * person-notes.ts's deleteNote does: its editor then flushes its pending text before the team is captured,
-   * so Undo brings back what was typed last; and when openInPane refuses (the other pane already shows Team
-   * notes) this instance degrades to a placeholder instead.
+   * toast says how many notes went). Every visible pane showing a note that goes, this one or the other, leaves
+   * for Team notes first, as person-notes.ts's deleteNote does (ui/note-menu.ts's leavePanesShowing), after every
+   * editor's pending text is committed, so Undo brings back what was typed last and relinks the mentions. When
+   * this pane could not go (the other pane already shows Team notes) it degrades to a placeholder instead.
    */
   function deleteItem(id: string): void {
     if (ctx.store.readOnly) return
     const tm = findTeam()
     const target = tm && findTeamNode(tm, id)
     if (!tm || !target) return
-    if (noteId !== undefined && !torn && descendantIds(tm, id).includes(noteId)) {
+    const doomed = descendantIds(tm, id)
+    leavePanesShowing(ctx, { kind: 'team', teamId, id }, id)
+    // Still here on a doomed note: leavePanesShowing skipped this pane (the other one shows Team notes, or the
+    // pane's nav did not name this note). Asking again keeps the refusal's own feedback, then the placeholder.
+    if (noteId !== undefined && !torn && doomed.includes(noteId)) {
       ctx.pm.openInPane(ctx.paneIdx, locFor(undefined))
       if (!torn) leave(t(lc, 'notes_note_gone'))
     }

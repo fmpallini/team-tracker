@@ -4,20 +4,21 @@
 // context menu (ui/card-context-menu.ts): the transfers are core/note-transfer.ts's, the picker is the cards'
 // team + column picker, and a move gets the cards' two-team Undo.
 //
-// Rename and Delete stay the mounted notes module's own flows (its name dialog; its delete with Undo, which
-// first leaves the open note when it goes) — this file never keeps a second copy of them. The module's list
+// Rename and Delete stay the mounted notes module's own flows (its name dialog; its delete with Undo, which first
+// sends every pane showing a leaving note away through leavePanesShowing, below) — this file never keeps a second
+// copy of them. The module's list
 // passes its two functions as `actions`; the breadcrumb, which has no hold on the module, passes
 // `askPaneBody(its pane body)`, whose items ask through NOTE_ACTION_EVENT, and the module answers by calling those
 // same two functions (the NEW_NOTE_EVENT pattern of ui/panes.ts).
-import type { Doc, Team } from '../core/types'
+import type { Doc, Loc, Team } from '../core/types'
 import { findTeam as docFindTeam } from '../core/document'
-import { currentLoc } from '../core/nav'
+import { currentLoc, locsConflict } from '../core/nav'
 import { t, type Locale } from '../core/i18n'
 import { childrenOf, descendantIds, findPersonNote, findTeamNode, TEAM_MAIN_NOTE } from '../core/notes'
 import { duplicatePersonNote, duplicateTeamNode, transferPersonNote, transferTeamNode } from '../core/note-transfer'
 import { deleteWithUndo } from '../core/undo-delete'
 import type { ContextMenuItem } from './context-menu'
-import type { ModuleCtx } from './panes'
+import { isSplitVisible, type ModuleCtx } from './panes'
 import { icon } from './icons'
 import { toast } from './modal'
 import { offerUndoToast } from './undo-toast'
@@ -190,25 +191,53 @@ function targetName(doc: Doc, fromTeamId: string, toTeamId: string, optionId: st
 }
 
 /**
- * Before a move to another team: the menu's pane, when it shows the note that leaves (or a note inside the folder
- * that does), goes to the owner's Main / Team notes first, as a delete leaves it (person-notes.ts's deleteNote). Its
- * editor then mounts while the mentions of the moved note are still live, so the move flattens them in that open
- * editor through refreshRefLabels, which keeps each one's ref and relinks it when the Undo restores the note.
- * Mounted after the move instead (the module's subscription following the note away), the editor would read the
- * already-flattened text: it would still show struck-out text after the Undo, and its next keystroke would write
- * that over the mentions the Undo had put back. Within one team nothing is flattened and the pane follows the note.
+ * Before notes leave their owner — a delete (the note, or a folder with everything in it) or a move to another team —
+ * every visible pane showing one of them goes to the owner's Main / Team notes first. Shared by the side lists'
+ * deletes (modules/person-notes.ts, general-notes.ts, whichever route asked: row menu, the breadcrumb's ▾ through
+ * NOTE_ACTION_EVENT, the Delete key) and Move to… below.
+ *
+ * Why first: the change flattens every mention of the leaving notes to `~Title~`. A pane that goes to Main / Team
+ * notes *after* it (its module's store subscription finding its note gone) mounts a fresh editor on that flattened
+ * markdown, whose struck-out spans carry no ref: the Undo restores the store, but that editor keeps showing
+ * struck-out text, and its next keystroke writes it back over the mentions the Undo had restored. Mounted *before*,
+ * the editor holds live chips; the change then flattens them in place through refreshRefLabels, which keeps each
+ * one's ref and relinks it when the Undo brings the note back.
+ *
+ * - Every editor's pending keystrokes are committed first, so the change (and its Undo capture) sees the last text,
+ *   also in a pane that stays.
+ * - A pane whose fallback the other visible pane already shows is left alone (one note never opens in both panes):
+ *   after the change its module finds its note gone, openInPane refuses again and the module degrades to a
+ *   placeholder (`leave()`), which mounts no editor at all. The other pane's editor was mounted before the change,
+ *   so it flattens in place like any other.
+ * - Pane 1 while hidden (unsplit, or folded by a narrow window) is skipped: ui/panes.ts disposes a hidden pane's
+ *   module outright and rebuilds it from the store when the pane is shown again (renderAll, its renderBody note),
+ *   resolving a gone note to Main / Team notes then. There is no editor to protect, and navigating it now would
+ *   mount nothing either. Shown again before the Undo, it reads the flattened text like any fresh mount; shown
+ *   after, the restored one.
+ * - A read-only tab changes nothing, so no pane moves.
  */
-function leaveMovedNote(ctx: ModuleCtx, target: NoteMenuTarget, id: string | null): void {
-  const team = docFindTeam(ctx.store.doc, target.teamId)
-  const cur = currentLoc(ctx.store.doc.nav.panes[ctx.paneIdx])
-  if (!team || id === null || cur?.teamId !== target.teamId) return
-  const ref = cur.ref
-  if (target.kind === 'person') {
-    if (ref.kind === 'person' && ref.personId === target.personId && ref.noteId === id) {
-      ctx.pm.openInPane(ctx.paneIdx, { teamId: target.teamId, ref: { kind: 'person', personId: target.personId, group: target.group } })
-    }
-  } else if (ref.kind === 'general' && ref.noteId !== undefined && descendantIds(team, id).includes(ref.noteId)) {
-    ctx.pm.openInPane(ctx.paneIdx, { teamId: target.teamId, ref: { kind: 'general' } })
+export function leavePanesShowing(ctx: ModuleCtx, target: NoteMenuTarget, id: string): void {
+  const { store } = ctx
+  if (store.readOnly) return
+  flushAllEditors()
+  const team = docFindTeam(store.doc, target.teamId)
+  if (!team) return
+  const leaving = new Set(target.kind === 'person' ? [id] : descendantIds(team, id))
+  const fallback: Loc = target.kind === 'person'
+    ? { teamId: target.teamId, ref: { kind: 'person', personId: target.personId, group: target.group } }
+    : { teamId: target.teamId, ref: { kind: 'general' } }
+  const split = isSplitVisible(store)
+  const panes: (0 | 1)[] = split ? [0, 1] : [0]
+  for (const idx of panes) {
+    const cur = currentLoc(store.doc.nav.panes[idx])
+    if (!cur || cur.teamId !== target.teamId) continue
+    const ref = cur.ref
+    const shows = target.kind === 'person'
+      ? ref.kind === 'person' && ref.personId === target.personId && ref.noteId !== undefined && leaving.has(ref.noteId)
+      : ref.kind === 'general' && ref.noteId !== undefined && leaving.has(ref.noteId)
+    if (!shows) continue
+    if (split && locsConflict(fallback, currentLoc(store.doc.nav.panes[idx === 0 ? 1 : 0]))) continue
+    ctx.pm.openInPane(idx, fallback)
   }
 }
 
@@ -220,8 +249,8 @@ function leaveMovedNote(ctx: ModuleCtx, target: NoteMenuTarget, id: string | nul
  * of both teams before the move, which takes the note out of its source and may flatten mentions there, and
  * restores them whole. A pane showing the moved note follows it on its own: the notes module's store
  * subscription finds its note gone and goes to the note's new place in the same team, or to the old owner's
- * Main / Team notes when it left the team (modules/person-notes.ts, general-notes.ts) — except the menu's own pane,
- * which leaves before a move to another team (leaveMovedNote).
+ * Main / Team notes when it left the team (modules/person-notes.ts, general-notes.ts) — except that before a move
+ * to another team every visible pane showing it leaves first (leavePanesShowing).
  */
 function transfer(ctx: ModuleCtx, target: NoteMenuTarget, id: string | null, mode: 'copy' | 'move', toTeamId: string, optionId: string): void {
   const { store, locale: lc } = ctx
@@ -243,7 +272,7 @@ function transfer(ctx: ModuleCtx, target: NoteMenuTarget, id: string | null, mod
     if (!store.readOnly) toast(t(lc, 'notes_copied_toast', { target: name }))
     return
   }
-  if (toTeamId !== fromTeamId) leaveMovedNote(ctx, target, id)
+  if (toTeamId !== fromTeamId && id !== null) leavePanesShowing(ctx, target, id)
   const offer = deleteWithUndo(store, (d) => {
     const from = docFindTeam(d, fromTeamId)
     const to = docFindTeam(d, toTeamId)

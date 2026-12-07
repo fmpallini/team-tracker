@@ -648,3 +648,37 @@ test('side list drag: a row dropped above another reorders it, dropped on a fold
   await row(pane, 'Three').dragTo(row(pane, 'One'), { targetPosition: { x: 40, y: 3 } })
   expect(await rowTitles(pane)).toEqual(['Main', 'Three', 'One', 'Two'])
 })
+
+test('split view: a note deleted from one pane while the other shows it; Undo relinks the mention there and typing keeps it', async ({ page }) => {
+  await openFixture(page, buildDoc({ kind: 'person', personId: 'p-ana', group: 'members', noteId: 'pn-goals' }, (d) => {
+    const ana = d.teams[0]!.members[0]!
+    ana.notes = 'See @[Career plan](pnote:pn-career)'
+    ana.notePages = [
+      { id: 'pn-career', title: 'Career plan', body: 'grow', order: 0 },
+      { id: 'pn-goals', title: 'Goals', body: '', order: 1 },
+    ]
+    d.nav.split = true
+    d.nav.teamSplit = { [ALPHA]: true }
+    d.nav.panes[1] = { history: [{ teamId: ALPHA, ref: { kind: 'person', personId: 'p-ana', group: 'members', noteId: 'pn-career' } }], index: 0 }
+  }), { width: 1600, height: 900 })
+  const left = pane0(page)
+  const right = page.locator('.tt-pane[data-pane-idx="1"]')
+  await expect(crumbCurrent(left)).toHaveText('Goals')
+  await expect(crumbCurrent(right)).toHaveText('Career plan')
+
+  await rowMenu(left, 'Career plan', 'Delete')
+  // The right pane went to Ana's Main before the delete, so its mention is flattened in place, not remounted flat.
+  await expect(crumbCurrent(right)).toHaveText('Ana')
+  await expect(right.locator('.editor .tt-unlinked-ref')).toHaveText('Career plan')
+  await undoButton(page).click()
+  const chip = right.locator('.editor a.ref[data-ref="pnote:pn-career"]')
+  await expect(chip).toHaveText('@Career plan')
+  await typeAtEnd(right, ' and more')
+  // Remounted from the store: the mention is still there.
+  await openModule(right, 'General notes')
+  await expect(right.locator('.tt-person-header')).toHaveCount(0)
+  await right.locator('.tt-pane-back-btn').click()
+  await expect(crumbCurrent(right)).toHaveText('Ana')
+  await expect(chip).toHaveText('@Career plan')
+  await expect(right.locator('.editor')).toContainText('and more')
+})
