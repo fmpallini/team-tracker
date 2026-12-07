@@ -2,7 +2,7 @@ import { renderPersonNotes } from '../src/modules/person-notes'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 import { createSearchIndex } from '../src/core/search'
-import { NEW_ONE_ON_ONE_EVENT, requestNewOneOnOne, type PaneManager, type ModuleCtx } from '../src/ui/panes'
+import { NEW_NOTE_EVENT, NEW_ONE_ON_ONE_EVENT, requestNewOneOnOne, type PaneManager, type ModuleCtx } from '../src/ui/panes'
 import type { Loc, Person, Team } from '../src/core/types'
 import { todayIso } from '../src/core/i18n'
 import { addDaysIso } from '../src/core/date'
@@ -873,6 +873,23 @@ describe('several notes per person', () => {
     expect(pages.map((n) => n.title)).toEqual(['Career plan', 'Feedback'])
     expect(seen[0]).toEqual({ teamId: 'T1' })
     expect(pm.calls.at(-1)!.loc).toEqual({ teamId: 'T1', ref: { kind: 'person', personId: 'mem-1', group: 'members', noteId: pages[1]!.id } })
+  })
+
+  test('NEW_NOTE_EVENT on the container (the breadcrumb ▾ + New note) runs the same new-note flow', () => {
+    const { container, store, pm } = setup(withPages())
+    render(container, NOTE_LOC, store, pm)
+    container.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT))
+    expect(document.querySelector('.tt-modal-title')?.textContent).toBe('New note')
+    const input = document.querySelector<HTMLInputElement>('input[name="tt-note-name"]')!
+    input.value = 'Goals'
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-modal-buttons button')).find((b) => b.textContent?.includes('Save'))!.click()
+    const created = member(store).notePages!.find((n) => n.title === 'Goals')!
+    expect(pm.calls.at(-1)!.loc).toEqual({ teamId: 'T1', ref: { kind: 'person', personId: 'mem-1', group: 'members', noteId: created.id } })
+
+    // Released with the instance: an event after teardown starts nothing.
+    disposeContainer(container)
+    container.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT))
+    expect(document.querySelector('.tt-modal-title')).toBeNull()
   })
 
   test('Rename from the row menu renames the note; Main has no menu items', () => {

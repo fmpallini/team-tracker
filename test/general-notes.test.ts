@@ -2,7 +2,8 @@ import { renderGeneralNotes } from '../src/modules/general-notes'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 import { createSearchIndex } from '../src/core/search'
-import type { PaneManager, ModuleCtx } from '../src/ui/panes'
+import { NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type PaneManager, type ModuleCtx } from '../src/ui/panes'
+import { setNotesListSpaceConstrained } from '../src/ui/notes-list'
 import type { Loc, Team } from '../src/core/types'
 import { disposeContainer } from '../src/modules/lifecycle'
 import { removeTeamNode, resolveNoteLoc } from '../src/core/notes'
@@ -450,6 +451,86 @@ describe('team notes tree', () => {
     expect(team(store).noteTree!.map((n) => n.id).sort()).toEqual(['f1', 'f2', 'n1', 'n2', 'n3'])
     expect(team(store).dailyNotes['2026-12-01']).toBe('See @[Q1 kickoff](tnote:n1) and @[Team notes](tnote:main)')
     expect(rowIds(container)).toEqual(['main', 'f1', 'n1', 'f2', 'n3', 'n2'])
+  })
+
+  test('a folder toast counts one note, or none, in its own words', () => {
+    const { container, store, pm } = setup(treeTeam())
+    store.update((d) => { d.teams[0]!.noteTree!.push({ id: 'f9', kind: 'folder', title: 'Empty', parentId: null, order: 2, body: '' }) })
+    render(container, TEAM_LOC, store, pm)
+    const lastToast = (): string | null | undefined => Array.from(document.querySelectorAll('.tt-toast-msg')).at(-1)?.textContent
+    key(row(container, 'f2'), 'Delete')
+    expect(lastToast()).toBe('Folder deleted with 1 note')
+    key(row(container, 'f9'), 'Delete')
+    expect(lastToast()).toBe('Folder deleted')
+  })
+
+  test('NEW_NOTE_EVENT on the container (the breadcrumb ▾ + New note) runs the same new-note flow', () => {
+    const { container, store, pm } = setup(treeTeam())
+    render(container, noteLoc('n1'), store, pm)
+    container.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT))
+    expect(document.querySelector('.tt-modal-title')?.textContent).toBe('New note')
+    saveName('Q2 kickoff')
+    const created = team(store).noteTree!.find((n) => n.title === 'Q2 kickoff')!
+    expect(created.parentId).toBe('f1')
+    expect(pm.calls.at(-1)).toEqual({ idx: 0, loc: noteLoc(created.id) })
+  })
+
+  test('REVEAL_NOTE_FOLDER_EVENT unfolds the list, opens the folder and those above it, and scrolls to it; nothing else moves', () => {
+    const { container, store, pm } = setup(treeTeam())
+    store.updateNav((d) => {
+      d.nav.notesListCollapsed = true
+      d.nav.collapsedNoteFolders = ['f1', 'f2']
+    })
+    render(container, noteLoc('n2'), store, pm)
+    const list = container.querySelector<HTMLElement>('.tt-notes-list')!
+    const editor = editorEl(container)
+    expect(list.classList.contains('tt-notes-list-collapsed')).toBe(true)
+    const scrolled: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push((this as HTMLElement).dataset.itemId ?? '') }
+
+    container.dispatchEvent(new CustomEvent(REVEAL_NOTE_FOLDER_EVENT, { detail: { folderId: 'f2' } }))
+
+    expect(store.doc.nav.notesListCollapsed).toBe(false)
+    expect(list.classList.contains('tt-notes-list-collapsed')).toBe(false)
+    expect(store.doc.nav.collapsedNoteFolders).toEqual([])
+    expect(rowIds(container)).toEqual(['main', 'f1', 'n1', 'f2', 'n3', 'n2'])
+    expect(scrolled).toContain('f2')
+    expect(document.activeElement).toBe(row(container, 'f2'))
+    expect(store.dirty).toBe(false)
+    expect(pm.calls).toEqual([])
+    expect(editorEl(container)).toBe(editor)
+  })
+
+  test('REVEAL_NOTE_FOLDER_EVENT also lifts the narrow-window fold', () => {
+    const { container, store, pm } = setup(treeTeam())
+    render(container, noteLoc('n2'), store, pm)
+    setNotesListSpaceConstrained(true)
+    try {
+      const list = container.querySelector<HTMLElement>('.tt-notes-list')!
+      expect(list.classList.contains('tt-notes-list-collapsed')).toBe(true)
+      container.dispatchEvent(new CustomEvent(REVEAL_NOTE_FOLDER_EVENT, { detail: { folderId: 'f1' } }))
+      expect(list.classList.contains('tt-notes-list-collapsed')).toBe(false)
+    } finally {
+      setNotesListSpaceConstrained(false)
+    }
+  })
+
+  test('mounting a note inside closed folders opens them once, without marking dirty', () => {
+    const { container, store, pm } = setup(treeTeam())
+    store.updateNav((d) => { d.nav.collapsedNoteFolders = ['f1', 'f2', 'other'] })
+    render(container, noteLoc('n3'), store, pm)
+    expect(store.doc.nav.collapsedNoteFolders).toEqual(['other'])
+    expect(rowIds(container)).toContain('n3')
+    expect(row(container, 'n3').classList.contains('tt-notes-list-current')).toBe(true)
+    expect(store.dirty).toBe(false)
+
+    // A note at the top level leaves closed folders closed.
+    const other = document.createElement('div')
+    document.body.appendChild(other)
+    mounted.push(other)
+    store.updateNav((d) => { d.nav.collapsedNoteFolders = ['f1'] })
+    render(other, noteLoc('n2'), store, pm, 1)
+    expect(store.doc.nav.collapsedNoteFolders).toEqual(['f1'])
   })
 
   test('deleting a note that is not open stays put, with the note toast', () => {

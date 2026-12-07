@@ -7,7 +7,7 @@
 // (from the people tree or the other pane's list) while this module is mounted.
 import type { Loc, Person, PersonNote, Team } from '../core/types'
 import { t, todayIso } from '../core/i18n'
-import { focusPaneBar, NEW_ONE_ON_ONE_EVENT, requestNewOneOnOne, type ModuleCtx } from '../ui/panes'
+import { focusPaneBar, NEW_NOTE_EVENT, NEW_ONE_ON_ONE_EVENT, requestNewOneOnOne, type ModuleCtx } from '../ui/panes'
 import { createModuleEditor } from '../ui/rich-editor'
 import { findTeam as docFindTeam } from '../core/document'
 import { scopeAffects, type Section } from '../core/scope'
@@ -308,6 +308,11 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     })
   }
 
+  // The breadcrumb's ▾ "+ New note" (ui/panes.ts) asks through the pane body, so that menu and the list's
+  // button run this one flow. Removed by release().
+  const onNewNoteEvent = (): void => { if (!torn) newNote() }
+  container.addEventListener(NEW_NOTE_EVENT, onNewNoteEvent)
+
   function renameNote(id: string): void {
     const p = findPerson()
     const note = p && findPersonNote(p, id)
@@ -391,6 +396,7 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     unsubscribe()
     stopDayWatch()
     container.removeEventListener(NEW_ONE_ON_ONE_EVENT, onNewOneOnOneEvent)
+    container.removeEventListener(NEW_NOTE_EVENT, onNewNoteEvent)
     list.dispose()
     bundle.dispose()
   }

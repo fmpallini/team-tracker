@@ -449,10 +449,15 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
     const rowEl = rowAt(e.target)
     const intent = e.target === endDrop ? endDropIntent() : rowEl ? dropIntent(rowEl, e.clientY) : null
     const srcId = draggedId
+    // The drop's own data must name the row this list believes is dragged. Chromium can skip the dragend of a
+    // row detached mid-drag (a rebuild), leaving `draggedId` stale; a later drop of another drag (a row of the
+    // other pane's list, a file) would then move the stale note. dragstart wrote the id, and drop is the one
+    // event besides it where the data is readable. No data (none in jsdom) is refused the same way.
+    const own = srcId !== null && e.dataTransfer?.getData('text/plain') === srcId
     // Cleared before onPlace: its store update rebuilds the rows, which can detach the drag source before
     // its own dragend fires.
     endDrag()
-    if (!intent || srcId === null) return
+    if (!intent || srcId === null || !own) return
     e.preventDefault()
     opts.onPlace(srcId, intent.parentId, intent.index)
   }, { signal })

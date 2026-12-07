@@ -7,7 +7,7 @@
 // navigation away, as action-items.ts / milestones.ts / risks.ts rely on for team deletion.
 import type { Doc, Loc, Team, TeamNoteNode } from '../core/types'
 import { t } from '../core/i18n'
-import { focusPaneBar, type ModuleCtx } from '../ui/panes'
+import { focusPaneBar, NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type ModuleCtx } from '../ui/panes'
 import { createModuleEditor } from '../ui/rich-editor'
 import { scopeAffects, type Section } from '../core/scope'
 import { findTeam as docFindTeam } from '../core/document'
@@ -156,11 +156,11 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     })
   }
 
-  /** Opens every folder above node `id`, so its row is in the list. */
-  function openAncestors(id: string): void {
+  /** Opens every folder above node `id` (and `id` itself with `self`, when it is a folder), so its row is in the list. */
+  function openAncestors(id: string, self = false): void {
     const tm = findTeam()
     if (!tm) return
-    const above = new Set(nodePath(tm, id).slice(0, -1).map((n) => n.id))
+    const above = new Set(nodePath(tm, id).slice(0, self ? undefined : -1).map((n) => n.id))
     if (!collapsedFolders(ctx.store.doc).some((x) => above.has(x))) return
     ctx.store.updateNav((d) => { d.nav.collapsedNoteFolders = collapsedFolders(d).filter((x) => !above.has(x)) })
   }
@@ -243,11 +243,20 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
       (tm) => !!findTeamNode(tm, id),
       (tm) => { removed = removeTeamNode(tm, id) },
       { teamId })
-    const message = target.kind === 'folder'
-      ? t(lc, 'notes_folder_deleted_toast', { count: String(removed) })
-      : t(lc, 'notes_deleted_toast')
+    const message = target.kind !== 'folder'
+      ? t(lc, 'notes_deleted_toast')
+      : removed === 0
+        ? t(lc, 'notes_folder_deleted_toast_zero')
+        : removed === 1
+          ? t(lc, 'notes_folder_deleted_toast_one')
+          : t(lc, 'notes_folder_deleted_toast', { count: String(removed) })
     offerUndoToast(ctx.store, lc, message, offer)
   }
+
+  // The open note's row is never mounted hidden: folders closed above it (by hand, or before it was moved in
+  // from the other pane) open once, here, before the first rows are built. updateNav, never dirty; the other
+  // pane's list follows through its own nav listener.
+  if (noteId !== undefined) openAncestors(noteId)
 
   const list = createNotesList({
     store: ctx.store,
@@ -274,6 +283,22 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     onToggleFolder: toggleFolder,
   })
 
+  // The module bar's breadcrumb (ui/panes.ts) reaches this instance through the pane body, its container:
+  // - "+ New note" in the last step's ▾ menu runs newItem('note'), the list's own New note flow;
+  // - "Reveal in list" in a folder step's menu opens the folder and every folder above it, then reveal()
+  //   unfolds a folded list (lifting the narrow-window fold too, as a toggle click does) and scrolls the row
+  //   into view, focused. Only the list changes: the pane stays on its note, the editor is untouched.
+  // Both are removed by release(), and check `torn` for an event dispatched mid-teardown.
+  const onNewNoteEvent = (): void => { if (!torn) newItem('note') }
+  const onRevealEvent = (e: Event): void => {
+    const folderId = (e as CustomEvent<{ folderId?: unknown }>).detail?.folderId
+    if (torn || typeof folderId !== 'string') return
+    openAncestors(folderId, true)
+    list.reveal(folderId, { focus: true })
+  }
+  container.addEventListener(NEW_NOTE_EVENT, onNewNoteEvent)
+  container.addEventListener(REVEAL_NOTE_FOLDER_EVENT, onRevealEvent)
+
   /**
    * Releases everything this instance holds outside its own DOM, once: the teardown below, and `leave()` when
    * the pane degrades to a placeholder. `torn` also tells a name dialog still open, and a navigation's caller
@@ -286,6 +311,8 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     torn = true
     unsubscribe()
     offNav()
+    container.removeEventListener(NEW_NOTE_EVENT, onNewNoteEvent)
+    container.removeEventListener(REVEAL_NOTE_FOLDER_EVENT, onRevealEvent)
     list.dispose()
     bundle.dispose()
   }

@@ -941,9 +941,26 @@ body { background: var(--bg); color: var(--fg); }
 .tt-pane-tab.child { padding-left: .4rem; }
 .tt-pane-tab.child .tt-pane-tab-label { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
 .tt-pane-tab.child > .tt-icon:first-child { color: var(--muted); margin-right: -.15rem; }
+/* Breadcrumb steps in that current tab (panes.ts buildCrumbs): the name/folder steps and the ▾ are tier-3 buttons, quiet until hover; the current note is the tab's own bold label. A long path folds its folder steps behind a … (below), picked by the bar's width like the tabs themselves. */
+.tt-pane-crumb-sep { color: var(--muted); flex: none; }
+.tt-pane-crumbs-steps { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; }
+.tt-pane-crumb {
+  display: inline-block; height: var(--ctl-h-sm); min-width: var(--ctl-h-sm); max-width: 12rem; padding: 0 var(--sp-1); border: none; border-radius: var(--r-sm);
+  background: transparent; color: inherit; font: inherit; font-weight: 400; line-height: var(--ctl-h-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.tt-pane-crumb:hover { background: var(--hover); }
+.tt-pane-crumb:focus-visible { outline-offset: -2px; }
+.tt-pane-crumb-menu { display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--muted); }
+.tt-pane-crumb-menu:hover { color: var(--fg); }
+.tt-pane-crumbs-full { display: none; }
 @container (min-width: 46rem) {
   .tt-pane-tabs { display: flex; }
   .tt-pane-bar .tt-pane-title-trigger-wrap { display: none; }
+}
+@container (min-width: 60rem) {
+  .tt-pane-crumbs-full { display: inline-flex; }
+  .tt-pane-crumbs-folded { display: none; }
 }
 @container (min-width: 72rem) {
   .tt-pane-tab { padding: 0 .85rem; }

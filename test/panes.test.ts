@@ -1,7 +1,7 @@
 import { createShell, type Shell } from '../src/ui/shell'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
-import { createPaneManager, focusPaneBar, installArrowFallbackFocus, requestNewItem, NEW_ITEM_EVENT, installMouseHistoryButtons, navigateFocusedHistory, jumpFocusedHistoryToLatest, setFocusedPane, swapPaneSides, openPaneModuleByIndex, invalidateUnsplitStash, teamHasHistory, openTeamDefaultLayout, restoreTeamLayout, type PaneManager, type AppPaneManager } from '../src/ui/panes'
+import { createPaneManager, focusPaneBar, installArrowFallbackFocus, requestNewItem, NEW_ITEM_EVENT, NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, installMouseHistoryButtons, navigateFocusedHistory, jumpFocusedHistoryToLatest, setFocusedPane, swapPaneSides, openPaneModuleByIndex, invalidateUnsplitStash, teamHasHistory, openTeamDefaultLayout, restoreTeamLayout, type PaneManager, type AppPaneManager } from '../src/ui/panes'
 import { t, todayIso } from '../src/core/i18n'
 import { addDaysIso } from '../src/core/date'
 import { currentLoc } from '../src/core/nav'
@@ -743,6 +743,175 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
 
     tabs(0)[2]!.click() // the module tab leads back out of the person
     expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'stakeholders' })
+  })
+
+  describe('breadcrumb steps', () => {
+    /** Ana (members) with two extra notes; a team tree Projects › Ingress › Q1 › Kickoff, with siblings. */
+    const withNotes = (): { store: Store; pm: PaneManager } => {
+      const { store, pm } = withTeam()
+      store.update((d) => {
+        const tm = d.teams[0]!
+        tm.members.push({
+          id: 'p1', name: 'Ana', role: '', parentId: null, order: 0, notes: '',
+          notePages: [{ id: 'pn2', title: 'Feedback', body: '', order: 1 }, { id: 'pn1', title: 'Career plan', body: '', order: 0 }],
+        })
+        tm.noteTree = [
+          { id: 'f1', kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' },
+          { id: 'top', kind: 'note', title: 'Loose', parentId: null, order: 1, body: '' },
+          { id: 'n0', kind: 'note', title: 'Overview', parentId: 'f1', order: 0, body: '' },
+          { id: 'f2', kind: 'folder', title: 'Ingress', parentId: 'f1', order: 1, body: '' },
+          { id: 'n2', kind: 'note', title: 'Retro', parentId: 'f2', order: 0, body: '' },
+          { id: 'f3', kind: 'folder', title: 'Q1', parentId: 'f2', order: 1, body: '' },
+          { id: 'n1', kind: 'note', title: 'Kickoff', parentId: 'f3', order: 0, body: '' },
+        ]
+      })
+      return { store, pm }
+    }
+    const child = (): HTMLElement => document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-tab.child')!
+    const menuLabels = (): string[] => Array.from(document.querySelectorAll('.tt-context-menu-item'))
+      .map((b) => (b.textContent ?? '').replace(/^✓/, ''))
+    const checkedLabels = (): string[] => Array.from(document.querySelectorAll('.tt-context-menu-item'))
+      .filter((b) => b.querySelector('.tt-context-menu-check')?.textContent === '✓').map((b) => (b.textContent ?? '').replace(/^✓/, ''))
+    const pickMenu = (label: string): void => {
+      const item = Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-context-menu-item'))
+        .find((b) => (b.textContent ?? '').replace(/^✓/, '') === label)
+      if (!item) throw new Error(`menu item ${label} not found`)
+      item.click()
+    }
+    const fullFolderSteps = (): string[] => Array.from(child().querySelectorAll('.tt-pane-crumbs-full .tt-pane-crumb-folder')).map((b) => b.textContent ?? '')
+
+    test('person extra note shows Members trail, name step and note step', () => {
+      const { pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1', noteId: 'pn1' } })
+      expect(tabs(0)[3]!.classList.contains('trail')).toBe(true)
+      expect(tabs(0)[3]!.getAttribute('aria-current')).toBeNull()
+      expect(child().getAttribute('aria-current')).toBe('true')
+      expect(child().querySelector('.tt-pane-crumb-person')!.textContent).toBe('Ana')
+      expect(child().querySelector('.tt-pane-crumb-current')!.textContent).toBe('Career plan')
+      expect(child().querySelector('.tt-pane-crumb-menu')!.getAttribute('aria-label')).toBe(t('en-US', 'notes_switch_title'))
+
+      // On Main the name is the last step: plain text, carrying the ▾.
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1' } })
+      expect(child().querySelector('.tt-pane-crumb-person')).toBeNull()
+      expect(child().querySelector('.tt-pane-crumb-current')!.textContent).toBe('Ana')
+      expect(child().querySelector('.tt-pane-crumb-menu')).not.toBeNull()
+    })
+
+    test('name step opens Main', () => {
+      const { store, pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1', noteId: 'pn1' } })
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-person')!.click()
+      expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'person', group: 'members', personId: 'p1' })
+    })
+
+    test('▾ menu lists the person\'s notes with the current one checked', () => {
+      const { store, pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1', noteId: 'pn1' } })
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
+      expect(menuLabels()).toEqual([t('en-US', 'notes_person_main'), 'Career plan', 'Feedback', t('en-US', 'notes_new_note')])
+      expect(checkedLabels()).toEqual(['Career plan'])
+      pickMenu('Feedback')
+      expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'person', group: 'members', personId: 'p1', noteId: 'pn2' })
+
+      // + New note asks the mounted module for its own new-note flow.
+      const body = document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-body')!
+      const heard = vi.fn()
+      body.addEventListener(NEW_NOTE_EVENT, heard)
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
+      expect(checkedLabels()).toEqual(['Feedback'])
+      pickMenu(t('en-US', 'notes_new_note'))
+      expect(heard).toHaveBeenCalledTimes(1)
+    })
+
+    test('team note shows General notes trail and one step per folder', () => {
+      const { store, pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } })
+      expect(tabs(0)[0]!.classList.contains('trail')).toBe(true)
+      expect(tabs(0)[0]!.getAttribute('aria-current')).toBeNull()
+      expect(tabs(0)[0]!.getAttribute('tabindex')).toBe('0')
+      expect(fullFolderSteps()).toEqual(['Projects', 'Ingress', 'Q1'])
+      expect(child().querySelector('.tt-pane-crumb-current')!.textContent).toBe('Kickoff')
+      expect(child().querySelector('.tt-pane-crumb-menu')).not.toBeNull()
+
+      // A folder renamed elsewhere repaints its step.
+      store.update((d) => { d.teams[0]!.noteTree!.find((n) => n.id === 'f2')!.title = 'Ingress v2' }, { teamId: 'T1' })
+      expect(fullFolderSteps()).toEqual(['Projects', 'Ingress v2', 'Q1'])
+
+      tabs(0)[0]!.click() // the trail tab leads back to Team notes
+      expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'general' })
+      expect(child()).toBeNull()
+      expect(tabs(0)[0]!.getAttribute('aria-current')).toBe('true')
+    })
+
+    test('team note ▾ menu lists its sibling notes, Team notes first at the top level', () => {
+      const { store, pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'top' } })
+      expect(child().querySelectorAll('.tt-pane-crumb-folder')).toHaveLength(0)
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
+      expect(menuLabels()).toEqual([t('en-US', 'notes_team_main'), 'Loose', t('en-US', 'notes_new_note')])
+      expect(checkedLabels()).toEqual(['Loose'])
+      pickMenu(t('en-US', 'notes_team_main'))
+      expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'general' })
+    })
+
+    test('folder step menu lists sub-folders before notes and ends with Reveal in list', () => {
+      const { store, pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } })
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumbs-full .tt-pane-crumb-folder')!.click()
+      expect(menuLabels()).toEqual(['Ingress', 'Overview', t('en-US', 'notes_reveal_in_list')])
+      pickMenu('Ingress') // a sub-folder shows its own contents in the same menu
+      expect(menuLabels()).toEqual(['Q1', 'Retro', t('en-US', 'notes_reveal_in_list')])
+      pickMenu('Retro')
+      expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'general', noteId: 'n2' })
+    })
+
+    test('Reveal in list dispatches REVEAL_NOTE_FOLDER_EVENT with the folder id', () => {
+      const { pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } })
+      const body = document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-body')!
+      const heard: string[] = []
+      body.addEventListener(REVEAL_NOTE_FOLDER_EVENT, (e) => { heard.push((e as CustomEvent<{ folderId: string }>).detail.folderId) })
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumbs-full .tt-pane-crumb-folder')!.click()
+      pickMenu(t('en-US', 'notes_reveal_in_list'))
+      expect(heard).toEqual(['f1'])
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumbs-full .tt-pane-crumb-folder')!.click()
+      pickMenu('Ingress')
+      pickMenu(t('en-US', 'notes_reveal_in_list'))
+      expect(heard).toEqual(['f1', 'f2'])
+    })
+
+    test('ellipsis step\'s menu lists the middle folders', () => {
+      const { pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } })
+      // Both forms are in the bar; CSS shows the folded one when the bar is short on room.
+      const folded = child().querySelector<HTMLElement>('.tt-pane-crumbs-folded')!
+      expect(Array.from(folded.querySelectorAll('.tt-pane-crumb-folder')).map((b) => b.textContent)).toEqual(['Q1'])
+      folded.querySelector<HTMLButtonElement>('.tt-pane-crumb-ellipsis')!.click()
+      expect(menuLabels()).toEqual(['Projects', 'Ingress'])
+      pickMenu('Projects') // a hidden step does what its own step would: that folder's contents
+      expect(menuLabels()).toEqual(['Ingress', 'Overview', t('en-US', 'notes_reveal_in_list')])
+
+      // One folder has nothing to fold: no ellipsis, no second form.
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n0' } })
+      expect(child().querySelector('.tt-pane-crumbs-folded')).toBeNull()
+      expect(Array.from(child().querySelectorAll('.tt-pane-crumb-folder')).map((b) => b.textContent)).toEqual(['Projects'])
+    })
+
+    test('the step buttons join the strip\'s roving arrows', () => {
+      const { pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1', noteId: 'pn1' } })
+      const name = child().querySelector<HTMLButtonElement>('.tt-pane-crumb-person')!
+      const menu = child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!
+      expect(name.getAttribute('tabindex')).toBe('-1')
+      expect(menu.getAttribute('tabindex')).toBe('-1')
+      tabs(0)[3]!.focus()
+      tabs(0)[3]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+      expect(document.activeElement).toBe(name)
+      name.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+      expect(document.activeElement).toBe(menu)
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+      expect(document.activeElement).toBe(tabs(0)[5])
+    })
   })
 
   test('one Tab stop: the current tab (the first when none is), arrows and Home/End move focus', () => {

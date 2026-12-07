@@ -34,6 +34,22 @@ function mount(rows: NotesListRow[], opts: { tree?: boolean; store?: Store; curr
   return { store, spies, list }
 }
 
+/** The DataTransfer a browser hands every event of one drag (jsdom has none): dragstart writes it, drop reads it. */
+function fakeTransfer(): DataTransfer {
+  const data = new Map<string, string>()
+  return {
+    setData: (k: string, v: string) => { data.set(k, v) },
+    getData: (k: string) => data.get(k) ?? '',
+    effectAllowed: 'uninitialized', dropEffect: 'none',
+  } as unknown as DataTransfer
+}
+
+function dragEvent(type: string, dt: DataTransfer): MouseEvent {
+  const ev = new MouseEvent(type, { bubbles: true, cancelable: true })
+  Object.defineProperty(ev, 'dataTransfer', { value: dt })
+  return ev
+}
+
 function row(root: HTMLElement, id: string): HTMLElement {
   const found = root.querySelector<HTMLElement>(`.tt-notes-list-row[data-item-id="${id}"]`)
   if (!found) throw new Error(`row ${id} not found`)
@@ -146,8 +162,9 @@ describe('createNotesList', () => {
 
   test('drag: onto a folder goes into it, onto Main goes first, never into itself', () => {
     const { list, spies } = mount(TREE)
+    const dt = fakeTransfer()
     const fire = (id: string, type: string): MouseEvent => {
-      const ev = new MouseEvent(type, { bubbles: true, cancelable: true })
+      const ev = dragEvent(type, dt)
       row(list.root, id).dispatchEvent(ev)
       return ev
     }
@@ -263,6 +280,26 @@ describe('createNotesList', () => {
     expect(list.root.querySelector('.tt-notes-list-dragging')).toBeNull()
   })
 
+  test('a drop whose own data names another row is refused, so a stale drag cannot move the wrong note', () => {
+    const { list, spies } = mount(TREE)
+    // n3's drag never ended here (Chromium can skip dragend on a row detached mid-drag), and the drop that
+    // follows belongs to another drag, of n1 from the other pane's list.
+    row(list.root, 'n3').dispatchEvent(dragEvent('dragstart', fakeTransfer()))
+    const other = fakeTransfer()
+    other.setData('text/plain', 'n1')
+    row(list.root, 'f1').dispatchEvent(dragEvent('drop', other))
+    row(list.root, 'n3').dispatchEvent(dragEvent('dragstart', fakeTransfer()))
+    row(list.root, 'f1').dispatchEvent(new MouseEvent('drop', { bubbles: true, cancelable: true })) // no data at all
+    expect(spies.onPlace).not.toHaveBeenCalled()
+    expect(list.root.querySelector('.tt-notes-list-dragging')).toBeNull()
+
+    // Its own drag's data matches: placed.
+    const own = fakeTransfer()
+    row(list.root, 'n3').dispatchEvent(dragEvent('dragstart', own))
+    row(list.root, 'f1').dispatchEvent(dragEvent('drop', own))
+    expect(spies.onPlace).toHaveBeenLastCalledWith('n3', 'f1', 2)
+  })
+
   test('a trailing drop zone puts a row last at the top level, even below an open folder', () => {
     const rows: NotesListRow[] = [
       { id: 'main', kind: 'main', title: 'Team notes', depth: 0 },
@@ -274,12 +311,13 @@ describe('createNotesList', () => {
     const end = list.root.querySelector<HTMLElement>('.tt-notes-list-end-drop')!
     expect(end).not.toBeNull()
     expect(end.matches('.tt-notes-list-row')).toBe(false)
-    row(list.root, 'n1').dispatchEvent(new MouseEvent('dragstart', { bubbles: true, cancelable: true }))
+    const dt = fakeTransfer()
+    row(list.root, 'n1').dispatchEvent(dragEvent('dragstart', dt))
     const over = new MouseEvent('dragover', { bubbles: true, cancelable: true })
     end.dispatchEvent(over)
     expect(over.defaultPrevented).toBe(true)
     expect(end.classList.contains('tt-notes-list-drop-end')).toBe(true)
-    end.dispatchEvent(new MouseEvent('drop', { bubbles: true, cancelable: true }))
+    end.dispatchEvent(dragEvent('drop', dt))
     expect(spies.onPlace).toHaveBeenLastCalledWith('n1', null, Number.MAX_SAFE_INTEGER)
     expect(end.classList.contains('tt-notes-list-drop-end')).toBe(false)
     // It survives a rebuild, and refuses a drag that did not start in this list.
