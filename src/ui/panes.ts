@@ -6,6 +6,7 @@ import type { Loc, ModuleRef } from '../core/types'
 import { currentLoc, lastLocForTeam, latestReachableIndex, locsConflict, navigateHistory, openLoc, pruneEmptyDailies, reachableHistory } from '../core/nav'
 import { isFavorite, toggleFavorite } from '../core/favorites'
 import { FIXED_MODULE_KEYS, titleFor } from '../core/module-items'
+import { resolveNoteLoc } from '../core/notes'
 import { createPaneLayout, type PaneLayout } from '../core/pane-layout'
 import { t, todayIso, type Locale, type MsgKey } from '../core/i18n'
 import { createSearchIndex, type SearchIndex } from '../core/search'
@@ -1400,7 +1401,22 @@ ${t(lc, 'pane_history_hint')}`
     disposeContainer(container)
     container.innerHTML = ''
     const lc = localeNow()
-    const loc = currentLoc(store.doc.nav.panes[idx])
+    let loc = currentLoc(store.doc.nav.panes[idx])
+    if (loc) {
+      // A favorite, history entry or mention can name a note deleted since (or a folder). Drop the dangling
+      // noteId here, before the module mounts, so it opens the owner's Main / Team notes rather than a blank
+      // pane. The history entry is rewritten in place, so ◀/▶ and the bar title agree with what is shown, and
+      // through updateNav: where the user looks is never a change the file must be written for. This is the
+      // one place every route to a pane body passes (openInPane, history steps, team switches, renderAll).
+      // Known edge: if the other pane already shows that owner's Main, the rewrite leaves both panes on one
+      // note. Both mount off the same store state, so they stay consistent; only the usual block is skipped.
+      const resolved = resolveNoteLoc(store.doc, loc)
+      if (resolved !== loc) {
+        const pane = store.doc.nav.panes[idx]
+        store.updateNav((d) => { d.nav.panes[idx].history[pane.index] = resolved })
+        loc = resolved
+      }
+    }
     if (!loc) {
       container.appendChild(el('div', { class: 'tt-pane-empty' }, t(lc, 'pane_empty')))
       return

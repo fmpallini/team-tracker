@@ -2,9 +2,10 @@ import { describe, test, expect } from 'vitest'
 import {
   TEAM_MAIN_NOTE, personNotes, findPersonNote, teamNodes, findTeamNode, childrenOf, nodePath, descendantIds,
   addPersonNote, addTeamNode, placePersonNote, placeTeamNode, removePersonNote, removeTeamNode,
-  personNotePath, teamNotePath,
+  personNotePath, teamNotePath, resolveNoteLoc,
 } from '../src/core/notes'
-import type { Person, Team, TeamNoteNode } from '../src/core/types'
+import { createEmptyDocument, createEmptyTeam } from '../src/core/document'
+import type { Loc, Person, Team, TeamNoteNode } from '../src/core/types'
 
 function person(id: string, name: string, extra: Partial<Person> = {}): Person {
   return { id, name, role: '', parentId: null, order: 0, notes: '', ...extra }
@@ -244,5 +245,64 @@ describe('person notes', () => {
     const p = person('p', 'Mei Chen')
     const n = addPersonNote(p, 'Career plan')
     expect(personNotePath(p, n)).toBe('Mei Chen › Career plan')
+  })
+})
+
+describe('resolveNoteLoc', () => {
+  function docWithNotes() {
+    const doc = createEmptyDocument('en-US')
+    const tm = createEmptyTeam('t1', 'Alpha', '🅰️', 'en-US')
+    tm.members.push(person('m1', 'Mei', { notePages: [{ id: 'a', title: 'Career plan', body: '', order: 0 }] }))
+    tm.noteTree = [node('f1', 'folder', 'Projects', null), node('n1', 'note', 'Q1 kickoff', 'f1')]
+    doc.teams.push(tm)
+    return doc
+  }
+  const pl = (noteId?: string): Loc => ({ teamId: 't1', ref: { kind: 'person', personId: 'm1', group: 'members', ...(noteId ? { noteId } : {}) } })
+  const gl = (noteId?: string): Loc => ({ teamId: 't1', ref: noteId ? { kind: 'general', noteId } : { kind: 'general' } })
+
+  test('keeps a live person page and a live team note (same object)', () => {
+    const doc = docWithNotes()
+    const live = pl('a')
+    expect(resolveNoteLoc(doc, live)).toBe(live)
+    const liveG = gl('n1')
+    expect(resolveNoteLoc(doc, liveG)).toBe(liveG)
+  })
+
+  test('drops a deleted noteId: the owner\'s Main / Team notes', () => {
+    const doc = docWithNotes()
+    expect(resolveNoteLoc(doc, pl('deleted'))).toEqual(pl())
+    expect(resolveNoteLoc(doc, gl('deleted'))).toEqual(gl())
+  })
+
+  test('drops a folder id', () => {
+    const doc = docWithNotes()
+    expect(resolveNoteLoc(doc, gl('f1'))).toEqual(gl())
+  })
+
+  test('the reserved Team notes id becomes the fixed note', () => {
+    expect(resolveNoteLoc(docWithNotes(), gl(TEAM_MAIN_NOTE))).toEqual(gl())
+  })
+
+  test('a Loc with no noteId, or of another kind, is returned as is', () => {
+    const doc = docWithNotes()
+    const main = pl()
+    expect(resolveNoteLoc(doc, main)).toBe(main)
+    const risks: Loc = { teamId: 't1', ref: { kind: 'risks' } }
+    expect(resolveNoteLoc(doc, risks)).toBe(risks)
+  })
+
+  test('a missing person or team is left to the existing "not found" handling', () => {
+    const doc = docWithNotes()
+    const nobody: Loc = { teamId: 't1', ref: { kind: 'person', personId: 'zzz', group: 'members', noteId: 'a' } }
+    expect(resolveNoteLoc(doc, nobody)).toBe(nobody)
+    const noTeam: Loc = { teamId: 'gone', ref: { kind: 'general', noteId: 'n1' } }
+    expect(resolveNoteLoc(doc, noTeam)).toBe(noTeam)
+  })
+
+  test('a non-folder node of any other kind counts as a note', () => {
+    const doc = docWithNotes()
+    doc.teams[0]!.noteTree!.push({ ...node('w', 'note', 'Weird', null), kind: 'page' as unknown as 'note' })
+    const live = gl('w')
+    expect(resolveNoteLoc(doc, live)).toBe(live)
   })
 })

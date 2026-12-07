@@ -7,7 +7,12 @@ export function locsConflict(a: Loc, b: Loc | null): boolean {
   if (a.ref.kind !== b.ref.kind) return false
   if (a.teamId !== b.teamId) return false
   if (a.ref.kind === 'daily' && b.ref.kind === 'daily') return a.ref.date === b.ref.date
-  if (a.ref.kind === 'person' && b.ref.kind === 'person') return a.ref.personId === b.ref.personId
+  // A missing noteId is the fixed note (Main / Team notes), so it is one more note, not a wildcard: two notes of
+  // one person or team may sit side by side, the same note may not.
+  if (a.ref.kind === 'person' && b.ref.kind === 'person') {
+    return a.ref.personId === b.ref.personId && (a.ref.noteId ?? null) === (b.ref.noteId ?? null)
+  }
+  if (a.ref.kind === 'general' && b.ref.kind === 'general') return (a.ref.noteId ?? null) === (b.ref.noteId ?? null)
   return true
 }
 
@@ -17,8 +22,9 @@ export function sameLoc(a: Loc, b: Loc | null): boolean {
   if (a.ref.kind !== b.ref.kind) return false
   if (a.ref.kind === 'daily' && b.ref.kind === 'daily') return a.ref.date === b.ref.date
   if (a.ref.kind === 'person' && b.ref.kind === 'person') {
-    return a.ref.personId === b.ref.personId && a.ref.group === b.ref.group
+    return a.ref.personId === b.ref.personId && a.ref.group === b.ref.group && (a.ref.noteId ?? null) === (b.ref.noteId ?? null)
   }
+  if (a.ref.kind === 'general' && b.ref.kind === 'general') return (a.ref.noteId ?? null) === (b.ref.noteId ?? null)
   return true
 }
 

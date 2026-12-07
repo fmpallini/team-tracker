@@ -11,7 +11,8 @@
  * `kind` values nor ids), so none of them may vanish from the UI or loop forever. A `kind` that is neither
  * 'folder' nor 'note' is treated as a note.
  */
-import type { Person, PersonNote, Team, TeamNoteNode } from './types'
+import type { Doc, Loc, Person, PersonNote, Team, TeamNoteNode } from './types'
+import { findTeam } from './document'
 import { unlinkRefsInTeam } from './refs'
 
 /** The `tnote:` mention target of the fixed "Team notes" note (`Team.generalNotes`). */
@@ -199,4 +200,29 @@ export function teamNotePath(team: Team, id: string): string {
 
 function clampIndex(index: number, length: number): number {
   return Math.max(0, Math.min(index, length))
+}
+
+/**
+ * The loc with a dangling `noteId` dropped, so a stale favorite, history entry or mention opens the owner's
+ * Main / Team notes instead of a blank pane. Dangling means the page or node is gone, or (team) is a folder;
+ * the reserved `TEAM_MAIN_NOTE` is the fixed note and normalises to no id. Returns `loc` itself when nothing
+ * changes. A missing person or team is left alone: the "not found" handling of the module owns that case.
+ */
+export function resolveNoteLoc(doc: Doc, loc: Loc): Loc {
+  const ref = loc.ref
+  if (ref.kind === 'person') {
+    if (ref.noteId === undefined) return loc
+    const person = findTeam(doc, loc.teamId)?.[ref.group]?.find((p) => p.id === ref.personId)
+    if (!person || findPersonNote(person, ref.noteId)) return loc
+    return { teamId: loc.teamId, ref: { kind: 'person', personId: ref.personId, group: ref.group } }
+  }
+  if (ref.kind === 'general') {
+    if (ref.noteId === undefined) return loc
+    const team = findTeam(doc, loc.teamId)
+    if (!team) return loc
+    const node = ref.noteId === TEAM_MAIN_NOTE ? undefined : findTeamNode(team, ref.noteId)
+    if (node && !isFolder(node)) return loc
+    return { teamId: loc.teamId, ref: { kind: 'general' } }
+  }
+  return loc
 }

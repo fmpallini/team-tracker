@@ -1,4 +1,4 @@
-import { locsConflict, openLoc, navigateHistory, currentLoc, lastLocForTeam, latestReachableIndex, reachableHistory, pruneEmptyDailies } from '../src/core/nav'
+import { locsConflict, sameLoc, openLoc, navigateHistory, currentLoc, lastLocForTeam, latestReachableIndex, reachableHistory, pruneEmptyDailies } from '../src/core/nav'
 import type { Loc, PaneState } from '../src/core/types'
 
 const daily = (team: string, date: string): Loc => ({ teamId: team, ref: { kind: 'daily', date } })
@@ -14,6 +14,26 @@ test('conflict rules', () => {
   expect(locsConflict(actions('t1'), actions('t1'))).toBe(true)
   expect(locsConflict(actions('t1'), actions('t2'))).toBe(false)
   expect(locsConflict(actions('t1'), null)).toBe(false)
+})
+
+test('two different notes of one person do not conflict; the same note does', () => {
+  const note = (id?: string): Loc => ({ teamId: 't1', ref: { kind: 'person', personId: 'p1', group: 'members', ...(id ? { noteId: id } : {}) } })
+  expect(locsConflict(note('a'), note('b'))).toBe(false)
+  expect(locsConflict(note('a'), note('a'))).toBe(true)
+  expect(locsConflict(note(), note('a'))).toBe(false)
+  expect(locsConflict(note(), note())).toBe(true)
+  expect(sameLoc(note('a'), note('b'))).toBe(false)
+  expect(sameLoc(note('a'), note('a'))).toBe(true)
+})
+
+test('general: a team note and the fixed Team notes do not conflict; the same note does', () => {
+  const g = (id?: string): Loc => ({ teamId: 't1', ref: id ? { kind: 'general', noteId: id } : { kind: 'general' } })
+  expect(locsConflict(g(), g('n1'))).toBe(false)
+  expect(locsConflict(g('n1'), g('n2'))).toBe(false)
+  expect(locsConflict(g('n1'), g('n1'))).toBe(true)
+  expect(locsConflict(g(), g())).toBe(true)
+  expect(sameLoc(g(), g('n1'))).toBe(false)
+  expect(sameLoc(g('n1'), g('n1'))).toBe(true)
 })
 
 test('openLoc pushes and truncates forward', () => {

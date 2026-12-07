@@ -7,6 +7,7 @@ import type { Doc, Loc, ModuleRef, Team } from './types'
 import { findTeam } from './document'
 import { t, todayIso, formatDateWithWeekday, type Locale, type MsgKey } from './i18n'
 import { teamRefCandidates } from './search'
+import { findPersonNote, findTeamNode, personNotePath } from './notes'
 
 /** Same item list feeds both the pane module dropdown and the Ctrl+Shift+K fast switch. */
 export interface ModuleItem {
@@ -48,8 +49,14 @@ export function titleFor(doc: Doc, loc: Loc, locale: Locale): string {
   switch (loc.ref.kind) {
     case 'daily':
       return `${t(locale, 'module_daily')} · ${formatDateWithWeekday(loc.ref.date, locale)}`
-    case 'general':
-      return t(locale, 'module_general_notes')
+    case 'general': {
+      const base = t(locale, 'module_general_notes')
+      const noteId = loc.ref.noteId
+      const team = noteId === undefined ? undefined : findTeam(doc, loc.teamId)
+      const node = team && noteId !== undefined ? findTeamNode(team, noteId) : undefined
+      // Team notes itself, the reserved id, a folder or a dangling id: the bare title (panes.ts rewrites the entry).
+      return node && node.kind !== 'folder' ? `${base} › ${node.title}` : base
+    }
     case 'person': {
       // `loc.ref` is narrowed to the 'person' variant here by the switch, but
       // that narrowing does not survive into the .find() callback below (TS
@@ -58,7 +65,9 @@ export function titleFor(doc: Doc, loc: Loc, locale: Locale): string {
       const ref = loc.ref
       const team = findTeam(doc, loc.teamId)
       const person = team?.[ref.group].find((p) => p.id === ref.personId)
-      return person ? person.name : t(locale, 'module_person')
+      if (!person) return t(locale, 'module_person')
+      const page = ref.noteId === undefined ? undefined : findPersonNote(person, ref.noteId)
+      return page ? personNotePath(person, page) : person.name
     }
     case 'stakeholders':
       return t(locale, 'module_stakeholders')

@@ -2214,3 +2214,53 @@ describe('due dots on the module selector', () => {
     }
   })
 })
+
+describe('stale note locations', () => {
+  function withNotes(): { store: Store; pm: AppPaneManager; seen: Loc[] } {
+    const { store, pm } = setup()
+    addTeam(store, 'T1')
+    store.update((d) => {
+      d.nav.activeTeamId = 'T1'
+      const tm = d.teams[0]!
+      tm.members.push({ id: 'm1', name: 'Mei', role: '', parentId: null, order: 0, notes: '', notePages: [{ id: 'a', title: 'Career plan', body: '', order: 0 }] })
+      tm.noteTree = [{ id: 'n1', kind: 'note', title: 'Q1 kickoff', parentId: null, order: 0, body: '' }]
+    })
+    const seen: Loc[] = []
+    for (const kind of ['person', 'general'] as const) pm.registerModule(kind, (container, loc) => { seen.push(loc); container.textContent = kind })
+    return { store, pm, seen }
+  }
+
+  test('a history entry naming a deleted person page opens that person\'s Main, rewritten in place without dirtying', () => {
+    const { store, pm, seen } = withNotes()
+    const stale: Loc = { teamId: 'T1', ref: { kind: 'person', personId: 'm1', group: 'members', noteId: 'gone' } }
+    store.update(() => {})
+    const dirtyBefore = store.dirty
+    pm.openInPane(0, stale)
+    expect(seen.at(-1)!.ref).toEqual({ kind: 'person', personId: 'm1', group: 'members' })
+    expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'person', personId: 'm1', group: 'members' })
+    expect(store.dirty).toBe(dirtyBefore)
+  })
+
+  test('a deleted team note opens Team notes; a live one keeps its noteId', () => {
+    const { store, pm, seen } = withNotes()
+    pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } })
+    expect(seen.at(-1)!.ref).toEqual({ kind: 'general', noteId: 'n1' })
+    store.update((d) => { d.teams[0]!.noteTree = [] })
+    pm.renderAll()
+    expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'general' })
+    expect(seen.at(-1)!.ref).toEqual({ kind: 'general' })
+  })
+
+  test('two different notes of one person may sit in both panes; the same note is refused', () => {
+    const { store, pm } = withNotes()
+    store.update((d) => { d.teams[0]!.members[0]!.notePages!.push({ id: 'b', title: 'Goals', body: '', order: 1 }) })
+    pm.toggleSplit()
+    const at = (noteId: string): Loc => ({ teamId: 'T1', ref: { kind: 'person', personId: 'm1', group: 'members', noteId } })
+    pm.openInPane(0, at('a'))
+    pm.openInPane(1, at('b'))
+    expect(currentLoc(store.doc.nav.panes[0])!.ref).toMatchObject({ noteId: 'a' })
+    expect(currentLoc(store.doc.nav.panes[1])!.ref).toMatchObject({ noteId: 'b' })
+    pm.openInPane(1, at('a'))
+    expect(currentLoc(store.doc.nav.panes[1])!.ref).toMatchObject({ noteId: 'b' })
+  })
+})
