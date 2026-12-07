@@ -936,6 +936,8 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       expect(steps).toMatch(/overflow: hidden/)
       expect(rule('.tt-pane-crumb-folder')).toMatch(/flex: 0 1 auto/)
       expect(rule('.tt-pane-tab.child > .tt-pane-crumb-current, .tt-pane-tab.child > .tt-pane-crumb-menu')).toMatch(/flex: none/)
+      // The bar's right group (favorite, split) never shrinks: a deep path squeezed it and the split button spilled out.
+      expect(rule('.tt-pane-bar-right')).toMatch(/flex: none/)
     })
 
     test('folder step menu lists sub-folders before notes and ends with Reveal in list', () => {

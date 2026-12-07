@@ -913,7 +913,9 @@ body { background: var(--bg); color: var(--fg); }
   /* A size container so the module tabs below can pick their layout from the pane's own width. Containment makes the bar a stacking context, so it takes a z-index above anything positioned in the pane body (6 at most) for the module dropdown to still open over it. */
   container-type: inline-size; z-index: 10;
 }
-.tt-pane-bar-left, .tt-pane-bar-right { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+.tt-pane-bar-left { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+/* The favorite and split buttons keep their size: a long breadcrumb gives way inside the left group (its folder steps shrink and clip) and never squeezes this group, whose buttons would then spill past the pane's edge. */
+.tt-pane-bar-right { display: flex; align-items: center; gap: .35rem; flex: none; }
 /* Module tabs (panes.ts buildTabs). Narrow pane: dropdown only. Wide enough (below): the strip replaces it, inactive tabs icon-only and the current one named; wider still: every tab named. The strip reaches the bar's top and bottom edges so the current tab's bar sits on the bar's border. */
 .tt-pane-tabs { display: none; align-items: stretch; align-self: stretch; min-width: 0; margin: calc(-1 * var(--bar-pad-y)) 0 calc(-1 * var(--bar-pad-y)) var(--sp-1); }
 .tt-pane-tab {
