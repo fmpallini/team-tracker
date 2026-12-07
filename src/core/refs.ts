@@ -31,7 +31,7 @@ export const REF_KINDS = {
   milestone: { targetPattern: '[^)\\s]+', moduleKind: 'milestones', headerKey: 'module_milestones' },
   risk: { targetPattern: '[^)\\s]+', moduleKind: 'risks', headerKey: 'module_risks' },
   // An extra note page of a person (target = PersonNote.id) and a note of the team's note tree
-  // (target = TeamNoteNode.id, or the reserved 'main' for the fixed "Team notes" note).
+  // (target = TeamNoteNode.id, or notes.ts's reserved TEAM_MAIN_NOTE, 'main', for the fixed "Team notes" note).
   pnote: { targetPattern: '[^)\\s]+', moduleKind: 'person', headerKey: 'atref_group_person_notes' },
   tnote: { targetPattern: '[^)\\s]+', moduleKind: 'general', headerKey: 'atref_group_team_notes' },
 } as const satisfies Record<string, RefKindSpec>

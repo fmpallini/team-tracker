@@ -8,6 +8,7 @@ import type { RefInfo, LabelResolver } from '../core/markdown'
 import { t, todayIso, formatDateWithWeekday, parseLocaleDate, type Locale } from '../core/i18n'
 import { normalize, type RefCandidate, type TeamRefCandidates } from '../core/search'
 import { REF_KINDS } from '../core/refs'
+import { TEAM_MAIN_NOTE, personNotePath, teamNotePath, findTeamNode } from '../core/notes'
 import { addDaysIso } from '../core/date'
 import { matchRelativeWeekdays } from '../core/relative-date'
 import type { Store } from '../core/store'
@@ -379,8 +380,8 @@ export function makeRefClickHandler(store: Store, pm: PaneManager, paneIdx: 0 | 
       return
     }
     if (target.kind === 'tnote') {
-      // 'main' is the fixed "Team notes" note, which is the general ref with no noteId.
-      navigateToLoc(store, pm, paneIdx, { teamId, ref: target.id === 'main' ? { kind: 'general' } : { kind: 'general', noteId: target.id } }, opts)
+      // TEAM_MAIN_NOTE is the fixed "Team notes" note, which is the general ref with no noteId.
+      navigateToLoc(store, pm, paneIdx, { teamId, ref: target.id === TEAM_MAIN_NOTE ? { kind: 'general' } : { kind: 'general', noteId: target.id } }, opts)
       return
     }
     const group = team?.stakeholders.some((p) => p.id === target.id)
@@ -429,23 +430,16 @@ export function makeRefLabelResolver(store: Store, teamId: string): LabelResolve
         // Tooltip path: Person › Note.
         for (const owner of [...team.stakeholders, ...team.members]) {
           const page = owner.notePages?.find((n) => n.id === target.id)
-          if (page) return { label: page.title, path: `${owner.name} › ${page.title}` }
+          if (page) return { label: page.title, path: personNotePath(owner, page) }
         }
         return null
       }
       case 'tnote': {
-        if (target.id === 'main') return { label: t(store.doc.prefs.locale, 'atref_group_team_notes') }
-        const tree = team.noteTree ?? []
-        const node = tree.find((n) => n.id === target.id && n.kind === 'note')
-        if (!node) return null
-        // Tooltip path: the folders above, outermost first. `seen` stops a cyclic parentId in a hand-edited file.
-        const trail: string[] = []
-        const seen = new Set<string>([node.id])
-        for (let p = tree.find((n) => n.id === node.parentId); p && !seen.has(p.id); p = tree.find((n) => n.id === p!.parentId)) {
-          seen.add(p.id)
-          trail.unshift(p.title)
-        }
-        return { label: node.title, path: [...trail, node.title].join(' › ') }
+        if (target.id === TEAM_MAIN_NOTE) return { label: t(store.doc.prefs.locale, 'atref_group_team_notes') }
+        const node = findTeamNode(team, target.id)
+        if (!node || node.kind === 'folder') return null
+        // Tooltip path: the folders above, outermost first (cycle-safe: a hand-edited file may loop).
+        return { label: node.title, path: teamNotePath(team, node.id) }
       }
     }
   }
