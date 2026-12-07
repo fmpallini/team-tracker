@@ -12,12 +12,13 @@ test('createEmptyDocument shape', () => {
   expect(d.teams).toEqual([])
   expect(d.favorites).toEqual([])
   expect(d.nav).toEqual({ activeTeamId: null, split: false, focusedPane: 0,
-    panes: [{ history: [], index: -1 }, { history: [], index: -1 }], teamSplit: {}, sidebarCollapsed: false, calendarCollapsed: false })
+    panes: [{ history: [], index: -1 }, { history: [], index: -1 }], teamSplit: {}, sidebarCollapsed: false, calendarCollapsed: false,
+    notesListCollapsed: false, collapsedNoteFolders: [] })
 })
 
 test('new document points oneOnOneTemplateId at the seeded 1:1', () => {
   const d = createEmptyDocument('en-US')
-  expect(d.schemaVersion).toBe(20)
+  expect(d.schemaVersion).toBe(21)
   expect(d.prefs.oneOnOneDefaultDays).toBe(14)
   expect(d.templates.find(t => t.id === d.prefs.oneOnOneTemplateId)!.name).toBe('1:1')
 })
@@ -545,6 +546,59 @@ describe('validateDoc', () => {
     expect(validateDoc(d)).toBeNull()
   })
 
+  it('validateDoc rejects a bad note node', () => {
+    const d = goodDoc()
+    ;(d.teams as any)[0].noteTree = [{ id: 'n', kind: 'note', title: 1 }]
+    expect(validateDoc(d)).toBe('teams[0].noteTree[0].title')
+  })
+
+  it('validateDoc rejects a noteTree that is not an array', () => {
+    const d = goodDoc()
+    ;(d.teams as any)[0].noteTree = 'nope'
+    expect(validateDoc(d)).toBe('teams[0].noteTree')
+  })
+
+  it('validateDoc accepts a well-formed noteTree, and a root node with a null parent', () => {
+    const d = goodDoc()
+    ;(d.teams as any)[0].noteTree = [
+      { id: 'f', kind: 'folder', title: 'F', parentId: null, order: 0, body: '' },
+      { id: 'n', kind: 'note', title: 'N', parentId: 'f', order: 1, body: 'b' },
+    ]
+    expect(validateDoc(d)).toBeNull()
+  })
+
+  it('validateDoc rejects a bad person note', () => {
+    const d = goodDoc()
+    ;(d.teams as any)[0].members[0].notePages = [{ id: '', title: 'T', body: '', order: 0 }]
+    expect(validateDoc(d)).toBe('teams[0].members[0].notePages[0].id')
+  })
+
+  it('validateDoc checks the note pages of a stakeholder too', () => {
+    const d = goodDoc()
+    ;(d.teams as any)[0].stakeholders[0].notePages = [{ id: 'n', title: 'T', body: 4, order: 0 }]
+    expect(validateDoc(d)).toBe('teams[0].stakeholders[0].notePages[0].body')
+  })
+
+  it('validateDoc accepts person note pages', () => {
+    const d = goodDoc()
+    ;(d.teams as any)[0].members[0].notePages = [{ id: 'n', title: 'T', body: 'b', order: 0 }]
+    expect(validateDoc(d)).toBeNull()
+  })
+
+  it('validateDoc accepts a favorite with noteId', () => {
+    const d = goodDoc()
+    d.favorites = [{ teamId: 't1', ref: { kind: 'person', personId: 'p1', group: 'members', noteId: 'n1' } }, { teamId: 't1', ref: { kind: 'general', noteId: 'n2' } }]
+    expect(validateDoc(d)).toBeNull()
+  })
+
+  it('validateDoc rejects a favorite whose noteId is not a non-empty string', () => {
+    const d = goodDoc()
+    d.favorites = [{ teamId: 't1', ref: { kind: 'general', noteId: 3 } }]
+    expect(validateDoc(d)).toBe('favorites[0].ref.noteId')
+    d.favorites = [{ teamId: 't1', ref: { kind: 'person', personId: 'p1', group: 'members', noteId: '' } }]
+    expect(validateDoc(d)).toBe('favorites[0].ref.noteId')
+  })
+
   it('accepts well-formed favorites', () => {
     const d = goodDoc()
     d.favorites = [{ teamId: 't1', ref: { kind: 'daily', date: '2026-09-13' } }]
@@ -725,7 +779,7 @@ describe('v19 → v20 migration (1:1 cadence prefs)', () => {
 
   it('adds prefs, points at "1:1", upgrades a legacy seed body', () => {
     const doc = migrate(at19([{ id: 'x', name: '1:1', scope: 'personal', body: LEGACY_EN }]))
-    expect(doc.schemaVersion).toBe(20)
+    expect(doc.schemaVersion).toBe(SCHEMA_VERSION)
     expect(doc.prefs.oneOnOneDefaultDays).toBe(14)
     expect(doc.prefs.oneOnOneTemplateId).toBe('x')
     expect(doc.templates[0]!.body).toBe(createEmptyDocument('en-US').templates.find(t => t.name === '1:1')!.body)
@@ -755,6 +809,60 @@ describe('v19 → v20 migration (1:1 cadence prefs)', () => {
     const d = at19([])
     d.prefs.oneOnOneDefaultDays = 0
     expect(migrate(d).prefs.oneOnOneDefaultDays).toBe(0)
+  })
+})
+
+describe('v20 → v21 migration (person note pages, team note tree)', () => {
+  const at20 = () => {
+    const d = createEmptyDocument('en-US') as any
+    d.schemaVersion = 20
+    delete d.nav.notesListCollapsed
+    delete d.nav.collapsedNoteFolders
+    const team = createEmptyTeam('t1', 'T', '🙂', 'en-US') as any
+    delete team.noteTree
+    team.generalNotes = 'g'
+    team.members.push({ id: 'p1', name: 'Ann', role: 'Dev', parentId: null, order: 0, notes: 'x' })
+    team.stakeholders.push({ id: 's1', name: 'Bo', role: 'Sponsor', parentId: null, order: 0, notes: 's' })
+    d.teams.push(team)
+    return d
+  }
+
+  it('migrate 20→21 adds empty notePages/noteTree and nav defaults', () => {
+    const doc = migrate(at20())
+    expect(doc.schemaVersion).toBe(21)
+    const team = doc.teams[0]!
+    expect(team.members[0]!.notePages).toEqual([])
+    expect(team.stakeholders[0]!.notePages).toEqual([])
+    expect(team.noteTree).toEqual([])
+    expect(doc.nav.notesListCollapsed).toBe(false)
+    expect(doc.nav.collapsedNoteFolders).toEqual([])
+    expect(team.members[0]!.notes).toBe('x')
+    expect(team.generalNotes).toBe('g')
+  })
+
+  it('keeps notePages and noteTree a damaged file already carries', () => {
+    const d = at20()
+    d.teams[0].members[0].notePages = [{ id: 'n1', title: 'A', body: 'b', order: 0 }]
+    d.teams[0].noteTree = [{ id: 'f', kind: 'folder', title: 'F', parentId: null, order: 0, body: '' }]
+    const doc = migrate(d)
+    expect(doc.teams[0]!.members[0]!.notePages).toHaveLength(1)
+    expect(doc.teams[0]!.noteTree).toHaveLength(1)
+  })
+
+  it('migrateTeams from 20 tolerates export shim', () => {
+    const teams = [{ id: 't1', name: 'T', emoji: '', stakeholders: [], members: [{ id: 'p', name: 'A', role: '', parentId: null, order: 0, notes: '' }] }] as any[]
+    let out: any[] = []
+    expect(() => { out = migrateTeams<any>(teams, 20) }).not.toThrow()
+    expect(out[0].noteTree).toEqual([])
+    expect(out[0].members[0].notePages).toEqual([])
+  })
+
+  it('migrateTeams from 20 tolerates a team with no member lists', () => {
+    expect(migrateTeams<any>([{ id: 't1' }], 20)[0].noteTree).toEqual([])
+  })
+
+  it('a new team has an empty noteTree', () => {
+    expect(createEmptyTeam('t1', 'A', '', 'en-US').noteTree).toEqual([])
   })
 })
 
