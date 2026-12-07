@@ -9,7 +9,9 @@
 // Space opens the row menu, F2 renames, Delete deletes, Ctrl+↑/↓ reorder among siblings and, in the tree,
 // Ctrl+← moves out to the parent's level and Ctrl+→ into the folder just above.
 import type { Store } from '../core/store'
+import type { ChangeScope } from '../core/scope'
 import { t, type Locale } from '../core/i18n'
+import type { ContextMenuItem } from './context-menu'
 import { clearClasses, el, keepRowFocus, rovingRows } from './dom'
 import { icon, iconButton, setIconButtonTitle } from './icons'
 import { isMoveChord, isPlainKey } from './hotkeys'
@@ -33,6 +35,7 @@ export interface NotesListOpts {
 }
 
 const ROW = '.tt-notes-list-row'
+const END_DROP = 'tt-notes-list-end-drop'
 const DROP_CLASSES = ['tt-notes-list-drop-before', 'tt-notes-list-drop-after', 'tt-notes-list-drop-into']
 /** "Last" for a folder whose children the list cannot see (it is closed); the place functions clamp it. */
 const LAST = Number.MAX_SAFE_INTEGER
@@ -90,6 +93,26 @@ export function setNotesListSpaceConstrained(constrained: boolean): void {
   for (const entry of mountedLists) applyCollapsed(entry)
 }
 
+/**
+ * Whether a store change leaves the list's rows as they were, so the module can skip `refresh()`: rows show
+ * titles, order and nesting only, which change under `{ teamId }` (no sections) or an unscoped update, while
+ * a note body typed in any notes editor is `{ teamId, sections: ['notes'] }` exactly. Anything else, however
+ * narrow, rebuilds: a stale list is worse than a redundant rebuild (core/scope.ts's rule).
+ */
+export function rowsUnchangedBy(scope: ChangeScope | null): boolean {
+  const sections = scope?.sections
+  return sections !== undefined && sections.length === 1 && sections[0] === 'notes'
+}
+
+/** The row menu of a note or folder (Rename, Delete); Main and Team notes are neither renamed nor deleted, so none. */
+export function noteRowMenuItems(lc: Locale, id: string | null, on: { onRename(id: string): void; onDelete(id: string): void }): ContextMenuItem[] {
+  if (id === null) return []
+  return [
+    { label: t(lc, 'notes_rename'), icon: icon('edit'), onClick: () => on.onRename(id) },
+    { label: t(lc, 'notes_delete'), icon: icon('trash'), danger: true, onClick: () => on.onDelete(id) },
+  ]
+}
+
 /** Where a visible row sits: its parent (null = top level) and its index among that parent's children. */
 interface Place { parentId: string | null; index: number }
 
@@ -129,7 +152,24 @@ function dropBand(kind: NotesListRow['kind'], offsetY: number, height: number): 
   return offsetY < height / 2 ? 'before' : 'after'
 }
 
-export function createNotesList(opts: NotesListOpts): { root: HTMLElement; refresh(): void; reveal(id: string): void; dispose(): void } {
+export interface NotesListHandle {
+  root: HTMLElement
+  refresh(): void
+  /**
+   * Unfolds a folded list, refreshes it and scrolls row `id` into view. Precondition: the row is in `rows()`,
+   * i.e. the caller has already opened every folder above it (nav.collapsedNoteFolders); a row hidden in a
+   * closed folder is not there to scroll to, and the call then only unfolds the list. `focus` also moves the
+   * focus (and so the Tab stop, `selectedId()`) to it, as after New folder.
+   */
+  reveal(id: string, opts?: { focus?: boolean }): void
+  /** The Tab-stop row's id: the row the user last moved to in the list, else the open note; null for Main. */
+  selectedId(): string | null
+  /** Re-titles the list (heading and its accessible name), e.g. after the person is renamed. */
+  setHeading(text: string): void
+  dispose(): void
+}
+
+export function createNotesList(opts: NotesListOpts): NotesListHandle {
   const lc = opts.locale
   // Every listener below is bound to this signal, so dispose() takes them all down at once. The header
   // buttons are built by iconButton(), whose onclick can't take a signal, so they check it instead.
@@ -142,8 +182,8 @@ export function createNotesList(opts: NotesListOpts): { root: HTMLElement; refre
     ? iconButton({ class: 'tt-notes-list-new-folder', title: t(lc, 'notes_new_folder'), icon: 'folderAdd', onclick: live(() => opts.onNew('folder')) })
     : null
   const newNoteBtn = iconButton({ class: 'tt-notes-list-new-note', title: t(lc, 'notes_new_note'), icon: 'fileAdd', onclick: live(() => opts.onNew('note')) })
-  const header = el('div', { class: 'tt-notes-list-header' },
-    toggleBtn, el('span', { class: 'tt-notes-list-heading' }, opts.heading), newFolderBtn, newNoteBtn)
+  const headingEl = el('span', { class: 'tt-notes-list-heading' }, opts.heading)
+  const header = el('div', { class: 'tt-notes-list-header' }, toggleBtn, headingEl, newFolderBtn, newNoteBtn)
   const body = el('div', { class: 'tt-notes-list-body', role: opts.tree ? 'tree' : 'list', 'aria-label': opts.heading })
   const root = el('aside', { class: opts.tree ? 'tt-notes-list tt-notes-list-tree' : 'tt-notes-list' }, header, body)
 
@@ -199,11 +239,17 @@ export function createNotesList(opts: NotesListOpts): { root: HTMLElement; refre
     return row
   }
 
+  // Below the last row: a drop there lands last at the top level. Without it nothing could, once the last
+  // top-level row is an open folder (its row and its children's rows all place inside it). In flow and always
+  // there, filling the rest of the list (styles.css), so nothing reflows on dragstart (see people-tree.ts's
+  // root drop zone for why that matters). Kept across rebuilds; aria-hidden: it is a drag target only.
+  const endDrop = el('div', { class: END_DROP, 'aria-hidden': 'true' })
+
   function rebuild(): void {
     shown = opts.rows()
     ;({ places, counts } = computePlaces(shown))
     const cur = opts.currentId()
-    body.replaceChildren(...shown.map((r) => buildRow(r, r.kind === 'main' ? cur === null : r.id === cur)))
+    body.replaceChildren(...shown.map((r) => buildRow(r, r.kind === 'main' ? cur === null : r.id === cur)), endDrop)
   }
 
   const stops = rovingRows(body, ROW)
@@ -325,6 +371,11 @@ export function createNotesList(opts: NotesListOpts): { root: HTMLElement; refre
   // Per list: a row dragged from another list (the other pane) is not this list's to place.
   let draggedId: string | null = null
 
+  /** Dropping the dragged row below the last row: last at the top level, or null when no drag of this list's is on. */
+  function endDropIntent(): { parentId: null; index: number } | null {
+    return draggedId !== null && shown.some((x) => x.id === draggedId) ? { parentId: null, index: LAST } : null
+  }
+
   /** Where dropping the dragged row on `rowEl` at `clientY` puts it, or null where it can't go. */
   function dropIntent(rowEl: HTMLElement, clientY: number): { parentId: string | null; index: number; mark: 'before' | 'after' | 'into' } | null {
     const i = indexOfRow(rowEl)
@@ -352,6 +403,7 @@ export function createNotesList(opts: NotesListOpts): { root: HTMLElement; refre
   function endDrag(): void {
     draggedId = null
     clearClasses(body, ROW, ...DROP_CLASSES, 'tt-notes-list-row-dragging')
+    endDrop.classList.remove('tt-notes-list-drop-end')
     body.classList.remove('tt-notes-list-dragging')
   }
 
@@ -359,6 +411,11 @@ export function createNotesList(opts: NotesListOpts): { root: HTMLElement; refre
     const rowEl = rowAt(e.target)
     if (!rowEl || rowEl.dataset.kind === 'main') return
     draggedId = rowEl.dataset.itemId ?? null
+    // On the source row itself, not only on the body: a rebuild mid-drag (a store change from the other pane)
+    // detaches the row, and the dragend the browser then fires on it no longer bubbles up here. A listener on
+    // the target still runs, so the drag ends even then, instead of leaving `draggedId` set for the next drag
+    // over this list to be placed with. Ending twice (the body's listener too, when attached) is harmless.
+    rowEl.addEventListener('dragend', endDrag, { signal, once: true })
     // Classes only: anything that moved the layout during dragstart would make Chrome cancel the drag
     // (see people-tree.ts's root drop zone).
     body.classList.add('tt-notes-list-dragging')
@@ -369,6 +426,14 @@ export function createNotesList(opts: NotesListOpts): { root: HTMLElement; refre
     }
   }, { signal })
   body.addEventListener('dragover', (e) => {
+    if (e.target === endDrop) {
+      clearClasses(body, ROW, ...DROP_CLASSES)
+      if (!endDropIntent()) return
+      e.preventDefault()
+      endDrop.classList.add('tt-notes-list-drop-end')
+      return
+    }
+    endDrop.classList.remove('tt-notes-list-drop-end')
     const rowEl = rowAt(e.target)
     const intent = rowEl ? dropIntent(rowEl, e.clientY) : null
     clearClasses(body, ROW, ...DROP_CLASSES)
@@ -378,10 +443,11 @@ export function createNotesList(opts: NotesListOpts): { root: HTMLElement; refre
   }, { signal })
   body.addEventListener('dragleave', (e) => {
     rowAt(e.target)?.classList.remove(...DROP_CLASSES)
+    if (e.target === endDrop) endDrop.classList.remove('tt-notes-list-drop-end')
   }, { signal })
   body.addEventListener('drop', (e) => {
     const rowEl = rowAt(e.target)
-    const intent = rowEl ? dropIntent(rowEl, e.clientY) : null
+    const intent = e.target === endDrop ? endDropIntent() : rowEl ? dropIntent(rowEl, e.clientY) : null
     const srcId = draggedId
     // Cleared before onPlace: its store update rebuilds the rows, which can detach the drag source before
     // its own dragend fires.
@@ -404,12 +470,22 @@ export function createNotesList(opts: NotesListOpts): { root: HTMLElement; refre
   return {
     root,
     refresh,
-    reveal(id: string): void {
+    selectedId(): string | null {
+      const stop = body.querySelector<HTMLElement>(`${ROW}[tabindex="0"]`)
+      return !stop || stop.dataset.kind === 'main' ? null : (stop.dataset.itemId ?? null)
+    },
+    setHeading(text: string): void {
+      headingEl.textContent = text
+      body.setAttribute('aria-label', text)
+    },
+    reveal(id: string, revealOpts: { focus?: boolean } = {}): void {
       if (signal.aborted) return
       // "Reveal in list": a folded list unfolds, as a click on its toggle would.
       if (entry.collapsed === true) toggleNotesList(opts.store)
       refresh()
-      rowEls().find((r) => r.dataset.itemId === id)?.scrollIntoView?.({ block: 'nearest' })
+      const rowEl = rowEls().find((r) => r.dataset.itemId === id)
+      rowEl?.scrollIntoView?.({ block: 'nearest' })
+      if (revealOpts.focus === true) rowEl?.focus()
     },
     dispose(): void {
       lifetime.abort()

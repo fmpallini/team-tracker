@@ -24,10 +24,9 @@ import { effectiveCadenceDays, isIsoDate, oneOnOneOverdueDays } from '../core/ca
 import { diffDays } from '../core/date'
 import { isOneOnOneCandidate } from '../core/templates'
 import { addPersonNote, findPersonNote, personNotes, placePersonNote, removePersonNote, resolveNoteLoc } from '../core/notes'
-import { createNotesList, type NotesListRow } from '../ui/notes-list'
+import { createNotesList, noteRowMenuItems, rowsUnchangedBy, type NotesListRow } from '../ui/notes-list'
 import { openNoteNameModal } from '../ui/note-name-modal'
-import { showContextMenu, type ContextMenuItem } from '../ui/context-menu'
-import { icon } from '../ui/icons'
+import { showContextMenu } from '../ui/context-menu'
 import { deleteInTeamWithUndo } from '../core/undo-delete'
 import { offerUndoToast } from '../ui/undo-toast'
 
@@ -354,15 +353,6 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     offerUndoToast(ctx.store, lc, t(lc, 'notes_deleted_toast'), offer)
   }
 
-  /** A row's menu. Main is neither renamed nor deleted, so it has none. */
-  function rowMenuItems(id: string | null): ContextMenuItem[] {
-    if (id === null) return []
-    return [
-      { label: t(lc, 'notes_rename'), icon: icon('edit'), onClick: () => renameNote(id) },
-      { label: t(lc, 'notes_delete'), icon: icon('trash'), danger: true, onClick: () => deleteNote(id) },
-    ]
-  }
-
   const list = createNotesList({
     store: ctx.store,
     locale: lc,
@@ -375,7 +365,7 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     onRename: renameNote,
     onDelete: deleteNote,
     onMenu: (id, x, y) => {
-      const items = rowMenuItems(id)
+      const items = noteRowMenuItems(lc, id, { onRename: renameNote, onDelete: deleteNote })
       if (items.length > 0) showContextMenu(x, y, items)
     },
     // In-list reorder: content, but no Undo (an add/reorder is put back by hand).
@@ -387,12 +377,6 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     },
     onToggleFolder: () => {}, // a person's list is flat: no folders
   })
-  function renderListHeading(p: Person): void {
-    const heading = headingFor(p)
-    const headingEl = list.root.querySelector('.tt-notes-list-heading')
-    if (headingEl) headingEl.textContent = heading
-    list.root.querySelector('.tt-notes-list-body')?.setAttribute('aria-label', heading)
-  }
 
   /**
    * Releases everything this instance holds outside its own DOM, once: the teardown below, and `leave()` when
@@ -451,9 +435,12 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     // 'people' also carries lastOneOnOne / oneOnOneEveryDays.
     renderCadence(currentPerson)
     renderBacklinks()
-    // The list re-renders (titles, order, a note added or deleted elsewhere); the editor does not.
-    renderListHeading(currentPerson)
-    list.refresh()
+    // The list re-renders (titles, order, a note added or deleted elsewhere); the editor does not. A note body
+    // typed anywhere in the team cannot change a row, so that, the most frequent update by far, skips it.
+    if (!rowsUnchangedBy(scope)) {
+      list.setHeading(headingFor(currentPerson))
+      list.refresh()
+    }
     // Patches this note's own @mention chips in place — safe even mid-typing
     // (see Editor.refreshRefLabels' doc comment), unlike rebuilding the
     // editor content outright.

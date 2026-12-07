@@ -1385,7 +1385,10 @@ body { background: var(--bg); color: var(--fg); }
   flex: 1; min-width: 0; font-size: .85rem; font-weight: 700; color: var(--muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.tt-notes-list-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--sp-2); }
+.tt-notes-list-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--sp-2); display: flex; flex-direction: column; }
+/* Below the last row, filling the rest of the list: a drop there lands last at the top level (notes-list.ts). */
+.tt-notes-list-end-drop { flex: 1 0 var(--sp-4); }
+.tt-notes-list-end-drop.tt-notes-list-drop-end { box-shadow: inset 0 2px 0 0 var(--accent); }
 /* Current entry: the list bar plus the selected fill, as the team sidebar's rows. --depth (set per row) indents the tree. */
 .tt-notes-list-row {
   display: flex; align-items: center; gap: .4rem; padding: var(--row-pad);
@@ -2219,6 +2222,13 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-person-notes-body { flex: 1; min-height: 0; display: flex; }
 .tt-person-notes-editor-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tt-person-notes .tt-editor { flex: 1; }
+
+/* Team notes module: the note tree (ui/notes-list.ts) left of the editor, the open note's backlinks above it. */
+.tt-general-notes { display: flex; height: 100%; min-height: 0; }
+.tt-general-notes-editor-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tt-general-notes .tt-editor { flex: 1; }
+.tt-general-notes-badge-slot { flex: none; display: flex; justify-content: flex-end; padding: var(--sp-1) var(--sp-2) 0; }
+.tt-general-notes-badge-slot:empty { display: none; }
 
 /* Preferences modal */
 /* Fixed (not min/max-) width: .tt-modal-dialog itself only had min/max-width,

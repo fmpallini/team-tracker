@@ -893,6 +893,17 @@ describe('several notes per person', () => {
     expect(document.querySelectorAll('.tt-context-menu-item')).toHaveLength(0)
   })
 
+  test('a note-body edit leaves the side list alone; a title change rebuilds it', () => {
+    const { container, store, pm } = setup(withPages())
+    render(container, NOTE_LOC, store, pm)
+    const before = row(container, 'n1')
+    store.update((d) => { d.teams[0]!.members[0]!.notePages![0]!.body = 'typed' }, { teamId: 'T1', sections: ['notes'] })
+    expect(row(container, 'n1')).toBe(before)
+    store.update((d) => { d.teams[0]!.members[0]!.notePages![0]!.title = 'Growth' }, { teamId: 'T1' })
+    expect(row(container, 'n1')).not.toBe(before)
+    expect(row(container, 'n1').textContent).toContain('Growth')
+  })
+
   test('the backlinks chip counts mentions of the open note on an extra note', () => {
     const { container, store, pm } = setup(withPages())
     render(container, NOTE_LOC, store, pm)

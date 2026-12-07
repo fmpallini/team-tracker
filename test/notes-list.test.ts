@@ -1,4 +1,4 @@
-import { createNotesList, setNotesListSpaceConstrained, toggleNotesList, type NotesListOpts, type NotesListRow } from '../src/ui/notes-list'
+import { createNotesList, noteRowMenuItems, rowsUnchangedBy, setNotesListSpaceConstrained, toggleNotesList, type NotesListOpts, type NotesListRow } from '../src/ui/notes-list'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 
@@ -230,12 +230,101 @@ describe('createNotesList', () => {
     expect(store.doc.nav.notesListCollapsed).toBe(false)
   })
 
+  test('reveal with focus moves the focus and the Tab stop to the row', () => {
+    const { list } = mount(TREE, { current: 'n1' })
+    list.reveal('f2', { focus: true })
+    expect(document.activeElement).toBe(row(list.root, 'f2'))
+    expect(list.selectedId()).toBe('f2')
+  })
+
   test('the header buttons ask for a new note or folder', () => {
     const { list, spies } = mount(TREE)
     list.root.querySelector<HTMLButtonElement>('.tt-notes-list-new-note')!.click()
     expect(spies.onNew).toHaveBeenLastCalledWith('note')
     list.root.querySelector<HTMLButtonElement>('.tt-notes-list-new-folder')!.click()
     expect(spies.onNew).toHaveBeenLastCalledWith('folder')
+  })
+
+  test('a rebuild mid-drag cannot leave a stale dragged row behind', () => {
+    const { list, spies } = mount(TREE)
+    const source = row(list.root, 'n3')
+    source.dispatchEvent(new MouseEvent('dragstart', { bubbles: true, cancelable: true }))
+    // A store change elsewhere rebuilds the rows: the drag source is detached, so its dragend no longer
+    // bubbles to the list.
+    list.refresh()
+    expect(source.isConnected).toBe(false)
+    source.dispatchEvent(new MouseEvent('dragend', { bubbles: true, cancelable: true }))
+    // A later drag that did not start here (the other pane's list, a file) is not this list's to place.
+    const over = new MouseEvent('dragover', { bubbles: true, cancelable: true })
+    row(list.root, 'f1').dispatchEvent(over)
+    expect(over.defaultPrevented).toBe(false)
+    row(list.root, 'f1').dispatchEvent(new MouseEvent('drop', { bubbles: true, cancelable: true }))
+    expect(spies.onPlace).not.toHaveBeenCalled()
+    expect(list.root.querySelector('.tt-notes-list-dragging')).toBeNull()
+  })
+
+  test('a trailing drop zone puts a row last at the top level, even below an open folder', () => {
+    const rows: NotesListRow[] = [
+      { id: 'main', kind: 'main', title: 'Team notes', depth: 0 },
+      { id: 'n3', kind: 'note', title: 'Loose', depth: 0 },
+      { id: 'f1', kind: 'folder', title: 'Projects', depth: 0, open: true },
+      { id: 'n1', kind: 'note', title: 'Q1 kickoff', depth: 1 },
+    ]
+    const { list, spies } = mount(rows)
+    const end = list.root.querySelector<HTMLElement>('.tt-notes-list-end-drop')!
+    expect(end).not.toBeNull()
+    expect(end.matches('.tt-notes-list-row')).toBe(false)
+    row(list.root, 'n1').dispatchEvent(new MouseEvent('dragstart', { bubbles: true, cancelable: true }))
+    const over = new MouseEvent('dragover', { bubbles: true, cancelable: true })
+    end.dispatchEvent(over)
+    expect(over.defaultPrevented).toBe(true)
+    expect(end.classList.contains('tt-notes-list-drop-end')).toBe(true)
+    end.dispatchEvent(new MouseEvent('drop', { bubbles: true, cancelable: true }))
+    expect(spies.onPlace).toHaveBeenLastCalledWith('n1', null, Number.MAX_SAFE_INTEGER)
+    expect(end.classList.contains('tt-notes-list-drop-end')).toBe(false)
+    // It survives a rebuild, and refuses a drag that did not start in this list.
+    list.refresh()
+    const again = list.root.querySelector<HTMLElement>('.tt-notes-list-end-drop')!
+    const foreign = new MouseEvent('dragover', { bubbles: true, cancelable: true })
+    again.dispatchEvent(foreign)
+    expect(foreign.defaultPrevented).toBe(false)
+  })
+
+  test('setHeading renames the heading and the list\'s accessible name', () => {
+    const { list } = mount(FLAT, { tree: false })
+    list.setHeading("Ana's notes")
+    expect(list.root.querySelector('.tt-notes-list-heading')?.textContent).toBe("Ana's notes")
+    expect(list.root.querySelector('.tt-notes-list-body')?.getAttribute('aria-label')).toBe("Ana's notes")
+  })
+
+  test('selectedId is the Tab-stop row: the current note, or the row the user moved to; null on Main', () => {
+    const { list } = mount(TREE, { current: 'n2' })
+    expect(list.selectedId()).toBe('n2')
+    key(row(list.root, 'n2'), 'ArrowDown')
+    expect(list.selectedId()).toBe('f2')
+    key(row(list.root, 'main'), 'Home')
+    expect(list.selectedId()).toBeNull()
+  })
+
+  test('noteRowMenuItems: Rename and Delete for a note or folder, nothing for Main', () => {
+    const rename = vi.fn()
+    const del = vi.fn()
+    const items = noteRowMenuItems('en-US', 'n1', { onRename: rename, onDelete: del })
+    expect(items.map((i) => i.label)).toEqual(['Rename', 'Delete'])
+    expect(items[1]!.danger).toBe(true)
+    items[0]!.onClick()
+    items[1]!.onClick()
+    expect(rename).toHaveBeenCalledWith('n1')
+    expect(del).toHaveBeenCalledWith('n1')
+    expect(noteRowMenuItems('en-US', null, { onRename: rename, onDelete: del })).toEqual([])
+  })
+
+  test('rowsUnchangedBy: only a note-body edit leaves the rows alone', () => {
+    expect(rowsUnchangedBy({ teamId: 'T1', sections: ['notes'] })).toBe(true)
+    expect(rowsUnchangedBy({ teamId: 'T1' })).toBe(false)
+    expect(rowsUnchangedBy({ teamId: 'T1', sections: ['notes', 'people'] })).toBe(false)
+    expect(rowsUnchangedBy({ teamId: 'T1', sections: [] })).toBe(false)
+    expect(rowsUnchangedBy(null)).toBe(false)
   })
 
   test('dispose removes listeners', () => {

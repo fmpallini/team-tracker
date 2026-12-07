@@ -1,59 +1,345 @@
-// src/modules/general-notes.ts — free-text notes for the team as a whole,
-// not tied to any date or person. Simplest of the note-bearing modules:
-// unlike src/modules/person-notes.ts, there's no underlying record that can
-// be deleted out from under an open pane (a team itself disappearing is
-// handled upstream by navigation away, the same as action-items.ts/
-// milestones.ts/risks.ts rely on for team deletion), so no "not found"
-// placeholder or live-deletion guard is needed here.
-import type { Loc, Team } from '../core/types'
+// src/modules/general-notes.ts — free-text notes for the team as a whole, not tied to any date or person: the
+// fixed "Team notes" (`team.generalNotes`) and the team's tree of folders and notes (`team.noteTree`, picked by
+// the ref's `noteId`), with that tree as the side list beside the editor. Built like
+// src/modules/person-notes.ts (its reference): switching notes is a navigation, the editor's content is never
+// rebuilt from the store, and the open note being deleted out from under the pane (the other pane's list, a
+// folder above it going) sends the pane to Team notes. The team itself disappearing is handled upstream by
+// navigation away, as action-items.ts / milestones.ts / risks.ts rely on for team deletion.
+import type { Doc, Loc, Team, TeamNoteNode } from '../core/types'
+import { t } from '../core/i18n'
 import { focusPaneBar, type ModuleCtx } from '../ui/panes'
 import { createModuleEditor } from '../ui/rich-editor'
 import { scopeAffects, type Section } from '../core/scope'
 import { findTeam as docFindTeam } from '../core/document'
+import { el } from '../ui/dom'
 import { withDisposal } from './lifecycle'
+import { BACKLINK_SECTIONS } from '../core/search'
+import { createModuleBacklinksChip } from '../ui/backlinks-panel'
+import {
+  addTeamNode, childrenOf, descendantIds, findTeamNode, nodePath, placeTeamNode, removeTeamNode, resolveNoteLoc, TEAM_MAIN_NOTE,
+} from '../core/notes'
+import { createNotesList, noteRowMenuItems, rowsUnchangedBy, type NotesListRow } from '../ui/notes-list'
+import { openNoteNameModal } from '../ui/note-name-modal'
+import { showContextMenu } from '../ui/context-menu'
+import { deleteInTeamWithUndo } from '../core/undo-delete'
+import { offerUndoToast } from '../ui/undo-toast'
+
+/** The side list's id for the Team notes row (its callbacks speak null for it; node ids are UUIDs, so no clash). */
+const MAIN_ROW = 'main'
+
+/** The folders the user closed (folders default to open), read defensively: a hand-edited plain file may hold anything in nav. */
+function collapsedFolders(doc: Doc): string[] {
+  const v: unknown = doc.nav.collapsedNoteFolders
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+}
+
+/** The folder `node` shows under (null = top level), as core/notes.ts's childrenOf places it, a damaged parentId included. */
+function shownParent(team: Team, node: TeamNoteNode): string | null {
+  return node.parentId !== null && childrenOf(team, node.parentId).includes(node) ? node.parentId : null
+}
+
+const isNote = (n: TeamNoteNode | undefined): n is TeamNoteNode => !!n && n.kind !== 'folder'
 
 export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc, ctx: ModuleCtx) => {
   if (loc.ref.kind !== 'general') return // registered only for 'general'; defensive
   const teamId = loc.teamId
+  const lc = ctx.locale
 
   function findTeam(): Team | undefined {
     return docFindTeam(ctx.store.doc, teamId)
   }
 
+  // undefined = Team notes. ui/panes.ts's renderBody resolves a stale noteId (gone, a folder, the reserved
+  // TEAM_MAIN_NOTE) before mounting, so these only come from a caller that skipped it; Team notes is what
+  // that loc resolves to anyway.
+  const requested = loc.ref.noteId
+  const team = findTeam()
+  const noteId = requested !== undefined && requested !== TEAM_MAIN_NOTE && team && isNote(findTeamNode(team, requested)) ? requested : undefined
+  const isMain = noteId === undefined
+  /** This team's note `id` (undefined = Team notes) as a loc. */
+  function locFor(id: string | undefined): Loc {
+    return { teamId, ref: id === undefined ? { kind: 'general' } : { kind: 'general', noteId: id } }
+  }
+  function findNote(tm: Team | undefined): TeamNoteNode | undefined {
+    const n = tm && noteId !== undefined ? findTeamNode(tm, noteId) : undefined
+    return isNote(n) ? n : undefined
+  }
+
+  function showPlaceholder(text: string): void {
+    container.innerHTML = ''
+    container.appendChild(el('div', { class: 'tt-pane-placeholder' }, text))
+  }
+
+  const badgeSlot = el('div', { class: 'tt-general-notes-badge-slot' })
+  // Mentions of the open note: `tnote:main` on Team notes, `tnote:<id>` on any other.
+  function renderBacklinks(): void {
+    const chip = createModuleBacklinksChip(ctx, teamId, 'tnote', noteId ?? TEAM_MAIN_NOTE)
+    badgeSlot.replaceChildren(...(chip ? [chip] : []))
+  }
+  renderBacklinks()
+
   const bundle = createModuleEditor(ctx, teamId, {
-    initialMd: findTeam()?.generalNotes ?? '',
+    initialMd: (isMain ? team?.generalNotes : findNote(team)?.body) ?? '',
     templateScopes: ['any'],
     onEscape: () => focusPaneBar(container),
     onChange: (md) => {
+      // Checked before the update too: the editor's dispose() flushes a pending change, and when that runs
+      // because the note is gone, an empty update would still mark the file dirty for nothing.
+      const tm = findTeam()
+      if (!tm || (!isMain && !findNote(tm))) return
       ctx.store.update((d) => {
         const tm = docFindTeam(d, teamId)
-        if (tm) tm.generalNotes = md
+        if (!tm) return
+        const note = findNote(tm)
+        if (note) note.body = md
+        else if (isMain) tm.generalNotes = md
       }, { teamId, sections: ['notes'] })
     },
   })
   const editor = bundle.editor
 
-  // Mentions here show their target's *current* name, so patch the chips in
-  // place when something they point at is renamed. The content itself is
-  // never rebuilt from the store (caret safety; same rule as person-notes.ts).
-  // 'notes' is deliberately not watched: this note's own keystrokes can't
-  // rename anything.
+  // As in person-notes.ts: the editor's *content* is never rebuilt from a store subscription (that would clobber
+  // the caret on every unrelated change); only the side list and the backlinks chip re-render. Switching notes
+  // is a navigation (openInPane), which remounts this module with a fresh editor and its own undo stack.
+  // `torn` is declared ahead of everything that reads it (the subscriptions, a name dialog's onSave).
+  let torn = false
+
+  // --- side list ---------------------------------------------------------------------------------------
+
+  /** What the rows last showed of nav.collapsedNoteFolders, so the nav listener below rebuilds only on a change. */
+  let shownCollapsed = ''
+
+  /** Team notes, then the tree depth-first in its manual order, skipping what is inside a closed folder. */
+  function listRows(): NotesListRow[] {
+    const tm = findTeam()
+    const collapsed = collapsedFolders(ctx.store.doc)
+    shownCollapsed = JSON.stringify(collapsed)
+    if (!tm) return []
+    const closed = new Set(collapsed)
+    const rows: NotesListRow[] = [{ id: MAIN_ROW, kind: 'main', title: t(lc, 'notes_team_main'), depth: 0 }]
+    // childrenOf already puts orphan and cyclic nodes at the top level, so the walk ends; `seen` only keeps a
+    // damaged file's repeated id from listing (and walking) one folder twice.
+    const seen = new Set<string>()
+    const walk = (parentId: string | null, depth: number): void => {
+      for (const n of childrenOf(tm, parentId)) {
+        if (seen.has(n.id)) continue
+        seen.add(n.id)
+        if (n.kind === 'folder') {
+          const open = !closed.has(n.id)
+          rows.push({ id: n.id, kind: 'folder', title: n.title, depth, open })
+          if (open) walk(n.id, depth + 1)
+        } else {
+          rows.push({ id: n.id, kind: 'note', title: n.title, depth })
+        }
+      }
+    }
+    walk(null, 0)
+    return rows
+  }
+
+  /** Opens note `id` (undefined = Team notes) in this pane: a navigation, so the editor is remounted, never hot-swapped. */
+  function openNote(id: string | undefined): void {
+    if (torn) return
+    // The open note itself: re-navigating would only remount the editor and drop its caret and undo history.
+    if (id === noteId) {
+      editor.focus()
+      return
+    }
+    ctx.pm.openInPane(ctx.paneIdx, locFor(id))
+  }
+
+  /** Folder open/closed is navigation, not content: updateNav, never dirty. The nav listener rebuilds the lists. */
+  function toggleFolder(id: string): void {
+    ctx.store.updateNav((d) => {
+      const closed = collapsedFolders(d)
+      d.nav.collapsedNoteFolders = closed.includes(id) ? closed.filter((x) => x !== id) : [...closed, id]
+    })
+  }
+
+  /** Opens every folder above node `id`, so its row is in the list. */
+  function openAncestors(id: string): void {
+    const tm = findTeam()
+    if (!tm) return
+    const above = new Set(nodePath(tm, id).slice(0, -1).map((n) => n.id))
+    if (!collapsedFolders(ctx.store.doc).some((x) => above.has(x))) return
+    ctx.store.updateNav((d) => { d.nav.collapsedNoteFolders = collapsedFolders(d).filter((x) => !above.has(x)) })
+  }
+
+  /** Where a new item goes: the selected row when it is a folder, else the open note's folder, else the top level. */
+  function newItemParent(tm: Team): string | null {
+    const selected = list.selectedId()
+    const node = selected !== null ? findTeamNode(tm, selected) : undefined
+    if (node?.kind === 'folder') return node.id
+    const current = findNote(tm)
+    return current ? shownParent(tm, current) : null
+  }
+
+  /** New note (opened at once) or New folder (revealed and focused, so a New note right after goes inside it). */
+  function newItem(kind: 'note' | 'folder'): void {
+    const tm = findTeam()
+    if (!tm || torn) return
+    // Taken when the button is pressed, from what the user saw selected; the dialog then takes the focus.
+    const parentId = newItemParent(tm)
+    openNoteNameModal(lc, {
+      title: t(lc, kind === 'folder' ? 'notes_name_title_folder' : 'notes_name_title_new'),
+      onSave: (name) => {
+        // The pane may have moved on while the dialog was open: then nothing to open or reveal into.
+        if (torn) return
+        let created: string | null = null
+        ctx.store.update((d) => {
+          const tm = docFindTeam(d, teamId)
+          if (!tm) return
+          // The folder may have gone while the dialog was open: the top level then.
+          const parent = parentId !== null && findTeamNode(tm, parentId)?.kind === 'folder' ? parentId : null
+          created = addTeamNode(tm, kind, name, parent).id
+        }, { teamId })
+        // null when the update was blocked (read-only tab) or the team is gone.
+        if (created === null) return
+        openAncestors(created)
+        if (kind === 'note') ctx.pm.openInPane(ctx.paneIdx, locFor(created))
+        else list.reveal(created, { focus: true })
+      },
+    })
+  }
+
+  function renameItem(id: string): void {
+    const tm = findTeam()
+    const node = tm && findTeamNode(tm, id)
+    if (!node) return
+    openNoteNameModal(lc, {
+      title: t(lc, 'notes_name_title_rename'),
+      initial: node.title,
+      onSave: (name) => {
+        // { teamId }, not 'notes': the title is the label every tnote: mention in this team resolves through.
+        ctx.store.update((d) => {
+          const tm = docFindTeam(d, teamId)
+          const n = tm && findTeamNode(tm, id)
+          if (n) n.title = name
+        }, { teamId })
+      },
+    })
+  }
+
+  /**
+   * Deletes a note, or a folder with everything in it, with an Undo toast (no confirm: a single item; a folder's
+   * toast says how many notes went). When the open note goes with it, this pane leaves for Team notes first, as
+   * person-notes.ts's deleteNote does: its editor then flushes its pending text before the team is captured,
+   * so Undo brings back what was typed last; and when openInPane refuses (the other pane already shows Team
+   * notes) this instance degrades to a placeholder instead.
+   */
+  function deleteItem(id: string): void {
+    if (ctx.store.readOnly) return
+    const tm = findTeam()
+    const target = tm && findTeamNode(tm, id)
+    if (!tm || !target) return
+    if (noteId !== undefined && !torn && descendantIds(tm, id).includes(noteId)) {
+      ctx.pm.openInPane(ctx.paneIdx, locFor(undefined))
+      if (!torn) leave(t(lc, 'notes_note_gone'))
+    }
+    let removed = 0
+    // { teamId }: removeTeamNode also flattens the removed notes' tnote: mentions across the team (refs.ts), and
+    // the deep team copy deleteInTeamWithUndo captures is what lets Undo put those mentions back.
+    const offer = deleteInTeamWithUndo(ctx.store, teamId,
+      (tm) => !!findTeamNode(tm, id),
+      (tm) => { removed = removeTeamNode(tm, id) },
+      { teamId })
+    const message = target.kind === 'folder'
+      ? t(lc, 'notes_folder_deleted_toast', { count: String(removed) })
+      : t(lc, 'notes_deleted_toast')
+    offerUndoToast(ctx.store, lc, message, offer)
+  }
+
+  const list = createNotesList({
+    store: ctx.store,
+    locale: lc,
+    heading: t(lc, 'notes_team_main'),
+    tree: true,
+    rows: listRows,
+    currentId: () => noteId ?? null,
+    onOpen: (id) => openNote(id ?? undefined),
+    onNew: newItem,
+    onRename: renameItem,
+    onDelete: deleteItem,
+    onMenu: (id, x, y) => {
+      const items = noteRowMenuItems(lc, id, { onRename: renameItem, onDelete: deleteItem })
+      if (items.length > 0) showContextMenu(x, y, items)
+    },
+    // In-list reorder / re-parent: content, but no Undo (put back by hand). placeTeamNode refuses a cycle.
+    onPlace: (id, parentId, index) => {
+      ctx.store.update((d) => {
+        const tm = docFindTeam(d, teamId)
+        if (tm) placeTeamNode(tm, id, parentId, index)
+      }, { teamId })
+    },
+    onToggleFolder: toggleFolder,
+  })
+
+  /**
+   * Releases everything this instance holds outside its own DOM, once: the teardown below, and `leave()` when
+   * the pane degrades to a placeholder. `torn` also tells a name dialog still open, and a navigation's caller
+   * (deleteItem, the subscription), that it happened.
+   */
+  let released = false
+  function release(): void {
+    if (released) return
+    released = true
+    torn = true
+    unsubscribe()
+    offNav()
+    list.dispose()
+    bundle.dispose()
+  }
+  function leave(text: string): void {
+    release()
+    showPlaceholder(text)
+  }
+
+  // Mentions here show their target's *current* name, so the chips are patched in place when something they
+  // point at is renamed (a note title included: those updates are { teamId }). Not on 'notes' alone: a note
+  // body typed anywhere, this one's own keystrokes above all, renames nothing.
   const LABEL_SOURCES: readonly Section[] = ['teams', 'people', 'actions', 'milestones', 'risks']
+  // The backlinks chip must follow a mention of the open note appearing or going anywhere BACKLINK_SECTIONS
+  // covers, so that whole set is watched (plus 'teams').
+  const WATCHED: readonly Section[] = ['teams', ...BACKLINK_SECTIONS]
   const unsubscribe = ctx.store.subscribe((scope) => {
+    if (!scopeAffects(scope, teamId, WATCHED) || torn) return
+    const tm = findTeam()
+    if (!tm) return // the team going: navigation away is handled upstream (see the header)
+    // The open note deleted from elsewhere (the other pane's list, a folder above it, an Undo of its
+    // creation…): this pane goes where a stale link to it would, Team notes (resolveNoteLoc). Safe inside this
+    // store notification for the reasons person-notes.ts gives: the store iterates a copy of its subscribers,
+    // and the navigation's teardown sets `torn`. When openInPane refuses (the other pane already shows Team
+    // notes, and two editors on one note would overwrite each other) this instance degrades to a placeholder.
+    if (!isMain && !findNote(tm)) {
+      ctx.pm.openInPane(ctx.paneIdx, resolveNoteLoc(ctx.store.doc, locFor(noteId)))
+      if (!torn) leave(t(lc, 'notes_note_gone'))
+      return
+    }
+    renderBacklinks()
+    // Titles, order, nesting, a node added or deleted elsewhere; a note body typed anywhere changes no row.
+    if (!rowsUnchangedBy(scope)) list.refresh()
     if (scopeAffects(scope, teamId, LABEL_SOURCES)) editor.refreshRefLabels()
   })
 
-  container.appendChild(editor.root)
-  // Only for the pane the user is actually in — a team switch remounts both
-  // panes together, and without this guard whichever pane mounts second
-  // would silently steal focus from the other (same guard action-items.ts's
+  // Folder open/closed lives in nav (updateNav), which store.subscribe never hears of by design. onMutate does:
+  // this list and one in the other pane (another note of this team) both follow a toggle made in either, and
+  // the rows never disagree with nav — notes-list.ts's Ctrl+→ relies on a closed row meaning closed in nav, to
+  // open it rather than toggle it shut. Every other nav change (focus, history) leaves `shownCollapsed` as it
+  // was, so it costs a string compare. Runs synchronously inside updateNav; `torn` guards a release mid-way.
+  const offNav = ctx.store.onMutate((kind) => {
+    if (kind !== 'nav' || torn) return
+    if (JSON.stringify(collapsedFolders(ctx.store.doc)) !== shownCollapsed) list.refresh()
+  })
+
+  container.appendChild(el('div', { class: 'tt-general-notes' },
+    list.root,
+    el('div', { class: 'tt-general-notes-editor-col' }, badgeSlot, editor.root)))
+  // Only for the pane the user is actually in — a team switch remounts both panes together, and without this
+  // guard whichever pane mounts second would silently steal focus from the other (same guard action-items.ts's
   // kanban-card mount focus uses).
   if (ctx.paneIdx === ctx.store.doc.nav.focusedPane) {
     editor.focus()
   }
 
-  return () => {
-    unsubscribe()
-    bundle.dispose()
-  }
+  return release
 })
