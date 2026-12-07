@@ -1014,7 +1014,7 @@ describe('makeRefLabelResolver', () => {
       ]
     })
     const resolve = makeRefLabelResolver(store, 'T1')
-    expect(resolve({ kind: 'pnote', id: 'pn1' })).toEqual({ label: 'Career plan', path: 'Carla' })
+    expect(resolve({ kind: 'pnote', id: 'pn1' })).toEqual({ label: 'Career plan', path: 'Carla › Career plan' })
     expect(resolve({ kind: 'tnote', id: 'n1' })).toEqual({ label: 'Q1 kickoff', path: 'Projects › Q1 kickoff' })
     expect(resolve({ kind: 'tnote', id: 'main' })).toEqual({ label: 'Notas do time' })
     expect(resolve({ kind: 'tnote', id: 'c1' })).toEqual({ label: 'Loop', path: 'Loop folder › Loop' })

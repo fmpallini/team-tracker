@@ -426,10 +426,10 @@ export function makeRefLabelResolver(store: Store, teamId: string): LabelResolve
         return r ? { label: r.title } : null
       }
       case 'pnote': {
-        // Tooltip path: the owning person.
+        // Tooltip path: Person › Note.
         for (const owner of [...team.stakeholders, ...team.members]) {
           const page = owner.notePages?.find((n) => n.id === target.id)
-          if (page) return { label: page.title, path: owner.name }
+          if (page) return { label: page.title, path: `${owner.name} › ${page.title}` }
         }
         return null
       }
