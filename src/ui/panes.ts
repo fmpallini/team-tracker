@@ -815,8 +815,13 @@ ${t(lc, 'pane_history_hint')}`
     )
   }
 
-  function openInPane(idx: 0 | 1, target: Loc, opts?: { force?: boolean; flashTitle?: boolean }): void {
+  function openInPane(idx: 0 | 1, rawTarget: Loc, opts?: { force?: boolean; flashTitle?: boolean }): void {
     clearSearchHighlight()
+    // Resolve a stale note ref (deleted note, folder) up front, so every check below judges the loc that will
+    // actually be shown: a stale ref to Mei's page next to a pane already on Mei's Main must hit the same-note
+    // block and openLoc's dedupe exactly as opening Main directly would. renderBody still resolves too, for
+    // history steps and renderAll, which never pass through here.
+    const target = resolveNoteLoc(store.doc, rawTarget)
     const nav = store.doc.nav
     const otherIdx = otherPaneIdx(idx)
     // The "same module open in both panes" conflict only makes sense while
@@ -915,8 +920,9 @@ ${t(lc, 'pane_history_hint')}`
     // otherCurrent=null means locsConflict() is never true (see its own
     // `if (b === null) return false` guard), so 'focusOther' is unreachable
     // here — matches openInPane's own `force: true` semantics.
-    const result0 = openLoc(store.doc.nav.panes[0], target0, null)
-    const result1 = openLoc(store.doc.nav.panes[1], target1, null)
+    // Resolved first, as in openInPane, so openLoc's dedupe sees what will be shown.
+    const result0 = openLoc(store.doc.nav.panes[0], resolveNoteLoc(store.doc, target0), null)
+    const result1 = openLoc(store.doc.nav.panes[1], resolveNoteLoc(store.doc, target1), null)
     if (result0.type !== 'opened' || result1.type !== 'opened') return
     store.updateNav((d) => {
       d.nav.panes[0] = result0.pane
@@ -933,7 +939,8 @@ ${t(lc, 'pane_history_hint')}`
     openInPane(store.doc.nav.focusedPane, target)
   }
 
-  function openInSecondaryPane(fromIdx: 0 | 1, target: Loc): 0 | 1 {
+  function openInSecondaryPane(fromIdx: 0 | 1, rawTarget: Loc): 0 | 1 {
+    const target = resolveNoteLoc(store.doc, rawTarget) // see openInPane: judge the loc that will be shown
     const sourceLoc = currentLoc(store.doc.nav.panes[fromIdx])
     if (sourceLoc && locsConflict(target, sourceLoc)) {
       openInPane(fromIdx, target)

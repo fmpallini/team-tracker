@@ -2263,4 +2263,27 @@ describe('stale note locations', () => {
     pm.openInPane(1, at('a'))
     expect(currentLoc(store.doc.nav.panes[1])!.ref).toMatchObject({ noteId: 'b' })
   })
+
+  test("a stale person page next to that person's Main is blocked like opening Main, and adds no duplicate entry", () => {
+    const { store, pm } = withNotes()
+    pm.toggleSplit()
+    const main: Loc = { teamId: 'T1', ref: { kind: 'person', personId: 'm1', group: 'members' } }
+    pm.openInPane(1, main)
+    pm.openInPane(0, { teamId: 'T1', ref: { kind: 'actions' } })
+    store.updateNav((d) => { d.nav.focusedPane = 0 })
+    const before = store.doc.nav.panes[0].history.length
+    pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', personId: 'm1', group: 'members', noteId: 'gone' } })
+    expect(store.doc.nav.focusedPane).toBe(1)
+    expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'actions' })
+    expect(store.doc.nav.panes[0].history.length).toBe(before)
+  })
+
+  test("a stale ref equal to the pane's own current entry is a no-op, not a second identical entry", () => {
+    const { store, pm } = withNotes()
+    const main: Loc = { teamId: 'T1', ref: { kind: 'person', personId: 'm1', group: 'members' } }
+    pm.openInPane(0, main)
+    const before = store.doc.nav.panes[0].history.length
+    pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', personId: 'm1', group: 'members', noteId: 'gone' } })
+    expect(store.doc.nav.panes[0].history.length).toBe(before)
+  })
 })
