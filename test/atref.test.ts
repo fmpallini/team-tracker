@@ -1,6 +1,7 @@
 import { createEditor, type Editor, type EditorHooks } from '../src/ui/editor'
 import { attachAtAutocomplete, filterAtItems, makeRefClickHandler, makeRefLabelResolver, navigateToLoc, type AtItem, type AtAutocompleteHandle } from '../src/ui/atref'
 import type { RefCandidate } from '../src/core/search'
+import type { LabelResolver } from '../src/core/markdown'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 import { createShell, type Shell } from '../src/ui/shell'
@@ -217,7 +218,8 @@ describe('attachAtAutocomplete', () => {
       { id: 'ana-id', title: 'Ana' },
       { id: 'bruno-id', title: 'Bruno' },
     ],
-    extra: Partial<Parameters<typeof filterAtItems>[0]> = {}
+    extra: Partial<Parameters<typeof filterAtItems>[0]> = {},
+    resolveRef?: LabelResolver
   ): { editorEl: HTMLElement; picks: AtItem[]; handle: AtAutocompleteHandle } {
     const picks: AtItem[] = []
     editor = createEditor(makeHooks(), locale)
@@ -226,6 +228,7 @@ describe('attachAtAutocomplete', () => {
       getRefCandidates: () => ({ people, actionItems: [], milestones: [], risks: [], personNotes: [], teamNotes: [], ...extra }),
       locale,
       onPick: (item) => picks.push(item),
+      ...(resolveRef ? { resolveRef } : {}),
     })
     const editorEl = editor.root.querySelector('.editor') as HTMLElement
     return { editorEl, picks, handle }
@@ -401,6 +404,23 @@ describe('attachAtAutocomplete', () => {
     expect(chip.dataset.ref).toBe('pnote:pn1')
     expect(chip.textContent).toBe('@Career plan')
     expect(picks).toEqual([{ kind: 'pnote', id: 'pn1', title: 'Career plan', path: 'Mei Chen › Career plan' }])
+  })
+
+  // A chip picked from the list carries its path on hover at once, as one rendered from markdown does: the editor's
+  // own refresh never runs for a note-body keystroke, so a tooltip without it stayed the bare hint until a reopen.
+  test("a picked note chip's tooltip is the resolver's path, then the hint", () => {
+    const resolve: LabelResolver = (target) =>
+      target.kind === 'tnote' && target.id === 'tn1' ? { label: 'Q1 kickoff', path: 'Projects › Q1 kickoff' } : null
+    const { editorEl } = setup('en-US', [], { teamNotes: [{ id: 'tn1', title: 'Q1 kickoff', path: 'Projects' }] }, resolve)
+    setBlockText(editorEl, '@')
+    fireInput(editorEl)
+    setBlockText(editorEl, '@q1')
+    fireInput(editorEl)
+    fireKey(editorEl, 'Enter')
+    const chip = editorEl.querySelector('a.ref') as HTMLAnchorElement
+    expect(chip.dataset.ref).toBe('tnote:tn1')
+    expect(chip.title).toBe(`Projects › Q1 kickoff
+${t('en-US', 'editor_ref_hint')}`)
   })
 
   test('the Team notes row is the title only and inserts tnote:main', () => {

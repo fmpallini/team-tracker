@@ -4,7 +4,7 @@
 // wires into EditorHooks.onRefClick.
 import { AT_TRIGGER_EVENT, type Editor } from './editor'
 import { findTeam as docFindTeam } from '../core/document'
-import type { RefInfo, LabelResolver } from '../core/markdown'
+import { parseRef, refTooltip, type RefInfo, type LabelResolver } from '../core/markdown'
 import { t, todayIso, formatDateWithWeekday, parseLocaleDate, type Locale } from '../core/i18n'
 import { normalize, type RefCandidate, type NoteRefCandidate, type TeamRefCandidates } from '../core/search'
 import { REF_KINDS } from '../core/refs'
@@ -109,6 +109,12 @@ export function attachAtAutocomplete(editor: Editor, opts: {
   getRefCandidates(): TeamRefCandidates
   locale: Locale
   onPick(item: AtItem): void
+  /**
+   * The editor's live label resolver (makeRefLabelResolver). A picked chip's tooltip then carries the target's
+   * path (a note's "Person › Note" / "Folder › Note") from the moment it is inserted, as a chip rendered from
+   * markdown does; without it the tooltip is the generic hint alone until the note is reopened.
+   */
+  resolveRef?: LabelResolver
 }): AtAutocompleteHandle {
   const editorEl = editor.root.querySelector<HTMLElement>('.editor')
   if (!editorEl) return { dispose() {} }
@@ -256,7 +262,9 @@ export function attachAtAutocomplete(editor: Editor, opts: {
     // persisted markdown label straight from textContent, so an icon inside
     // it would round-trip into storage as part of the label forever.
     const ref = item.kind === 'day' ? `day:${item.date}` : `${item.kind}:${item.id}`
-    const chip = createRefChip(ref, safeLabel, t(opts.locale, 'editor_ref_hint'))
+    const target = parseRef(ref)
+    const resolved = target && opts.resolveRef ? opts.resolveRef(target) : null
+    const chip = createRefChip(ref, safeLabel, refTooltip(resolved, t(opts.locale, 'editor_ref_hint')))
     // Recorded so Ctrl+Z takes the mention back (see ui/editor-undo.ts).
     recordEdit(editorEl!, () => {
       range.deleteContents()

@@ -42,6 +42,7 @@ export function createRichEditorBundle(opts: {
   onEscape?: () => void
 }): RichEditorBundle {
   const images = createImageHost(opts.store, opts.locale)
+  const resolveRefLabel = makeRefLabelResolver(opts.store, opts.teamId)
   const editor: Editor = createEditor(
     {
       onChange() {
@@ -50,7 +51,7 @@ export function createRichEditorBundle(opts: {
       onRefClick: makeRefClickHandler(opts.store, opts.pm, opts.paneIdx, opts.locale, opts.teamId),
       onAtTrigger() {},
       onSlashTrigger() {},
-      resolveRefLabel: makeRefLabelResolver(opts.store, opts.teamId),
+      resolveRefLabel,
       images,
       ...(opts.onEscape ? { onEscape: opts.onEscape } : {}),
     },
@@ -62,6 +63,7 @@ export function createRichEditorBundle(opts: {
     getRefCandidates: () => teamRefCandidates(opts.getTeam(), opts.locale),
     locale: opts.locale,
     onPick: () => {},
+    resolveRef: resolveRefLabel,
   })
   const tplHandle = attachTemplatePicker(editor, {
     getTemplates: () => opts.getTemplates(),
