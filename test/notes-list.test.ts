@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createNotesList, rowsUnchangedBy, setNotesListSpaceConstrained, toggleNotesList, type NotesListOpts, type NotesListRow } from '../src/ui/notes-list'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
@@ -367,4 +368,12 @@ describe('createNotesList', () => {
     setNotesListSpaceConstrained(true)
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(false)
   })
+})
+
+// axe (e2e/a11y.spec.ts) measured the badge's --muted on the current row's --selected wash below AA in several palettes.
+test("the badge on the current row reads in full text color, not --muted", () => {
+  const css = readFileSync('styles.css', 'utf-8')
+  const at = css.indexOf('.tt-notes-list-current .tt-notes-list-badge {')
+  expect(at).toBeGreaterThan(-1)
+  expect(css.slice(at, css.indexOf('}', at))).toMatch(/color: var\(--fg\)/)
 })

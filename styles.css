@@ -1424,6 +1424,8 @@ body { background: var(--bg); color: var(--fg); }
 .tt-notes-list-row > .tt-icon { color: var(--muted); }
 .tt-notes-list-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tt-notes-list-badge { flex: none; font-size: .72rem; color: var(--muted); }
+/* On the current row's --selected wash, --muted at this size falls below AA in several palettes (a11y.spec.ts): full text color there. */
+.tt-notes-list-current .tt-notes-list-badge { color: var(--fg); }
 /* Row actions rest faint and come up on hover or focus. */
 .tt-notes-list-more-btn { flex: none; opacity: .38; border: none; background: transparent; }
 .tt-notes-list-row:hover .tt-notes-list-more-btn, .tt-notes-list-row:focus-visible .tt-notes-list-more-btn, .tt-notes-list-more-btn:focus-visible { opacity: 1; }
