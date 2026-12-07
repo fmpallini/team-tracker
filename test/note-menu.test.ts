@@ -158,6 +158,28 @@ describe('person notes', () => {
   })
 })
 
+describe('person notes, moved away while open', () => {
+  test("a move to another team first takes the pane to the person's Main; a pane on another note stays", () => {
+    const { store, ctx } = setup(...peopleTeams())
+    const calls: { idx: number; loc: unknown; noteStillThere: boolean }[] = []
+    ctx.pm.openInPane = (idx, loc) => { calls.push({ idx, loc, noteStillThere: !!store.doc.teams[0]!.members[0]!.notePages?.length }) }
+    store.doc.nav.panes[0] = { history: [{ teamId: 'T1', ref: { kind: 'person', personId: 'p1', group: 'members' } }], index: 0 }
+    const target = { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' } as const
+    open(noteMenuItems(ctx, target))
+    clickMenu('Move to…')
+    pick('T2', 'q1')
+    modalButton('Move').click()
+    expect(calls).toEqual([]) // the pane was on Main, not on the note
+    document.querySelector<HTMLButtonElement>('.tt-toast-action')!.click()
+    store.doc.nav.panes[0] = { history: [{ teamId: 'T1', ref: { kind: 'person', personId: 'p1', group: 'members', noteId: 'n1' } }], index: 0 }
+    open(noteMenuItems(ctx, target))
+    clickMenu('Move to…')
+    pick('T2', 'q1')
+    modalButton('Move').click()
+    expect(calls).toEqual([{ idx: 0, loc: { teamId: 'T1', ref: { kind: 'person', personId: 'p1', group: 'members' } }, noteStillThere: true }])
+  })
+})
+
 describe('team notes', () => {
   function treeTeams(): Team[] {
     return [
@@ -207,6 +229,26 @@ describe('team notes', () => {
     expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Moved to Beta › Inbox')
     document.querySelector<HTMLButtonElement>('.tt-toast-action')!.click()
     expect(store.doc.teams).toEqual(before)
+  })
+
+  // The pane must mount its fallback while the mentions are still live: mounted after the move, its editor read the
+  // flattened text and its next keystroke wrote that over the mentions the move's Undo had restored.
+  test('a move to another team first takes the pane off a note inside the moved folder; within the team it stays', () => {
+    const { store, ctx } = setup(...treeTeams())
+    const calls: { idx: number; loc: unknown; folderStillThere: boolean }[] = []
+    ctx.pm.openInPane = (idx, loc) => { calls.push({ idx, loc, folderStillThere: !!findTeamNode(store.doc.teams[0]!, 'f') }) }
+    store.doc.nav.panes[0] = { history: [{ teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } }], index: 0 }
+    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'f' }))
+    clickMenu('Move to…')
+    pick('T1', 'g')
+    modalButton('Move').click()
+    expect(calls).toEqual([])
+    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'f' }))
+    clickMenu('Move to…')
+    pick('T2', 'h')
+    modalButton('Move').click()
+    expect(calls).toEqual([{ idx: 0, loc: { teamId: 'T1', ref: { kind: 'general' } }, folderStillThere: true }])
+    expect(findTeamNode(store.doc.teams[0]!, 'f')).toBeUndefined()
   })
 
   test('Duplicate of a folder copies its contents right after it', () => {

@@ -11,6 +11,7 @@
 // same two functions (the NEW_NOTE_EVENT pattern of ui/panes.ts).
 import type { Doc, Team } from '../core/types'
 import { findTeam as docFindTeam } from '../core/document'
+import { currentLoc } from '../core/nav'
 import { t, type Locale } from '../core/i18n'
 import { childrenOf, descendantIds, findPersonNote, findTeamNode, TEAM_MAIN_NOTE } from '../core/notes'
 import { duplicatePersonNote, duplicateTeamNode, transferPersonNote, transferTeamNode } from '../core/note-transfer'
@@ -189,6 +190,29 @@ function targetName(doc: Doc, fromTeamId: string, toTeamId: string, optionId: st
 }
 
 /**
+ * Before a move to another team: the menu's pane, when it shows the note that leaves (or a note inside the folder
+ * that does), goes to the owner's Main / Team notes first, as a delete leaves it (person-notes.ts's deleteNote). Its
+ * editor then mounts while the mentions of the moved note are still live, so the move flattens them in that open
+ * editor through refreshRefLabels, which keeps each one's ref and relinks it when the Undo restores the note.
+ * Mounted after the move instead (the module's subscription following the note away), the editor would read the
+ * already-flattened text: it would still show struck-out text after the Undo, and its next keystroke would write
+ * that over the mentions the Undo had put back. Within one team nothing is flattened and the pane follows the note.
+ */
+function leaveMovedNote(ctx: ModuleCtx, target: NoteMenuTarget, id: string | null): void {
+  const team = docFindTeam(ctx.store.doc, target.teamId)
+  const cur = currentLoc(ctx.store.doc.nav.panes[ctx.paneIdx])
+  if (!team || id === null || cur?.teamId !== target.teamId) return
+  const ref = cur.ref
+  if (target.kind === 'person') {
+    if (ref.kind === 'person' && ref.personId === target.personId && ref.noteId === id) {
+      ctx.pm.openInPane(ctx.paneIdx, { teamId: target.teamId, ref: { kind: 'person', personId: target.personId, group: target.group } })
+    }
+  } else if (ref.kind === 'general' && ref.noteId !== undefined && descendantIds(team, id).includes(ref.noteId)) {
+    ctx.pm.openInPane(ctx.paneIdx, { teamId: target.teamId, ref: { kind: 'general' } })
+  }
+}
+
+/**
  * Runs a Copy to… / Move to… the picker confirmed. Scope (core/scope.ts): `{ teamId }` within one team; across two
  * the update is unscoped, since one scope names one team and an unscoped update reaches both.
  *
@@ -196,7 +220,8 @@ function targetName(doc: Doc, fromTeamId: string, toTeamId: string, optionId: st
  * of both teams before the move, which takes the note out of its source and may flatten mentions there, and
  * restores them whole. A pane showing the moved note follows it on its own: the notes module's store
  * subscription finds its note gone and goes to the note's new place in the same team, or to the old owner's
- * Main / Team notes when it left the team (modules/person-notes.ts, general-notes.ts).
+ * Main / Team notes when it left the team (modules/person-notes.ts, general-notes.ts) — except the menu's own pane,
+ * which leaves before a move to another team (leaveMovedNote).
  */
 function transfer(ctx: ModuleCtx, target: NoteMenuTarget, id: string | null, mode: 'copy' | 'move', toTeamId: string, optionId: string): void {
   const { store, locale: lc } = ctx
@@ -218,6 +243,7 @@ function transfer(ctx: ModuleCtx, target: NoteMenuTarget, id: string | null, mod
     if (!store.readOnly) toast(t(lc, 'notes_copied_toast', { target: name }))
     return
   }
+  if (toTeamId !== fromTeamId) leaveMovedNote(ctx, target, id)
   const offer = deleteWithUndo(store, (d) => {
     const from = docFindTeam(d, fromTeamId)
     const to = docFindTeam(d, toTeamId)
