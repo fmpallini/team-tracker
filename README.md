@@ -1,8 +1,8 @@
 # Team Tracker
 
 A zero-runtime-dependency, single-file web app for tracking teams: people and
-hierarchy, daily/per-person notes, tasks, milestones (with a calendar
-view), and risks.
+hierarchy, daily notes, any number of notes per person and per team, tasks,
+milestones (with a calendar view), and risks.
 
 **[Try it now](https://fmpallini.github.io/team-tracker/)** — runs entirely in
 your browser, nothing to install. No data yet? Download the
@@ -14,7 +14,8 @@ with a populated workspace.
 
 Re-organise an org chart by drag, open a person whose 1:1 is overdue and start
 a new one that carries the open checklist items forward, tick them off, write
-rich text with shortcuts or markdown, switch between fully separate teams,
+rich text with shortcuts or markdown, keep several notes per person and
+folders of notes per team, switch between fully separate teams,
 follow `@`-references (plain click jumps to the item, `Ctrl`+click opens it in
 the second pane), drop in one-key templates, switch modules with `F2`–`F8`,
 run a kanban board with custom columns, star favorites and jump to them — or to
@@ -231,9 +232,17 @@ provenance attestation — see [Verifying a release](docs/VERIFYING.md).
 
 **Where do notes or tasks go if they aren't about one specific team?**
 Every module is scoped to a team. For org-wide stuff, make a dedicated team —
-e.g. `🌐 General` or `🔗 Cross-team` — and use its General Notes / tasks.
+e.g. `🌐 General` or `🔗 Cross-team` — and use its General notes (a tree of
+folders and notes) and tasks.
 Global search (`Ctrl+F`, or all teams with `Ctrl+Shift+F`) finds it alongside
 everything else.
+
+**Can a person or a team have more than one note?**
+Yes. Every person has a fixed **Main** note (where the 1:1s go) plus as many extra
+notes as you like; every team has a fixed **Team notes** note plus folders and notes
+nested to any depth. Both sit in a list beside the editor: duplicate, copy or move a
+note to another person or team, drag to reorder, and `@`-mention a note from any text.
+`Ctrl+Shift+K` finds notes by name or folder path.
 
 **Can I use this for just myself, not an actual "team"?**
 Yes. A "team" is just a grouping — one person, one project, one client,

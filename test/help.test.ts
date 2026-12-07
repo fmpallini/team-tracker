@@ -316,7 +316,7 @@ describe('Editor tab', () => {
 
   test('groups the shortcuts by what they do, key tables first and the prose sections last, undo/redo after the formatting keys', () => {
     showHelp('en-US', { tab: 'editor' })
-    expect(headings()).toEqual(['Inline formatting', 'Blocks', 'Links', 'Markdown syntax', 'Leaving the editor', 'History', 'References (@)', 'Templates (/)', 'Pictures'])
+    expect(headings()).toEqual(['Inline formatting', 'Blocks', 'Links', 'Markdown syntax', 'Leaving the editor', 'History', 'Notes list', 'Several notes', 'Breadcrumb', 'References (@)', 'Templates (/)', 'Pictures'])
     const shortcuts = codes()
     expect(shortcuts[0]).toBe('Ctrl+B')
     const text = panelText()
@@ -433,7 +433,7 @@ describe('module tabs', () => {
 
   test('the 1:1 tab documents Alt+O, carry-over, cadence, due dates and the template, in both locales', () => {
     showHelp('en-US', { tab: 'oneOnOne' })
-    expect(headings()).toEqual(['New 1:1', 'Carry-over', 'Cadence', 'When a 1:1 is due', 'Template'])
+    expect(headings()).toEqual(['New 1:1', 'Carry-over', 'Cadence', 'When a 1:1 is due', 'Template', 'Notes list', 'Several notes', 'Breadcrumb'])
     expect(codes()).toContain('Alt+O')
     const text = panelText()
     expect(text).toContain('↪')
@@ -451,7 +451,7 @@ describe('module tabs', () => {
     const link = Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-prefs-content button')).find((b) => b.textContent!.includes('Editor tab'))!
     link.click()
     expect(activeTab().textContent).toBe('Editor')
-    expect(headings()).toEqual(['Inline formatting', 'Blocks', 'Links', 'Markdown syntax', 'Leaving the editor', 'History', 'References (@)', 'Templates (/)', 'Pictures'])
+    expect(headings()).toEqual(['Inline formatting', 'Blocks', 'Links', 'Markdown syntax', 'Leaving the editor', 'History', 'Notes list', 'Several notes', 'Breadcrumb', 'References (@)', 'Templates (/)', 'Pictures'])
     expect(codes()).not.toContain('Alt+O')
     document.body.innerHTML = ''
     showHelp('en-US', { tab: 'people' })
@@ -488,6 +488,48 @@ describe('module tabs', () => {
     expect(activeTab().textContent).toBe('Editor')
     expect(document.activeElement).toBe(activeTab())
     expect(headings()[0]).toBe('Inline formatting')
+  })
+})
+
+describe('notes list', () => {
+  const keys = [
+    'help_sec_note_list', 'help_notes_list_walk', 'help_notes_list_open', 'help_notes_list_menu', 'help_notes_list_rename',
+    'help_notes_list_delete', 'help_notes_list_reorder', 'help_notes_list_nest',
+    'help_notes_multi_heading', 'help_notes_multi_text', 'help_notes_crumb_heading', 'help_notes_crumb_text',
+  ] as const
+
+  test('help lists the notes list shortcuts in both locales', () => {
+    for (const k of keys) {
+      expect(dicts['en-US']).toHaveProperty(k)
+      expect(dicts['pt-BR']).toHaveProperty(k)
+    }
+    // The Editor tab (team notes) and the 1:1 tab (a person's notes) both carry the list's keys.
+    for (const tab of ['editor', 'oneOnOne'] as HelpTab[]) {
+      for (const locale of ['en-US', 'pt-BR'] as Locale[]) {
+        showHelp(locale, { tab })
+        for (const k of keys) expect(panelText()).toContain(dicts[locale][k as keyof typeof dicts[typeof locale]])
+        expect(codes()).toEqual(expect.arrayContaining(['F2', 'Delete', 'Ctrl+↑ / ↓', 'Ctrl+← / →']))
+        document.body.innerHTML = ''
+      }
+    }
+  })
+
+  test('the keys are one shared section, absent from the tabs of modules with no notes list', () => {
+    showHelp('en-US', { tab: 'editor' })
+    const section = Array.from(document.querySelectorAll('.tt-help-section')).find((s) => s.querySelector('.tt-help-heading')?.textContent === 'Notes list')!
+    expect(section.querySelector('.tt-help-badge')).not.toBeNull()
+    document.body.innerHTML = ''
+    for (const tab of ['notes', 'tasks', 'milestones', 'risks'] as HelpTab[]) {
+      showHelp('en-US', { tab })
+      expect(headings()).not.toContain('Notes list')
+      document.body.innerHTML = ''
+    }
+  })
+
+  test('the people tab points at the notes: Main holds the 1:1s', () => {
+    showHelp('en-US', { tab: 'oneOnOne' })
+    expect(panelText()).toContain('Main')
+    expect(panelText()).toContain('Alt+O')
   })
 })
 
