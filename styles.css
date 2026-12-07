@@ -507,7 +507,7 @@ body { background: var(--bg); color: var(--fg); }
 /* Tier 3: actions inside a row, card or list. (0,2,0) so it beats each one's own single-class rule wherever that sits. */
 .tt-btn-icon:is(.tt-team-edit-btn, .tt-milestone-expand-btn, .tt-milestone-delete-btn, .tt-risk-expand-btn, .tt-risk-delete-btn,
   .tt-kanban-edit-btn, .tt-kanban-col-delete-btn, .tt-kanban-zone-trash, .tt-people-more-btn, .tt-risks-clear-closed-btn,
-  .tt-calendar-nav-btn, .tt-prefs-template-up-btn, .tt-prefs-template-down-btn, .tt-prefs-template-edit-btn, .tt-prefs-template-dup-btn) {
+  .tt-calendar-nav-btn, .tt-notes-list-more-btn, .tt-prefs-template-up-btn, .tt-prefs-template-down-btn, .tt-prefs-template-edit-btn, .tt-prefs-template-dup-btn) {
   height: var(--ctl-h-sm); min-width: var(--ctl-h-sm); padding: 0;
 }
 .tt-icon-svg { display: block; flex: none; }
@@ -602,15 +602,16 @@ body { background: var(--bg); color: var(--fg); }
    (responsive.ts). Each of these is a display:none → shown change, which replays it:
    the sidebar's content, pane 2 when split view returns, the header's team pill and
    due clock, and the calendar unfolding (.tt-daily-reveal, set by daily-notes.ts only
-   on an unfold, so a day change that re-mounts the column does not blink it). */
+   on an unfold, so a day change that re-mounts the column does not blink it), and the
+   notes side list unfolding (.tt-notes-list-reveal, set by notes-list.ts the same way). */
 @keyframes tt-fade-in { from { opacity: 0; } }
 .tt-sidebar-content, .tt-pane[data-pane-idx="1"], .tt-header-team-indicator-group,
-.tt-header-team-indicator, .tt-header-due-summary, .tt-daily-reveal .tt-daily-calendar-slot {
+.tt-header-team-indicator, .tt-header-due-summary, .tt-daily-reveal .tt-daily-calendar-slot, .tt-notes-list-reveal .tt-notes-list-body {
   animation: tt-fade-in var(--dur-base) var(--ease);
 }
 .tt-btn { transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); }
 /* Hoverable surfaces ease their wash the way buttons do (a button's own rule above wins where one is both). */
-:where(.tt-team-item, .tt-team-switcher-item, .tt-org-box, .tt-kanban-card, .tt-risk-row, .tt-milestone-row, .tt-due-row, .tt-pane-menu-item, .tt-pane-tab, .tt-palette-item, .tt-search-row, .tt-atref-item, .tt-context-menu-item, .tt-backlinks-row, .tt-calendar-day, .tt-emoji-grid button, .tt-emoji-tab, .tt-prefs-tab-btn, .tt-prefs-template-row, .tt-data-team-row, .tt-size-step, .tt-assignee-toggle) { transition: background-color var(--dur-fast) var(--ease); }
+:where(.tt-team-item, .tt-notes-list-row, .tt-team-switcher-item, .tt-org-box, .tt-kanban-card, .tt-risk-row, .tt-milestone-row, .tt-due-row, .tt-pane-menu-item, .tt-pane-tab, .tt-palette-item, .tt-search-row, .tt-atref-item, .tt-context-menu-item, .tt-backlinks-row, .tt-calendar-day, .tt-emoji-grid button, .tt-emoji-tab, .tt-prefs-tab-btn, .tt-prefs-template-row, .tt-data-team-row, .tt-size-step, .tt-assignee-toggle) { transition: background-color var(--dur-fast) var(--ease); }
 .tt-kanban-col-grip { transition: opacity var(--dur-fast) var(--ease); }
 
 .tt-btn-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
@@ -1370,6 +1371,41 @@ body { background: var(--bg); color: var(--fg); }
 .tt-daily-calendar-slot { padding: 0 .5rem .5rem; }
 .tt-daily-calendar-actions { display: flex; padding: 0 .1rem; margin-top: .5rem; }
 .tt-daily-calendar-today-btn { flex: 1; }
+
+/* Notes side list (ui/notes-list.ts): a person's notes, or the team's note tree, left of the notes editor.
+   Folded, only its toggle stays, as the calendar column's does. */
+.tt-notes-list {
+  flex: none; width: 240px; border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; min-height: 0;
+}
+.tt-notes-list.tt-notes-list-collapsed { width: auto; }
+.tt-notes-list-collapsed :is(.tt-notes-list-heading, .tt-notes-list-new-folder, .tt-notes-list-new-note, .tt-notes-list-body) { display: none; }
+.tt-notes-list-header { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-2); }
+.tt-notes-list-heading {
+  flex: 1; min-width: 0; font-size: .85rem; font-weight: 700; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tt-notes-list-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--sp-2); }
+/* Current entry: the list bar plus the selected fill, as the team sidebar's rows. --depth (set per row) indents the tree. */
+.tt-notes-list-row {
+  display: flex; align-items: center; gap: .4rem; padding: var(--row-pad);
+  padding-left: calc(.6rem + var(--depth, 0) * 1rem);
+  border-left: var(--state-bar) solid transparent; cursor: pointer; font-size: .9rem;
+}
+.tt-notes-list-row:hover { background: var(--hover-soft); }
+.tt-notes-list-row.tt-notes-list-current { border-left-color: var(--accent); background: var(--selected); }
+.tt-notes-list-main { margin-bottom: var(--sp-1); }
+.tt-notes-list-twisty { flex: none; display: inline-flex; width: 12px; color: var(--muted); }
+.tt-notes-list-row > .tt-icon { color: var(--muted); }
+.tt-notes-list-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-notes-list-badge { flex: none; font-size: .72rem; color: var(--muted); }
+/* Row actions rest faint and come up on hover or focus. */
+.tt-notes-list-more-btn { flex: none; opacity: .38; border: none; background: transparent; }
+.tt-notes-list-row:hover .tt-notes-list-more-btn, .tt-notes-list-row:focus-visible .tt-notes-list-more-btn, .tt-notes-list-more-btn:focus-visible { opacity: 1; }
+.tt-notes-list-row.tt-notes-list-drop-before { box-shadow: inset 0 2px 0 0 var(--accent); }
+.tt-notes-list-row.tt-notes-list-drop-after { box-shadow: inset 0 -2px 0 0 var(--accent); }
+.tt-notes-list-row.tt-notes-list-drop-into { background: var(--selected); }
+.tt-notes-list-dragging .tt-notes-list-row-dragging { opacity: .5; }
 .tt-daily-editor-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tt-daily-editor-col .tt-editor { flex: 1; }
 
@@ -2069,7 +2105,7 @@ select option { background: var(--bg); color: var(--fg); }
    needs a focus ring of its own — inset, since rows sit flush against each
    other and an outset ring would be clipped by the neighbour. */
 /* Card-like items sit in scroll containers, so their keyboard focus is an inset ring (a button's outside ring would clip). One rule for all of them. */
-.tt-card:focus-visible, .tt-kanban-card:focus-visible, .tt-org-box:focus-visible, .tt-due-row:focus-visible, .tt-risk-row:focus-visible, .tt-milestone-row:focus-visible, .tt-team-item:focus-visible {
+.tt-card:focus-visible, .tt-kanban-card:focus-visible, .tt-org-box:focus-visible, .tt-due-row:focus-visible, .tt-risk-row:focus-visible, .tt-milestone-row:focus-visible, .tt-team-item:focus-visible, .tt-notes-list-row:focus-visible {
   outline: none; border-color: var(--accent);
   box-shadow: inset 0 0 0 2px rgba(var(--accent-rgb), .55);
 }

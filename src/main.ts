@@ -25,6 +25,7 @@ import { currentLoc } from './core/nav'
 import { addDaysIso } from './core/date'
 import { findTeam, nearestDatedNote } from './core/document'
 import { renderDailyNotes, setDailyCalendarSpaceConstrained, toggleDailyCalendar } from './modules/daily-notes'
+import { setNotesListSpaceConstrained } from './ui/notes-list'
 import { renderGeneralNotes } from './modules/general-notes'
 import { renderPeopleTree } from './modules/people-tree'
 import { renderPersonNotes } from './modules/person-notes'
@@ -582,7 +583,11 @@ async function onDocumentOpened(opened: OpenedDocument): Promise<boolean> {
       setSidebarSpaceHidden: (hidden) => sidebarHandle.setSpaceConstrained(hidden),
       setHeaderCompactSpaceHidden: (hidden) => shell.setHeaderCompactSpaceHidden(hidden),
       setHeaderTeamSpaceHidden: (hidden) => shell.setHeaderTeamSpaceHidden(hidden),
-      setCalendarSpaceHidden: (hidden) => setDailyCalendarSpaceConstrained(hidden),
+      // The notes side list folds at the calendar's threshold: both are a column beside a note editor.
+      setCalendarSpaceHidden: (hidden) => {
+        setDailyCalendarSpaceConstrained(hidden)
+        setNotesListSpaceConstrained(hidden)
+      },
     }, { reservedWidth: wcoReservedWidth })
   )
 

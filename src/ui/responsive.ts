@@ -62,6 +62,8 @@ const ROOT_PX_AT_M = 15
 // ~240px calendar column and a usable note width, so the calendar is folded
 // away on top of (never instead of) the user's own nav.calendarCollapsed —
 // it springs back to whatever they last chose once the window widens again.
+// The notes side list (ui/notes-list.ts) folds at the same width, on top of
+// nav.notesListCollapsed, through the same hook (main.ts).
 // Under the sidebar threshold: the sidebar is the bigger space win and
 // should go first.
 const CALENDAR_HIDE_BELOW_PX = 560
