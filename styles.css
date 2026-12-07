@@ -938,12 +938,15 @@ body { background: var(--bg); color: var(--fg); }
 .tt-pane-tab:not(.active) .tt-pane-tab-label { display: none; }
 /* A person's tab hangs off its module: the module keeps a faint bar (the trail), the person's tab starts with a chevron. */
 .tt-pane-tab.trail { border-bottom-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.tt-pane-tab.child { padding-left: .4rem; }
+.tt-pane-tab.child { padding-left: .4rem; min-width: 0; }
 .tt-pane-tab.child .tt-pane-tab-label { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
 .tt-pane-tab.child > .tt-icon:first-child { color: var(--muted); margin-right: -.15rem; }
 /* Breadcrumb steps in that current tab (panes.ts buildCrumbs): the name/folder steps and the ▾ are tier-3 buttons, quiet until hover; the current note is the tab's own bold label. A long path folds its folder steps behind a … (below), picked by the bar's width like the tabs themselves. */
 .tt-pane-crumb-sep { color: var(--muted); flex: none; }
-.tt-pane-crumbs-steps { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; }
+/* Without room (deep path, every tab named) the folder steps give way first: their wrapper shrinks and clips, each step ellipsizes, while the current note's title and its ▾ keep their size, so they always stay visible and clickable. */
+.tt-pane-crumbs-steps { display: inline-flex; align-items: center; gap: .4rem; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.tt-pane-crumb-folder { flex: 0 1 auto; min-width: 1.5rem; }
+.tt-pane-tab.child > .tt-pane-crumb-current, .tt-pane-tab.child > .tt-pane-crumb-menu { flex: none; }
 .tt-pane-crumb {
   display: inline-block; height: var(--ctl-h-sm); min-width: var(--ctl-h-sm); max-width: 12rem; padding: 0 var(--sp-1); border: none; border-radius: var(--r-sm);
   background: transparent; color: inherit; font: inherit; font-weight: 400; line-height: var(--ctl-h-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;

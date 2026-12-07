@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createShell, type Shell } from '../src/ui/shell'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
@@ -852,6 +853,66 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       expect(checkedLabels()).toEqual(['Loose'])
       pickMenu(t('en-US', 'notes_team_main'))
       expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'general' })
+    })
+
+    test('the ▾ menu reads the store when opened, not the team the bar was built from (a delete’s Undo swaps in a copy)', () => {
+      const { store, pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'top' } })
+      // As undo-delete.ts's Undo does: the team object is replaced by a copy. Nothing the bar paints changes, so it is not rebuilt.
+      store.update((d) => {
+        const copy = structuredClone(d.teams[0]!)
+        copy.noteTree!.push({ id: 'back', kind: 'note', title: 'Restored', parentId: null, order: 2, body: '' })
+        copy.members[0]!.notePages!.push({ id: 'pn3', title: 'Restored page', body: '', order: 2 })
+        d.teams[0] = copy
+      }, { teamId: 'T1' })
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
+      expect(menuLabels()).toEqual([t('en-US', 'notes_team_main'), 'Loose', 'Restored', t('en-US', 'notes_new_note')])
+
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1', noteId: 'pn1' } })
+      store.update((d) => {
+        const copy = structuredClone(d.teams[0]!)
+        copy.members[0]!.notePages!.push({ id: 'pn4', title: 'Another', body: '', order: 3 })
+        d.teams[0] = copy
+      }, { teamId: 'T1' })
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
+      expect(menuLabels()).toEqual([t('en-US', 'notes_person_main'), 'Career plan', 'Feedback', 'Restored page', 'Another', t('en-US', 'notes_new_note')])
+    })
+
+    test('+ New note from the ▾ asks for a note beside the open one', () => {
+      const { pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } })
+      const body = document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-body')!
+      const details: unknown[] = []
+      body.addEventListener(NEW_NOTE_EVENT, (e) => { details.push((e as CustomEvent).detail) })
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
+      pickMenu(t('en-US', 'notes_new_note'))
+      expect(details).toEqual([{ parent: 'current' }])
+    })
+
+    test('the folder steps are the part that gives way when the bar is short: they shrink and clip, the title and ▾ do not', () => {
+      const { pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } })
+      // Structure: the steps sit in their own wrappers, apart from the current title and the ▾.
+      const kids = Array.from(child().children)
+      const title = child().querySelector('.tt-pane-crumb-current')!
+      const menu = child().querySelector('.tt-pane-crumb-menu')!
+      expect(kids.indexOf(title)).toBeGreaterThan(kids.indexOf(child().querySelector('.tt-pane-crumbs-folded')!))
+      expect(title.closest('.tt-pane-crumbs-steps')).toBeNull()
+      expect(menu.closest('.tt-pane-crumbs-steps')).toBeNull()
+      // The rules (real overflow is for the e2e: jsdom has no layout).
+      const css = readFileSync('styles.css', 'utf-8')
+      const rule = (selector: string): string => {
+        const at = css.indexOf(`${selector} {`)
+        expect(at, selector).toBeGreaterThan(-1)
+        return css.slice(at, css.indexOf('}', at))
+      }
+      expect(rule('.tt-pane-tab.child')).toMatch(/min-width: 0/)
+      const steps = rule('.tt-pane-crumbs-steps')
+      expect(steps).toMatch(/flex: 0 1 auto/)
+      expect(steps).toMatch(/min-width: 0/)
+      expect(steps).toMatch(/overflow: hidden/)
+      expect(rule('.tt-pane-crumb-folder')).toMatch(/flex: 0 1 auto/)
+      expect(rule('.tt-pane-tab.child > .tt-pane-crumb-current, .tt-pane-tab.child > .tt-pane-crumb-menu')).toMatch(/flex: none/)
     })
 
     test('folder step menu lists sub-folders before notes and ends with Reveal in list', () => {

@@ -376,6 +376,12 @@ export const REVEAL_NOTE_FOLDER_EVENT = 'tt-reveal-note-folder'
  */
 export const NEW_NOTE_EVENT = 'tt-new-note'
 
+/**
+ * NEW_NOTE_EVENT's detail. `parent: 'current'` (what the ▾ sends, since it lists the open note's siblings) puts
+ * the note beside the open one; without it, the module's list rule applies (the team list: its selected folder).
+ */
+export interface NewNoteDetail { parent?: 'current' }
+
 /** Where a pane's focus lands with nothing remembered: what each module focuses on mount. */
 const PANE_DEFAULT_FOCUS = '.editor, [data-item-id][tabindex="0"]'
 
@@ -1373,8 +1379,13 @@ ${t(lc, 'pane_history_hint')}`
     const menuBtn = iconButton({
       bare: true, class: 'tt-pane-crumb tt-pane-crumb-menu', title: t(lc, 'notes_switch_title'), icon: 'chevDown', size: 12, tabindex: '-1',
       onclick: () => {
+        // Built from the store at click time, never from `crumbs`: the bar is repainted only when what it
+        // paints changes, and a delete's Undo (core/undo-delete.ts) or a replaced document swaps in new team
+        // objects without that, so the ones captured when the bar was built can be stale copies.
+        const fresh = crumbsFor(store.doc, currentLoc(store.doc.nav.panes[idx]))
+        if (!fresh) return
         const { x, y } = belowOf(menuBtn)
-        showContextMenu(x, y, lastStepMenu(idx, crumbs))
+        showContextMenu(x, y, lastStepMenu(idx, fresh))
       },
     })
     menuBtn.setAttribute('aria-haspopup', 'menu')
@@ -1479,7 +1490,7 @@ ${t(lc, 'pane_history_hint')}`
     }
     return [
       ...switchTo,
-      { label: t(lc, 'notes_new_note'), icon: icon('fileAdd'), onClick: () => bodyEls[idx].dispatchEvent(new CustomEvent(NEW_NOTE_EVENT)) },
+      { label: t(lc, 'notes_new_note'), icon: icon('fileAdd'), onClick: () => bodyEls[idx].dispatchEvent(new CustomEvent<NewNoteDetail>(NEW_NOTE_EVENT, { detail: { parent: 'current' } })) },
     ]
   }
 

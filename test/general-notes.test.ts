@@ -475,6 +475,21 @@ describe('team notes tree', () => {
     expect(pm.calls.at(-1)).toEqual({ idx: 0, loc: noteLoc(created.id) })
   })
 
+  test('NEW_NOTE_EVENT with parent: current puts the note beside the open one, whatever row the list has selected', () => {
+    const { container, store, pm } = setup(treeTeam())
+    render(container, noteLoc('n1'), store, pm)
+    row(container, 'f2').focus() // the list's own New note would go into f2
+    container.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT, { detail: { parent: 'current' } }))
+    saveName('Beside')
+    expect(team(store).noteTree!.find((n) => n.title === 'Beside')!.parentId).toBe('f1')
+
+    // Without it, the list's rule: the selected folder.
+    row(container, 'f2').focus()
+    container.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT))
+    saveName('Inside')
+    expect(team(store).noteTree!.find((n) => n.title === 'Inside')!.parentId).toBe('f2')
+  })
+
   test('REVEAL_NOTE_FOLDER_EVENT unfolds the list, opens the folder and those above it, and scrolls to it; nothing else moves', () => {
     const { container, store, pm } = setup(treeTeam())
     store.updateNav((d) => {

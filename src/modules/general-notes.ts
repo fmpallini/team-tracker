@@ -7,7 +7,7 @@
 // navigation away, as action-items.ts / milestones.ts / risks.ts rely on for team deletion.
 import type { Doc, Loc, Team, TeamNoteNode } from '../core/types'
 import { t } from '../core/i18n'
-import { focusPaneBar, NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type ModuleCtx } from '../ui/panes'
+import { focusPaneBar, NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type ModuleCtx, type NewNoteDetail } from '../ui/panes'
 import { createModuleEditor } from '../ui/rich-editor'
 import { scopeAffects, type Section } from '../core/scope'
 import { findTeam as docFindTeam } from '../core/document'
@@ -165,9 +165,12 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     ctx.store.updateNav((d) => { d.nav.collapsedNoteFolders = collapsedFolders(d).filter((x) => !above.has(x)) })
   }
 
-  /** Where a new item goes: the selected row when it is a folder, else the open note's folder, else the top level. */
-  function newItemParent(tm: Team): string | null {
-    const selected = list.selectedId()
+  /**
+   * Where a new item goes: the selected row when it is a folder, else the open note's folder, else the top level.
+   * `besideCurrent` skips the selected row: the open note's folder (the breadcrumb's ▾, which lists its siblings).
+   */
+  function newItemParent(tm: Team, besideCurrent = false): string | null {
+    const selected = besideCurrent ? null : list.selectedId()
     const node = selected !== null ? findTeamNode(tm, selected) : undefined
     if (node?.kind === 'folder') return node.id
     const current = findNote(tm)
@@ -175,11 +178,11 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
   }
 
   /** New note (opened at once) or New folder (revealed and focused, so a New note right after goes inside it). */
-  function newItem(kind: 'note' | 'folder'): void {
+  function newItem(kind: 'note' | 'folder', besideCurrent = false): void {
     const tm = findTeam()
     if (!tm || torn) return
     // Taken when the button is pressed, from what the user saw selected; the dialog then takes the focus.
-    const parentId = newItemParent(tm)
+    const parentId = newItemParent(tm, besideCurrent)
     openNoteNameModal(lc, {
       title: t(lc, kind === 'folder' ? 'notes_name_title_folder' : 'notes_name_title_new'),
       onSave: (name) => {
@@ -284,12 +287,15 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
   })
 
   // The module bar's breadcrumb (ui/panes.ts) reaches this instance through the pane body, its container:
-  // - "+ New note" in the last step's ▾ menu runs newItem('note'), the list's own New note flow;
+  // - "+ New note" in the last step's ▾ menu runs newItem('note'), the list's own New note flow, beside the
+  //   open note when the detail says `parent: 'current'` (the ▾ lists that note's siblings);
   // - "Reveal in list" in a folder step's menu opens the folder and every folder above it, then reveal()
   //   unfolds a folded list (lifting the narrow-window fold too, as a toggle click does) and scrolls the row
   //   into view, focused. Only the list changes: the pane stays on its note, the editor is untouched.
   // Both are removed by release(), and check `torn` for an event dispatched mid-teardown.
-  const onNewNoteEvent = (): void => { if (!torn) newItem('note') }
+  const onNewNoteEvent = (e: Event): void => {
+    if (!torn) newItem('note', (e as CustomEvent<NewNoteDetail | null>).detail?.parent === 'current')
+  }
   const onRevealEvent = (e: Event): void => {
     const folderId = (e as CustomEvent<{ folderId?: unknown }>).detail?.folderId
     if (torn || typeof folderId !== 'string') return
