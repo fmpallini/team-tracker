@@ -34,7 +34,7 @@ export function buildModuleItems(team: Team | null, locale: Locale): ModuleItem[
       }
     }
   }
-  const cands = team ? teamRefCandidates(team) : null
+  const cands = team ? teamRefCandidates(team, locale) : null
   for (const { kind, key } of FIXED_MODULE_KEYS) {
     items.push({ label: t(locale, key), ref: { kind } })
     if (!cands || kind === 'stakeholders' || kind === 'members') continue

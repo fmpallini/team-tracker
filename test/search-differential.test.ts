@@ -35,6 +35,7 @@ const SEEDS = [1, 2, 3, 4, 5, 6]
 type Rnd = () => number
 const pick = <T>(rnd: Rnd, xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!
 const int = (rnd: Rnd, n: number): number => Math.floor(rnd() * n)
+const rnd01 = (rnd: Rnd): boolean => rnd() < 0.7
 
 /** Fresh text for a field: ordinary words, sometimes accented, sometimes a mention of something that exists right now. */
 function text(rnd: Rnd, team: Team): string {
@@ -43,6 +44,9 @@ function text(rnd: Rnd, team: Team): string {
   if (rnd() < 0.3 && team.risks.length > 0) parts.push(`@[r](risk:${pick(rnd, team.risks).id})`)
   if (rnd() < 0.3 && team.milestones.length > 0) parts.push(`@[m](milestone:${pick(rnd, team.milestones).id})`)
   if (rnd() < 0.3) parts.push(`@[p](person:${pick(rnd, [...team.stakeholders, ...team.members, { id: 'ghost' }]).id})`)
+  if (rnd() < 0.3) parts.push('@[Team notes](tnote:main)')
+  if (rnd() < 0.3 && team.noteTree?.length) parts.push(`@[n](tnote:${pick(rnd, team.noteTree).id})`)
+  if (rnd() < 0.3) { const pages = [...team.stakeholders, ...team.members].flatMap((p) => p.notePages ?? []); if (pages.length) parts.push(`@[pg](pnote:${pick(rnd, pages).id})`) }
   if (rnd() < 0.2) parts.push('# heading **bold** ~~gone~~ *it*')
   if (rnd() < 0.1) parts.push('x'.repeat(5000) + ' bigfield') // above the eager-strip threshold
   return parts.join(rnd() < 0.5 ? ' ' : '\n')
@@ -86,6 +90,11 @@ const OPS: Op[] = [
   { name: 'delete daily note', run: (s, r) => { const t = teamOf(s, r); const keys = Object.keys(t.dailyNotes); if (keys.length) { const k = pick(r, keys); scoped(s, t, ['notes'], (_, tm) => { delete tm.dailyNotes[k] }) } } },
   { name: 'edit general notes', run: (s, r) => { const t = teamOf(s, r); scoped(s, t, ['notes'], (_, tm) => { tm.generalNotes = text(r, tm) }) } },
   { name: 'edit person notes', run: (s, r) => { const t = teamOf(s, r); const all = [...t.stakeholders, ...t.members]; if (all.length) { const id = pick(r, all).id; scoped(s, t, ['people'], (_, tm) => { [...tm.stakeholders, ...tm.members].find((p) => p.id === id)!.notes = text(r, tm) }) } } },
+  { name: 'edit person note body', run: (s, r) => { const t = teamOf(s, r); const all = [...t.stakeholders, ...t.members]; if (all.length) { const id = pick(r, all).id; scoped(s, t, ['notes'], (_, tm) => { const p = [...tm.stakeholders, ...tm.members].find((x) => x.id === id)!; if (!p.notePages?.length || r() < 0.3) (p.notePages ??= []).push({ id: `pn${int(r, 1e6)}`, title: `Página ${int(r, 99)}`, body: '', order: p.notePages?.length ?? 0 }); pick(r, p.notePages).body = text(r, tm) }) } } },
+  { name: 'add team note', run: (s, r) => { const t = teamOf(s, r); scoped(s, t, ['notes'], (_, tm) => { const tree = (tm.noteTree ??= []); const folders = tree.filter((n) => n.kind === 'folder'); const note = rnd01(r) ? 'note' : 'folder'; const parent = folders.length && r() < 0.7 ? pick(r, folders).id : null; tree.push({ id: `tn${int(r, 1e6)}`, kind: note, title: `Nota ${int(r, 99)} Ç`, parentId: parent, order: tree.length, body: note === 'note' ? text(r, tm) : '' }) }) } },
+  { name: 'remove team note or folder', run: (s, r) => { const t = teamOf(s, r); if (t.noteTree?.length) { const id = pick(r, t.noteTree).id; scoped(s, t, ['notes'], (_, tm) => { tm.noteTree = tm.noteTree!.filter((n) => n.id !== id) }) } } },
+  { name: 'edit team note body', run: (s, r) => { const t = teamOf(s, r); const notes = (t.noteTree ?? []).filter((n) => n.kind === 'note'); if (notes.length) { const id = pick(r, notes).id; scoped(s, t, ['notes'], (_, tm) => { tm.noteTree!.find((n) => n.id === id)!.body = text(r, tm) }) } } },
+  { name: 'rename team folder', run: (s, r) => { const t = teamOf(s, r); const nodes = t.noteTree ?? []; if (nodes.length) { const id = pick(r, nodes).id; s.update((d) => { d.teams.find((x) => x.id === t.id)!.noteTree!.find((n) => n.id === id)!.title = `Pasta ${int(r, 99)} Ã` }, { teamId: t.id }) } } },
   { name: 'rename person', run: (s, r) => { const t = teamOf(s, r); const all = [...t.stakeholders, ...t.members]; if (all.length) { const id = pick(r, all).id; scoped(s, t, ['people'], (_, tm) => { [...tm.stakeholders, ...tm.members].find((p) => p.id === id)!.name = `Nome ${int(r, 99)} Ç` }) } } },
   { name: 'change person role', run: (s, r) => { const t = teamOf(s, r); const all = [...t.stakeholders, ...t.members]; if (all.length) { const id = pick(r, all).id; scoped(s, t, ['people'], (_, tm) => { [...tm.stakeholders, ...tm.members].find((p) => p.id === id)!.role = pick(r, ['', 'Eng', 'Líder Técnico', 'Diretora']) }) } } },
   { name: 'edit action item', run: (s, r) => { const t = teamOf(s, r); if (t.actionItems.length) { const id = pick(r, t.actionItems).id; const field = pick(r, ['summary', 'assignee', 'notes'] as const); scoped(s, t, ['actions'], (_, tm) => { tm.actionItems.find((a) => a.id === id)![field] = text(r, tm) }) } } },
@@ -137,6 +146,9 @@ function checkBacklinks(store: Store, index: SearchIndex, where: string): void {
       ...t.milestones.map((m): [Parameters<SearchIndex['backlinks']>[1], string] => ['milestone', m.id]),
       ...t.risks.map((x): [Parameters<SearchIndex['backlinks']>[1], string] => ['risk', x.id]),
       ...[...t.stakeholders, ...t.members].map((p): [Parameters<SearchIndex['backlinks']>[1], string] => ['person', p.id]),
+      ...(t.noteTree ?? []).map((n): [Parameters<SearchIndex['backlinks']>[1], string] => ['tnote', n.id]),
+      ...[...t.stakeholders, ...t.members].flatMap((p) => p.notePages ?? []).map((n): [Parameters<SearchIndex['backlinks']>[1], string] => ['pnote', n.id]),
+      ['tnote', 'main'],
       ['person', 'ghost'],
     ]
     for (const [kind, id] of targets) {

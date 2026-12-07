@@ -59,7 +59,7 @@ export function createRichEditorBundle(opts: {
   editor.setMd(opts.initialMd)
 
   const atHandle = attachAtAutocomplete(editor, {
-    getRefCandidates: () => teamRefCandidates(opts.getTeam()),
+    getRefCandidates: () => teamRefCandidates(opts.getTeam(), opts.locale),
     locale: opts.locale,
     onPick: () => {},
   })

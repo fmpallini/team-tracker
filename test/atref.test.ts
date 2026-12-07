@@ -34,7 +34,7 @@ function makeHooks(): EditorHooks {
 }
 
 function candidates(overrides: Partial<Parameters<typeof filterAtItems>[0]> = {}): Parameters<typeof filterAtItems>[0] {
-  return { people: [], actionItems: [], milestones: [], risks: [], ...overrides }
+  return { people: [], actionItems: [], milestones: [], risks: [], personNotes: [], teamNotes: [], ...overrides }
 }
 
 describe('filterAtItems', () => {
@@ -125,6 +125,8 @@ describe('filterAtItems', () => {
       actionItems: [{ id: 'a1', title: 'Fix regression' }],
       milestones: [{ id: 'm1', title: 'Release v2' }],
       risks: [{ id: 'r1', title: 'Vendor delay' }],
+      personNotes: [],
+      teamNotes: [],
     }, 'e', 'pt-BR') // 'e' matches Eva and all three items; unlike 'a' (which also
     // startsWith-matches pt-BR's "amanhã" -> normalized "amanha"), no relative-day
     // word (hoje/ontem/amanhã) starts with 'e', so no 'day' item leaks into the group order.
@@ -143,6 +145,8 @@ describe('filterAtItems', () => {
       actionItems: [{ id: 'a1', title: 'Fix login bug' }, { id: 'a2', title: 'Ship release' }],
       milestones: [{ id: 'm1', title: 'Beta launch' }],
       risks: [{ id: 'r1', title: 'Vendor delay' }],
+      personNotes: [],
+      teamNotes: [],
     }, 'bug', 'pt-BR')
     expect(items).toEqual([{ kind: 'action', id: 'a1', title: 'Fix login bug' }])
   })
@@ -168,7 +172,7 @@ describe('attachAtAutocomplete', () => {
     editor = createEditor(makeHooks(), locale)
     document.body.appendChild(editor.root)
     const handle = attachAtAutocomplete(editor, {
-      getRefCandidates: () => ({ people, actionItems: [], milestones: [], risks: [] }),
+      getRefCandidates: () => ({ people, actionItems: [], milestones: [], risks: [], personNotes: [], teamNotes: [] }),
       locale,
       onPick: (item) => picks.push(item),
     })

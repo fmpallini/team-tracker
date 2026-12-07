@@ -115,7 +115,7 @@ test('teamRefCandidates extracts id+title for people/action items/milestones/ris
 })
 
 test('teamRefCandidates returns all-empty lists for an undefined team', () => {
-  expect(teamRefCandidates(undefined)).toEqual({ people: [], actionItems: [], milestones: [], risks: [] })
+  expect(teamRefCandidates(undefined)).toEqual({ people: [], actionItems: [], milestones: [], risks: [], personNotes: [], teamNotes: [] })
 })
 
 test('finds text inside a team\'s generalNotes', () => {
@@ -610,5 +610,99 @@ describe('image references in search', () => {
     for (const b of index.backlinks('t1', 'milestone', 'm1')) {
       expect(b.snippet).not.toMatch(/img:|[0-9a-f]{8}/)
     }
+  })
+})
+
+describe('person extra notes and team notes', () => {
+  function notesFixture(): Doc {
+    const d = fixture()
+    const t1 = d.teams[0]!
+    t1.members[0]!.notePages = [{ id: 'pn1', title: 'Career plan', body: 'wants to lead the zebra project', order: 0 }]
+    t1.noteTree = [
+      { id: 'f1', kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' },
+      { id: 'tn1', kind: 'note', title: 'Kickoff', parentId: 'f1', order: 0, body: 'agenda for the giraffe launch' },
+    ]
+    return d
+  }
+
+  test('finds text in a person extra note and a team note', () => {
+    const d = notesFixture()
+    const person = searchDocument(d, 'zebra', 't1')
+    expect(person).toHaveLength(1)
+    expect(person[0]!.loc.ref).toEqual({ kind: 'person', personId: 'p1', group: 'members', noteId: 'pn1' })
+    expect(person[0]!.title).toBe('Ana › Career plan')
+    const teamNote = searchDocument(d, 'giraffe', 't1')
+    expect(teamNote).toHaveLength(1)
+    expect(teamNote[0]!.loc.ref).toEqual({ kind: 'general', noteId: 'tn1' })
+    expect(teamNote[0]!.title).toBe('Notas gerais › Projects › Kickoff')
+    // The same answers from the cached index.
+    const index = createSearchIndex(() => d, () => 0)
+    expect(index.search('zebra', 't1')).toEqual(person)
+    expect(index.search('giraffe', 't1')).toEqual(teamNote)
+  })
+
+  test('a folder is never a search result', () => {
+    const d = notesFixture()
+    d.teams[0]!.noteTree![0]!.body = 'folder body giraffe'
+    expect(searchDocument(d, 'giraffe', 't1')).toHaveLength(1)
+  })
+
+  test('the index follows a folder rename and a note body edit', () => {
+    const d = notesFixture()
+    let rev = 0
+    const index = createSearchIndex(() => d, () => rev)
+    expect(index.search('giraffe', null)[0]!.title).toBe('Notas gerais › Projects › Kickoff')
+    d.teams[0]!.noteTree![0]!.title = 'Programs'
+    rev++
+    index.invalidate({ teamId: 't1' })
+    expect(index.search('giraffe', null)[0]!.title).toBe('Notas gerais › Programs › Kickoff')
+    d.teams[0]!.noteTree![1]!.body = 'lion'
+    rev++
+    index.invalidate({ teamId: 't1', sections: ['notes'] })
+    expect(index.search('giraffe', null)).toEqual([])
+    expect(index.search('lion', null)).toHaveLength(1)
+  })
+
+  test('backlinks of tnote:main list a daily note that mentions Team notes', () => {
+    const d = notesFixture()
+    d.teams[0]!.dailyNotes['2026-07-01'] = 'See @[Team notes](tnote:main) for the plan'
+    const index = createSearchIndex(() => d, () => 0)
+    const links = index.backlinks('t1', 'tnote', 'main')
+    expect(links).toHaveLength(1)
+    expect(links[0]!.loc.ref).toEqual({ kind: 'daily', date: '2026-07-01' })
+    expect(links[0]!.snippet).toContain('Team notes')
+  })
+
+  test('mentions of an extra person note and a team note are found at their own targets', () => {
+    const d = notesFixture()
+    d.teams[0]!.generalNotes = 'a @[Career plan](pnote:pn1) and @[Kickoff](tnote:tn1)'
+    const index = createSearchIndex(() => d, () => 0)
+    expect(index.backlinks('t1', 'pnote', 'pn1').map((b) => b.loc.ref)).toEqual([{ kind: 'general' }])
+    expect(index.backlinks('t1', 'tnote', 'tn1').map((b) => b.loc.ref)).toEqual([{ kind: 'general' }])
+  })
+
+  test('a note mentioning itself is not its own backlink', () => {
+    const d = notesFixture()
+    const t1 = d.teams[0]!
+    t1.members[0]!.notePages![0]!.body = 'self @[me](pnote:pn1) and other @[k](tnote:tn1)'
+    t1.noteTree![1]!.body = 'self @[me](tnote:tn1)'
+    t1.generalNotes = 'self @[Team notes](tnote:main)'
+    const index = createSearchIndex(() => d, () => 0)
+    expect(index.backlinks('t1', 'pnote', 'pn1')).toEqual([])
+    expect(index.backlinks('t1', 'tnote', 'tn1').map((b) => b.loc.ref)).toEqual([{ kind: 'person', personId: 'p1', group: 'members', noteId: 'pn1' }])
+    expect(index.backlinks('t1', 'tnote', 'main')).toEqual([])
+  })
+
+  test('teamRefCandidates lists person notes with their path and team notes after the fixed one', () => {
+    const d = notesFixture()
+    d.teams[0]!.noteTree!.push({ id: 'tn2', kind: 'note', title: 'Loose', parentId: null, order: 1, body: '' })
+    const c = teamRefCandidates(d.teams[0]!, 'en-US')
+    expect(c.personNotes).toEqual([{ id: 'pn1', title: 'Career plan', path: 'Ana › Career plan', personId: 'p1', group: 'members' }])
+    expect(c.teamNotes).toEqual([
+      { id: 'main', title: 'Team notes', path: '' },
+      { id: 'tn1', title: 'Kickoff', path: 'Projects' },
+      { id: 'tn2', title: 'Loose', path: '' },
+    ])
+    expect(teamRefCandidates(d.teams[0]!, 'pt-BR').teamNotes[0]!.title).toBe('Notas do time')
   })
 })
