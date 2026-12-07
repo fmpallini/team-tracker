@@ -255,6 +255,10 @@ export function renderPeopleTree(group: 'stakeholders' | 'members'): ModuleRende
           (tm) => tm[group].some((p) => p.id === person.id),
           (tm) => {
             unlinkRefsInTeam(tm, 'person', new Map([[person.id, person.name]]))
+            // The person's extra note pages go with them (deletePerson promotes the children, so
+            // only this person's own pages are removed). Read from the live record: `person` may be stale.
+            const gone = tm[group].find((p) => p.id === person.id)
+            unlinkRefsInTeam(tm, 'pnote', new Map((gone?.notePages ?? []).map((n) => [n.id, n.title])))
             tm[group] = deletePerson(tm[group], person.id)
           },
           { teamId })

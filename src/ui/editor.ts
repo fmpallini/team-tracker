@@ -4,7 +4,7 @@
 import type { Locale } from '../core/i18n'
 import { t } from '../core/i18n'
 import { el, clampToViewport, copyText } from './dom'
-import { mdToHtml, htmlToMd, htmlToPlainText, parseRef, safeHref, unwrapBlockContainers, convertWordLists, convertCheckboxItems, flattenNestedHeadings, flattenNestedBlockquotes, demoteHeadings, demoteBlockquotes, preLines, BLOCK_TAGS, MAX_LIST_DEPTH, type RefInfo, type LabelResolver, type TaskState } from '../core/markdown'
+import { mdToHtml, htmlToMd, htmlToPlainText, parseRef, refTooltip, safeHref, unwrapBlockContainers, convertWordLists, convertCheckboxItems, flattenNestedHeadings, flattenNestedBlockquotes, demoteHeadings, demoteBlockquotes, preLines, BLOCK_TAGS, MAX_LIST_DEPTH, type RefInfo, type LabelResolver, type TaskState } from '../core/markdown'
 import { highlightCode } from '../core/highlight'
 import { showHelp } from './help'
 import { showModal, toast } from './modal'
@@ -3465,8 +3465,11 @@ export function createEditor(hooks: EditorHooks, locale: Locale): Editor {
         chip.replaceWith(span)
         return
       }
-      const label = `@${resolved}`
+      const label = `@${resolved.label}`
       if (chip.textContent !== label) chip.textContent = label
+      // The path (where the target sits) can change on a rename or move even when the label does not.
+      const tip = refTooltip(resolved, t(locale, 'editor_ref_hint'))
+      if (chip.title !== tip) chip.title = tip
     })
     // Reverse of the above: a span this same function flattened earlier,
     // whose target is resolvable again (the delete that caused it was just
@@ -3478,7 +3481,7 @@ export function createEditor(hooks: EditorHooks, locale: Locale): Editor {
       if (!target) return
       const resolved = resolve(target)
       if (resolved === null) return
-      span.replaceWith(createRefChip(span.dataset.ref!, resolved, t(locale, 'editor_ref_hint')))
+      span.replaceWith(createRefChip(span.dataset.ref!, resolved.label, refTooltip(resolved, t(locale, 'editor_ref_hint'))))
     })
   }
 

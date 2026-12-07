@@ -36,7 +36,13 @@ export function safeHref(raw: string): string | null {
   return ALLOWED_SCHEMES.includes(m[1]!.toLowerCase()) ? url : null
 }
 
-export type LabelResolver = (target: RefInfo['target']) => string | null
+/** What a mention resolves to: the live label, and optionally where the target sits (the chip's tooltip). */
+export interface ResolvedRef { label: string; path?: string }
+/** A chip's tooltip: the target's path, then the generic hint on a second line; whichever exists when only one does. */
+export function refTooltip(resolved: ResolvedRef | null, hint?: string): string {
+  return [resolved?.path, hint].filter((x): x is string => !!x).join('\n')
+}
+export type LabelResolver = (target: RefInfo['target']) => ResolvedRef | null
 
 const REF_PATTERN = refPattern()
 const DAY_TARGET = new RegExp(`^${REF_KINDS.day.targetPattern}$`)
@@ -238,8 +244,9 @@ function inline(s: string, resolveLabel?: LabelResolver, refTitle?: string, link
   out = out.replace(REF_PATTERN, (_, label: string, ref: string) => {
     const target = resolveLabel ? parseRef(ref) : null
     const resolved = target ? resolveLabel!(target) : null
-    const shown = resolved !== null ? esc(resolved) : label
-    const titleAttr = refTitle ? ` title="${esc(refTitle)}"` : ''
+    const shown = resolved !== null ? esc(resolved.label) : label
+    const tip = refTooltip(resolved, refTitle)
+    const titleAttr = tip ? ` title="${esc(tip)}"` : ''
     refChips.push(`<a class="ref" data-ref="${ref}" contenteditable="false"${titleAttr}>@${shown}</a>`)
     return `${REF_OPEN}${refChips.length - 1}${REF_CLOSE}`
   })
@@ -552,6 +559,8 @@ export interface RefInfo {
     | { kind: 'action'; id: string }
     | { kind: 'milestone'; id: string }
     | { kind: 'risk'; id: string }
+    | { kind: 'pnote'; id: string }
+    | { kind: 'tnote'; id: string }
 }
 export function parseRef(href: string): RefInfo['target'] | null {
   const sep = href.indexOf(':')

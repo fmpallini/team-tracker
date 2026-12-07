@@ -23,7 +23,7 @@ const gen = (rnd: () => number, n: number): string => {
 }
 const toDom = (md: string): HTMLElement => {
   const d = document.createElement('div')
-  d.innerHTML = mdToHtml(md, () => 'Label')
+  d.innerHTML = mdToHtml(md, () => ({ label: 'Label' }))
   return d
 }
 const save = (md: string): string => htmlToMd(toDom(md))

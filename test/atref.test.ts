@@ -570,6 +570,24 @@ describe('makeRefClickHandler', () => {
     expect(document.querySelector('.tt-toast')).toBeNull()
   })
 
+  test('pnote opens its owner at that note; tnote opens the team notes (main = no noteId); a dangling pnote does nothing', () => {
+    const store = setupStore()
+    store.update((d) => { d.teams[0]!.members[0]!.notePages = [{ id: 'pn1', title: 'Plan', body: '', order: 0 }] })
+    const pm = fakePM()
+    const handler = makeRefClickHandler(store, pm, 0, 'pt-BR', 'T1')
+
+    handler({ kind: 'pnote', id: 'pn1' }, { secondary: false })
+    handler({ kind: 'pnote', id: 'gone' }, { secondary: false })
+    handler({ kind: 'tnote', id: 'n1' }, { secondary: false })
+    handler({ kind: 'tnote', id: 'main' }, { secondary: false })
+
+    expect(pm.calls.map((c) => c.loc.ref)).toEqual([
+      { kind: 'person', personId: 'mem-1', group: 'members', noteId: 'pn1' },
+      { kind: 'general', noteId: 'n1' },
+      { kind: 'general' },
+    ])
+  })
+
   test('day -> openInPane with the daily note Loc for the team parameter', () => {
     const store = setupStore()
     const pm = fakePM()
@@ -959,15 +977,15 @@ describe('makeRefLabelResolver', () => {
 
   test('resolves the current name/title for each kind', () => {
     const resolve = makeRefLabelResolver(setupStore(), 'T1')
-    expect(resolve({ kind: 'person', id: 's1' })).toBe('Carla')
-    expect(resolve({ kind: 'action', id: 'a1' })).toBe('Fix bug')
-    expect(resolve({ kind: 'milestone', id: 'm1' })).toBe('Ship v2')
-    expect(resolve({ kind: 'risk', id: 'r1' })).toBe('Vendor delay')
+    expect(resolve({ kind: 'person', id: 's1' })).toEqual({ label: 'Carla' })
+    expect(resolve({ kind: 'action', id: 'a1' })).toEqual({ label: 'Fix bug' })
+    expect(resolve({ kind: 'milestone', id: 'm1' })).toEqual({ label: 'Ship v2' })
+    expect(resolve({ kind: 'risk', id: 'r1' })).toEqual({ label: 'Vendor delay' })
   })
 
   test('resolves day to the formatted date in the store\'s current locale', () => {
     const resolve = makeRefLabelResolver(setupStore(), 'T1')
-    expect(resolve({ kind: 'day', date: '2026-07-02' })).toBe(formatDateWithWeekday('2026-07-02', 'pt-BR'))
+    expect(resolve({ kind: 'day', date: '2026-07-02' })).toEqual({ label: formatDateWithWeekday('2026-07-02', 'pt-BR') })
   })
 
   test('returns null for an id that no longer exists', () => {
@@ -978,8 +996,29 @@ describe('makeRefLabelResolver', () => {
   test('renaming an item changes what the resolver returns on the next call (live, not cached)', () => {
     const store = setupStore()
     const resolve = makeRefLabelResolver(store, 'T1')
-    expect(resolve({ kind: 'action', id: 'a1' })).toBe('Fix bug')
+    expect(resolve({ kind: 'action', id: 'a1' })).toEqual({ label: 'Fix bug' })
     store.update((d) => { d.teams[0]!.actionItems[0]!.summary = 'Fix login bug' })
-    expect(resolve({ kind: 'action', id: 'a1' })).toBe('Fix login bug')
+    expect(resolve({ kind: 'action', id: 'a1' })).toEqual({ label: 'Fix login bug' })
+  })
+
+  test('resolves a person note (path: the owner) and a team note (path: its folders), stopping at a cyclic parent', () => {
+    const store = setupStore()
+    store.update((d) => {
+      const tm = d.teams[0]!
+      tm.stakeholders[0]!.notePages = [{ id: 'pn1', title: 'Career plan', body: '', order: 0 }]
+      tm.noteTree = [
+        { id: 'f1', kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' },
+        { id: 'n1', kind: 'note', title: 'Q1 kickoff', parentId: 'f1', order: 0, body: '' },
+        { id: 'c1', kind: 'note', title: 'Loop', parentId: 'c2', order: 0, body: '' },
+        { id: 'c2', kind: 'folder', title: 'Loop folder', parentId: 'c1', order: 0, body: '' },
+      ]
+    })
+    const resolve = makeRefLabelResolver(store, 'T1')
+    expect(resolve({ kind: 'pnote', id: 'pn1' })).toEqual({ label: 'Career plan', path: 'Carla' })
+    expect(resolve({ kind: 'tnote', id: 'n1' })).toEqual({ label: 'Q1 kickoff', path: 'Projects › Q1 kickoff' })
+    expect(resolve({ kind: 'tnote', id: 'main' })).toEqual({ label: 'Notas do time' })
+    expect(resolve({ kind: 'tnote', id: 'c1' })).toEqual({ label: 'Loop', path: 'Loop folder › Loop' })
+    expect(resolve({ kind: 'pnote', id: 'gone' })).toBeNull()
+    expect(resolve({ kind: 'tnote', id: 'gone' })).toBeNull()
   })
 })

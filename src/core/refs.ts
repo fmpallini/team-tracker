@@ -30,6 +30,10 @@ export const REF_KINDS = {
   action: { targetPattern: '[^)\\s]+', moduleKind: 'actions', headerKey: 'module_actions' },
   milestone: { targetPattern: '[^)\\s]+', moduleKind: 'milestones', headerKey: 'module_milestones' },
   risk: { targetPattern: '[^)\\s]+', moduleKind: 'risks', headerKey: 'module_risks' },
+  // An extra note page of a person (target = PersonNote.id) and a note of the team's note tree
+  // (target = TeamNoteNode.id, or the reserved 'main' for the fixed "Team notes" note).
+  pnote: { targetPattern: '[^)\\s]+', moduleKind: 'person', headerKey: 'atref_group_person_notes' },
+  tnote: { targetPattern: '[^)\\s]+', moduleKind: 'general', headerKey: 'atref_group_team_notes' },
 } as const satisfies Record<string, RefKindSpec>
 
 export type RefKind = keyof typeof REF_KINDS
@@ -99,8 +103,12 @@ export function unlinkRefsInTeam(team: Team, kind: IdRefKind, titles: ReadonlyMa
   }
   team.generalNotes = unlink(team.generalNotes ?? '')
   for (const group of ['stakeholders', 'members'] as const) {
-    for (const p of team[group]) p.notes = unlink(p.notes)
+    for (const p of team[group]) {
+      p.notes = unlink(p.notes)
+      for (const page of p.notePages ?? []) page.body = unlink(page.body)
+    }
   }
+  for (const node of team.noteTree ?? []) node.body = unlink(node.body)
   for (const item of team.actionItems) { item.notes = unlink(item.notes); item.assignee = unlink(item.assignee) }
   for (const m of team.milestones) m.followup = unlink(m.followup)
   for (const r of team.risks) r.followup = unlink(r.followup)

@@ -370,6 +370,19 @@ export function makeRefClickHandler(store: Store, pm: PaneManager, paneIdx: 0 | 
     }
 
     const team = docFindTeam(store.doc, teamId)
+    if (target.kind === 'pnote') {
+      // The page's owner, wherever it sits in the team. A dangling id opens nothing, like the other kinds.
+      for (const g of ['stakeholders', 'members'] as const) {
+        const owner = team?.[g].find((p) => p.notePages?.some((n) => n.id === target.id))
+        if (owner) { navigateToLoc(store, pm, paneIdx, { teamId, ref: { kind: 'person', personId: owner.id, group: g, noteId: target.id } }, opts); return }
+      }
+      return
+    }
+    if (target.kind === 'tnote') {
+      // 'main' is the fixed "Team notes" note, which is the general ref with no noteId.
+      navigateToLoc(store, pm, paneIdx, { teamId, ref: target.id === 'main' ? { kind: 'general' } : { kind: 'general', noteId: target.id } }, opts)
+      return
+    }
     const group = team?.stakeholders.some((p) => p.id === target.id)
       ? 'stakeholders'
       : team?.members.some((p) => p.id === target.id)
@@ -392,25 +405,47 @@ export function makeRefClickHandler(store: Store, pm: PaneManager, paneIdx: 0 | 
  */
 export function makeRefLabelResolver(store: Store, teamId: string): LabelResolver {
   return (target) => {
-    if (target.kind === 'day') return formatDateWithWeekday(target.date, store.doc.prefs.locale)
+    if (target.kind === 'day') return { label: formatDateWithWeekday(target.date, store.doc.prefs.locale) }
     const team = docFindTeam(store.doc, teamId)
     if (!team) return null
     switch (target.kind) {
       case 'person': {
         const p = team.stakeholders.find((pp) => pp.id === target.id) ?? team.members.find((pp) => pp.id === target.id)
-        return p ? p.name : null
+        return p ? { label: p.name } : null
       }
       case 'action': {
         const a = team.actionItems.find((i) => i.id === target.id)
-        return a ? a.summary : null
+        return a ? { label: a.summary } : null
       }
       case 'milestone': {
         const m = team.milestones.find((i) => i.id === target.id)
-        return m ? m.title : null
+        return m ? { label: m.title } : null
       }
       case 'risk': {
         const r = team.risks.find((i) => i.id === target.id)
-        return r ? r.title : null
+        return r ? { label: r.title } : null
+      }
+      case 'pnote': {
+        // Tooltip path: the owning person.
+        for (const owner of [...team.stakeholders, ...team.members]) {
+          const page = owner.notePages?.find((n) => n.id === target.id)
+          if (page) return { label: page.title, path: owner.name }
+        }
+        return null
+      }
+      case 'tnote': {
+        if (target.id === 'main') return { label: t(store.doc.prefs.locale, 'atref_group_team_notes') }
+        const tree = team.noteTree ?? []
+        const node = tree.find((n) => n.id === target.id && n.kind === 'note')
+        if (!node) return null
+        // Tooltip path: the folders above, outermost first. `seen` stops a cyclic parentId in a hand-edited file.
+        const trail: string[] = []
+        const seen = new Set<string>([node.id])
+        for (let p = tree.find((n) => n.id === node.parentId); p && !seen.has(p.id); p = tree.find((n) => n.id === p!.parentId)) {
+          seen.add(p.id)
+          trail.unshift(p.title)
+        }
+        return { label: node.title, path: [...trail, node.title].join(' › ') }
       }
     }
   }
