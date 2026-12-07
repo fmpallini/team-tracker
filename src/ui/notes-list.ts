@@ -11,7 +11,6 @@
 import type { Store } from '../core/store'
 import type { ChangeScope } from '../core/scope'
 import { t, type Locale } from '../core/i18n'
-import type { ContextMenuItem } from './context-menu'
 import { clearClasses, el, keepRowFocus, rovingRows } from './dom'
 import { icon, iconButton, setIconButtonTitle } from './icons'
 import { isMoveChord, isPlainKey } from './hotkeys'
@@ -102,15 +101,6 @@ export function setNotesListSpaceConstrained(constrained: boolean): void {
 export function rowsUnchangedBy(scope: ChangeScope | null): boolean {
   const sections = scope?.sections
   return sections !== undefined && sections.length === 1 && sections[0] === 'notes'
-}
-
-/** The row menu of a note or folder (Rename, Delete); Main and Team notes are neither renamed nor deleted, so none. */
-export function noteRowMenuItems(lc: Locale, id: string | null, on: { onRename(id: string): void; onDelete(id: string): void }): ContextMenuItem[] {
-  if (id === null) return []
-  return [
-    { label: t(lc, 'notes_rename'), icon: icon('edit'), onClick: () => on.onRename(id) },
-    { label: t(lc, 'notes_delete'), icon: icon('trash'), danger: true, onClick: () => on.onDelete(id) },
-  ]
 }
 
 /** Where a visible row sits: its parent (null = top level) and its index among that parent's children. */

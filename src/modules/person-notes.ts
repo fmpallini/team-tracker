@@ -24,7 +24,8 @@ import { effectiveCadenceDays, isIsoDate, oneOnOneOverdueDays } from '../core/ca
 import { diffDays } from '../core/date'
 import { isOneOnOneCandidate } from '../core/templates'
 import { addPersonNote, findPersonNote, personNotes, placePersonNote, removePersonNote, resolveNoteLoc } from '../core/notes'
-import { createNotesList, noteRowMenuItems, rowsUnchangedBy, type NotesListRow } from '../ui/notes-list'
+import { createNotesList, rowsUnchangedBy, type NotesListRow } from '../ui/notes-list'
+import { noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from '../ui/note-menu'
 import { openNoteNameModal } from '../ui/note-name-modal'
 import { showContextMenu } from '../ui/context-menu'
 import { deleteInTeamWithUndo } from '../core/undo-delete'
@@ -66,6 +67,15 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
   }
   function findNote(p: Person | undefined): PersonNote | undefined {
     return p && noteId !== undefined ? findPersonNote(p, noteId) : undefined
+  }
+  /** Whoever in this team holds note `id` now (a move within the team keeps the id). */
+  function findNoteOwner(id: string): { person: Person; group: 'stakeholders' | 'members' } | undefined {
+    const tm = findTeam()
+    for (const g of ['members', 'stakeholders'] as const) {
+      const p = tm?.[g].find((pp) => findPersonNote(pp, id))
+      if (p) return { person: p, group: g }
+    }
+    return undefined
   }
 
   const headerTitleEl = el('span', { class: 'tt-person-header-title' })
@@ -312,6 +322,15 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
   // button run this one flow. Removed by release().
   const onNewNoteEvent = (): void => { if (!torn) newNote() }
   container.addEventListener(NEW_NOTE_EVENT, onNewNoteEvent)
+  // Rename and Delete in the breadcrumb's ▾ (ui/note-menu.ts, built without this instance's functions) ask the
+  // same way, so the row menu and the ▾ run these two flows. Removed by release().
+  const onNoteActionEvent = (e: Event): void => {
+    const detail = (e as CustomEvent<NoteActionDetail | null>).detail
+    if (torn || typeof detail?.id !== 'string') return
+    if (detail.action === 'rename') renameNote(detail.id)
+    else if (detail.action === 'delete') deleteNote(detail.id)
+  }
+  container.addEventListener(NOTE_ACTION_EVENT, onNoteActionEvent)
 
   function renameNote(id: string): void {
     const p = findPerson()
@@ -370,8 +389,7 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     onRename: renameNote,
     onDelete: deleteNote,
     onMenu: (id, x, y) => {
-      const items = noteRowMenuItems(lc, id, { onRename: renameNote, onDelete: deleteNote })
-      if (items.length > 0) showContextMenu(x, y, items)
+      showContextMenu(x, y, noteMenuItems(ctx, { kind: 'person', teamId, personId, group, noteId: id }, { rename: renameNote, delete: deleteNote }))
     },
     // In-list reorder: content, but no Undo (an add/reorder is put back by hand).
     onPlace: (id, _parentId, index) => {
@@ -397,6 +415,7 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     stopDayWatch()
     container.removeEventListener(NEW_ONE_ON_ONE_EVENT, onNewOneOnOneEvent)
     container.removeEventListener(NEW_NOTE_EVENT, onNewNoteEvent)
+    container.removeEventListener(NOTE_ACTION_EVENT, onNoteActionEvent)
     list.dispose()
     bundle.dispose()
   }
@@ -427,8 +446,15 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     // (run by the navigation) sets `torn`, so nothing below touches the disposed editor. When openInPane
     // refuses — the other pane already shows Main, and two editors on one note would overwrite each other —
     // this instance is still mounted and degrades to a placeholder instead.
+    //
+    // The open note moved to another person of this team (Move to…, ui/note-menu.ts, or the Undo of one) keeps
+    // its id, so it is looked for there first and the pane follows it. Moved to another team, it is gone from
+    // this one, and the pane goes to this person's Main like a deleted note.
     if (!isMain && !findNote(currentPerson)) {
-      ctx.pm.openInPane(ctx.paneIdx, resolveNoteLoc(ctx.store.doc, locFor(noteId)))
+      const owner = findNoteOwner(noteId)
+      ctx.pm.openInPane(ctx.paneIdx, owner
+        ? { teamId, ref: { kind: 'person', personId: owner.person.id, group: owner.group, noteId } }
+        : resolveNoteLoc(ctx.store.doc, locFor(noteId)))
       if (!torn) leave(t(lc, 'notes_note_gone'))
       return
     }

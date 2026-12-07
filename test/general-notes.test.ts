@@ -7,6 +7,7 @@ import { setNotesListSpaceConstrained } from '../src/ui/notes-list'
 import type { Loc, Team } from '../src/core/types'
 import { disposeContainer } from '../src/modules/lifecycle'
 import { removeTeamNode, resolveNoteLoc } from '../src/core/notes'
+import { NOTE_ACTION_EVENT } from '../src/ui/note-menu'
 
 function fakePM(): PaneManager & { calls: { idx: 0 | 1; loc: Loc }[] } {
   const calls: { idx: 0 | 1; loc: Loc }[] = []
@@ -418,19 +419,54 @@ describe('team notes tree', () => {
     expect(rowIds(container)).toContain(created.id)
   })
 
-  test('Rename from the row menu renames a folder; Team notes has no menu items', () => {
+  test('Rename from the row menu renames a folder; Team notes has only Duplicate and Copy to…', () => {
     const { container, store, pm } = setup(treeTeam())
     render(container, TEAM_LOC, store, pm)
     row(container, 'f1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
     const items = Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-context-menu-item'))
-    expect(items.map((b) => b.textContent)).toEqual(['Rename', 'Delete'])
-    items[0]!.click()
+    expect(items.map((b) => b.textContent)).toEqual(['Duplicate', 'Copy to…', 'Move to…', 'Rename', 'Delete'])
+    items[3]!.click()
     saveName('Work')
     expect(node(store, 'f1')!.title).toBe('Work')
     expect(row(container, 'f1').textContent).toContain('Work')
 
     row(container, 'main').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
-    expect(document.querySelectorAll('.tt-context-menu-item')).toHaveLength(0)
+    expect(Array.from(document.querySelectorAll('.tt-context-menu-item')).map((b) => b.textContent)).toEqual(['Duplicate', 'Copy to…'])
+  })
+
+  test('Move to… within the team keeps the open note in place; to another team the pane goes to Team notes', () => {
+    const { container, store } = setup(treeTeam())
+    store.update((d) => { d.teams.push(makeTeam({ id: 'T2', name: 'Team 2', noteTree: [] })) })
+    const pm = remountingPM(container, store)
+    render(container, noteLoc('n1'), store, pm)
+    const moveTo = (teamId: string, optionIndex: number): void => {
+      row(container, 'f1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-context-menu-item')).find((b) => b.textContent === 'Move to…')!.click()
+      const [teamSel, folderSel] = Array.from(document.querySelectorAll<HTMLSelectElement>('.tt-modal-dialog select'))
+      teamSel!.value = teamId
+      teamSel!.dispatchEvent(new Event('change', { bubbles: true }))
+      folderSel!.selectedIndex = optionIndex
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-modal-dialog button')).find((b) => b.textContent === 'Move')!.click()
+    }
+    moveTo('T1', 0) // the top level: Projects goes last, after Loose
+    expect(pm.calls).toEqual([])
+    expect(rowIds(container).indexOf('f1')).toBeGreaterThan(rowIds(container).indexOf('n2'))
+
+    moveTo('T2', 0)
+    expect(pm.calls.at(-1)!.loc).toEqual(TEAM_LOC)
+    expect(store.doc.teams[1]!.noteTree!.map((n) => n.title)).toEqual(['Projects', 'Q1 kickoff', 'Archive', 'Old'])
+    expect(store.doc.teams[0]!.dailyNotes['2026-12-01']).toBe('See ~Q1 kickoff~ and @[Team notes](tnote:main)')
+  })
+
+  test('Rename and Delete asked through NOTE_ACTION_EVENT (the breadcrumb ▾) run the list\'s own flows', () => {
+    const { container, store, pm } = setup(treeTeam())
+    render(container, TEAM_LOC, store, pm)
+    container.dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'rename', id: 'n2' } }))
+    saveName('Tidy')
+    expect(node(store, 'n2')!.title).toBe('Tidy')
+    container.dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'delete', id: 'f1' } }))
+    expect(node(store, 'f1')).toBeUndefined()
+    expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Folder deleted with 2 notes')
   })
 
   test('deleting a folder with the open note inside lands on Team notes; Undo restores the subtree and a daily-note mention', () => {

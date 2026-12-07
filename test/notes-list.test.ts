@@ -1,4 +1,4 @@
-import { createNotesList, noteRowMenuItems, rowsUnchangedBy, setNotesListSpaceConstrained, toggleNotesList, type NotesListOpts, type NotesListRow } from '../src/ui/notes-list'
+import { createNotesList, rowsUnchangedBy, setNotesListSpaceConstrained, toggleNotesList, type NotesListOpts, type NotesListRow } from '../src/ui/notes-list'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 
@@ -342,19 +342,6 @@ describe('createNotesList', () => {
     expect(list.selectedId()).toBe('f2')
     key(row(list.root, 'main'), 'Home')
     expect(list.selectedId()).toBeNull()
-  })
-
-  test('noteRowMenuItems: Rename and Delete for a note or folder, nothing for Main', () => {
-    const rename = vi.fn()
-    const del = vi.fn()
-    const items = noteRowMenuItems('en-US', 'n1', { onRename: rename, onDelete: del })
-    expect(items.map((i) => i.label)).toEqual(['Rename', 'Delete'])
-    expect(items[1]!.danger).toBe(true)
-    items[0]!.onClick()
-    items[1]!.onClick()
-    expect(rename).toHaveBeenCalledWith('n1')
-    expect(del).toHaveBeenCalledWith('n1')
-    expect(noteRowMenuItems('en-US', null, { onRename: rename, onDelete: del })).toEqual([])
   })
 
   test('rowsUnchangedBy: only a note-body edit leaves the rows alone', () => {

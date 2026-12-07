@@ -25,6 +25,7 @@ import { scopeTouchesSections, type Section } from '../core/scope'
 // Runtime dependency in one direction only: modules/lifecycle.ts imports
 // ModuleCtx/ModuleRenderer from here as *types*, which are erased at build.
 import { disposeContainer } from '../modules/lifecycle'
+import { askPaneBody, noteMenuItems, type NoteMenuTarget } from './note-menu'
 
 export type ModuleRenderer = (container: HTMLElement, loc: Loc, ctx: ModuleCtx) => void
 
@@ -1464,7 +1465,8 @@ ${t(lc, 'pane_history_hint')}`
    * The ▾ menu of the breadcrumb's last step: the notes it can switch to, the current one checked — a person's
    * Main and extra notes; a team note's sibling notes, with Team notes first at the top level — then
    * "+ New note", which the mounted notes module runs (NEW_NOTE_EVENT). The open note's own actions append
-   * after it, never on Main or Team notes.
+   * after it (ui/note-menu.ts): on a person's Main only Duplicate and Copy to…; on any other note also Move to…,
+   * Rename and Delete, the last two run by the mounted module (NOTE_ACTION_EVENT). Team notes has no ▾.
    */
   function lastStepMenu(idx: 0 | 1, crumbs: Crumbs): ContextMenuItem[] {
     const lc = localeNow()
@@ -1488,9 +1490,14 @@ ${t(lc, 'pane_history_hint')}`
         ...siblings.map((n) => noteItem(n.title, n.id === crumbs.node.id, { teamId, ref: { kind: 'general', noteId: n.id } })),
       ]
     }
+    const target: NoteMenuTarget = crumbs.kind === 'person'
+      ? { kind: 'person', teamId, personId: crumbs.person.id, group: crumbs.group, noteId: crumbs.note?.id ?? null }
+      : { kind: 'team', teamId, id: crumbs.node.id }
+    const ctx: ModuleCtx = { store, pm, paneIdx: idx, locale: lc, searchIndex, saveStatus }
     return [
       ...switchTo,
       { label: t(lc, 'notes_new_note'), icon: icon('fileAdd'), onClick: () => bodyEls[idx].dispatchEvent(new CustomEvent<NewNoteDetail>(NEW_NOTE_EVENT, { detail: { parent: 'current' } })) },
+      ...noteMenuItems(ctx, target, askPaneBody(bodyEls[idx])),
     ]
   }
 

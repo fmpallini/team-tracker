@@ -18,7 +18,8 @@ import { createModuleBacklinksChip } from '../ui/backlinks-panel'
 import {
   addTeamNode, childrenOf, descendantIds, findTeamNode, nodePath, placeTeamNode, removeTeamNode, resolveNoteLoc, TEAM_MAIN_NOTE,
 } from '../core/notes'
-import { createNotesList, noteRowMenuItems, rowsUnchangedBy, type NotesListRow } from '../ui/notes-list'
+import { createNotesList, rowsUnchangedBy, type NotesListRow } from '../ui/notes-list'
+import { noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from '../ui/note-menu'
 import { openNoteNameModal } from '../ui/note-name-modal'
 import { showContextMenu } from '../ui/context-menu'
 import { deleteInTeamWithUndo } from '../core/undo-delete'
@@ -273,8 +274,7 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     onRename: renameItem,
     onDelete: deleteItem,
     onMenu: (id, x, y) => {
-      const items = noteRowMenuItems(lc, id, { onRename: renameItem, onDelete: deleteItem })
-      if (items.length > 0) showContextMenu(x, y, items)
+      showContextMenu(x, y, noteMenuItems(ctx, { kind: 'team', teamId, id }, { rename: renameItem, delete: deleteItem }))
     },
     // In-list reorder / re-parent: content, but no Undo (put back by hand). placeTeamNode refuses a cycle.
     onPlace: (id, parentId, index) => {
@@ -292,7 +292,9 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
   // - "Reveal in list" in a folder step's menu opens the folder and every folder above it, then reveal()
   //   unfolds a folded list (lifting the narrow-window fold too, as a toggle click does) and scrolls the row
   //   into view, focused. Only the list changes: the pane stays on its note, the editor is untouched.
-  // Both are removed by release(), and check `torn` for an event dispatched mid-teardown.
+  // - Rename and Delete in the ▾ (ui/note-menu.ts, built without this instance's functions) run renameItem and
+  //   deleteItem, the flows the row menu runs (NOTE_ACTION_EVENT).
+  // All are removed by release(), and check `torn` for an event dispatched mid-teardown.
   const onNewNoteEvent = (e: Event): void => {
     if (!torn) newItem('note', (e as CustomEvent<NewNoteDetail | null>).detail?.parent === 'current')
   }
@@ -302,8 +304,15 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     openAncestors(folderId, true)
     list.reveal(folderId, { focus: true })
   }
+  const onNoteActionEvent = (e: Event): void => {
+    const detail = (e as CustomEvent<NoteActionDetail | null>).detail
+    if (torn || typeof detail?.id !== 'string') return
+    if (detail.action === 'rename') renameItem(detail.id)
+    else if (detail.action === 'delete') deleteItem(detail.id)
+  }
   container.addEventListener(NEW_NOTE_EVENT, onNewNoteEvent)
   container.addEventListener(REVEAL_NOTE_FOLDER_EVENT, onRevealEvent)
+  container.addEventListener(NOTE_ACTION_EVENT, onNoteActionEvent)
 
   /**
    * Releases everything this instance holds outside its own DOM, once: the teardown below, and `leave()` when
@@ -319,6 +328,7 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     offNav()
     container.removeEventListener(NEW_NOTE_EVENT, onNewNoteEvent)
     container.removeEventListener(REVEAL_NOTE_FOLDER_EVENT, onRevealEvent)
+    container.removeEventListener(NOTE_ACTION_EVENT, onNoteActionEvent)
     list.dispose()
     bundle.dispose()
   }
@@ -339,10 +349,12 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     const tm = findTeam()
     if (!tm) return // the team going: navigation away is handled upstream (see the header)
     // The open note deleted from elsewhere (the other pane's list, a folder above it, an Undo of its
-    // creation…): this pane goes where a stale link to it would, Team notes (resolveNoteLoc). Safe inside this
-    // store notification for the reasons person-notes.ts gives: the store iterates a copy of its subscribers,
-    // and the navigation's teardown sets `torn`. When openInPane refuses (the other pane already shows Team
-    // notes, and two editors on one note would overwrite each other) this instance degrades to a placeholder.
+    // creation…), or moved to another team (ui/note-menu.ts; a move within the team keeps it here, same id, so
+    // nothing happens but the list and breadcrumb following): this pane goes where a stale link to it would,
+    // Team notes (resolveNoteLoc). Safe inside this store notification for the reasons person-notes.ts gives:
+    // the store iterates a copy of its subscribers, and the navigation's teardown sets `torn`. When openInPane
+    // refuses (the other pane already shows Team notes, and two editors on one note would overwrite each other)
+    // this instance degrades to a placeholder.
     if (!isMain && !findNote(tm)) {
       ctx.pm.openInPane(ctx.paneIdx, resolveNoteLoc(ctx.store.doc, locFor(noteId)))
       if (!torn) leave(t(lc, 'notes_note_gone'))

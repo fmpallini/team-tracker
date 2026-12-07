@@ -1,0 +1,231 @@
+import { noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from '../src/ui/note-menu'
+import { createStore, type Store } from '../src/core/store'
+import { createEmptyDocument } from '../src/core/document'
+import { childrenOf, findTeamNode } from '../src/core/notes'
+import { showContextMenu } from '../src/ui/context-menu'
+import type { ModuleCtx, PaneManager } from '../src/ui/panes'
+import type { Person, Team, TeamNoteNode } from '../src/core/types'
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+function person(id: string, name: string, role = '', extra: Partial<Person> = {}): Person {
+  return { id, name, role, parentId: null, order: 0, notes: '', ...extra }
+}
+function node(id: string, kind: 'folder' | 'note', title: string, parentId: string | null, order: number, body = ''): TeamNoteNode {
+  return { id, kind, title, parentId, order, body }
+}
+function team(id: string, name: string, extra: Partial<Team> = {}): Team {
+  return { id, name, emoji: '', stakeholders: [], members: [], actionItems: [], milestones: [], risks: [], dailyNotes: {}, ...extra }
+}
+
+function fakePM(): PaneManager {
+  return {
+    openInPane: () => {}, openBothPanes: () => {}, openInFocused: () => {}, openInSecondaryPane: () => 1,
+    toggleSplit: () => {}, renderAll: () => {}, registerModule: () => {}, setSplitSpaceConstrained: () => {}, dispose: () => {},
+  }
+}
+
+function setup(...teams: Team[]): { store: Store; ctx: ModuleCtx } {
+  const doc = createEmptyDocument('en-US')
+  doc.teams.push(...teams)
+  doc.nav.activeTeamId = teams[0]!.id
+  const store = createStore(doc)
+  const ctx = { store, pm: fakePM(), paneIdx: 0, locale: 'en-US' } as unknown as ModuleCtx
+  return { store, ctx }
+}
+
+function open(items: ReturnType<typeof noteMenuItems>): void {
+  showContextMenu(0, 0, items)
+}
+function clickMenu(label: string): void {
+  Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-context-menu-item')).find((b) => b.textContent === label)!.click()
+}
+function modalButton(label: string): HTMLButtonElement {
+  return Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-modal-dialog button')).find((b) => b.textContent === label)!
+}
+function selects(): HTMLSelectElement[] {
+  return Array.from(document.querySelectorAll<HTMLSelectElement>('.tt-modal-dialog select'))
+}
+function options(select: HTMLSelectElement): [string, string][] {
+  return Array.from(select.options).map((o) => [o.value, o.textContent ?? ''])
+}
+function pick(teamId: string, optionId: string): void {
+  const [teamSel, optSel] = selects()
+  teamSel!.value = teamId
+  teamSel!.dispatchEvent(new Event('change', { bubbles: true }))
+  optSel!.value = optionId
+}
+
+function peopleTeams(): Team[] {
+  return [
+    team('T1', 'Alpha', {
+      members: [
+        person('p1', 'Ana', 'Dev', { notes: 'main', notePages: [{ id: 'n1', title: 'Career', body: 'ask @[Bruno](person:p2)', order: 0 }] }),
+        person('p2', 'Bruno', 'QA', { notes: 'see @[Career](pnote:n1)' }),
+      ],
+      stakeholders: [person('s1', 'Sam', '')],
+    }),
+    team('T2', 'Beta', { members: [person('q1', 'Carla', 'Lead')] }),
+  ]
+}
+
+describe('menu items', () => {
+  test('a note gets Duplicate, Copy to…, Move to…, Rename, Delete, the danger item last', () => {
+    const { ctx } = setup(...peopleTeams())
+    const items = noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }, { rename: vi.fn(), delete: vi.fn() })
+    expect(items.map((i) => i.label)).toEqual(['Duplicate', 'Copy to…', 'Move to…', 'Rename', 'Delete'])
+    expect(items.map((i) => !!i.danger)).toEqual([false, false, false, false, true])
+  })
+
+  test("Main's menu has no Move/Rename/Delete", () => {
+    const { ctx } = setup(...peopleTeams())
+    const main = noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: null })
+    expect(main.map((i) => i.label)).toEqual(['Duplicate', 'Copy to…'])
+    const teamMain = noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: null })
+    expect(teamMain.map((i) => i.label)).toEqual(['Duplicate', 'Copy to…'])
+  })
+
+  test('Rename and Delete run the given actions', () => {
+    const { ctx } = setup(...peopleTeams())
+    const rename = vi.fn()
+    const del = vi.fn()
+    open(noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }, { rename, delete: del }))
+    clickMenu('Rename')
+    expect(rename).toHaveBeenCalledWith('n1')
+    open(noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }, { rename, delete: del }))
+    clickMenu('Delete')
+    expect(del).toHaveBeenCalledWith('n1')
+  })
+
+  test('without actions, Rename and Delete ask the pane body through NOTE_ACTION_EVENT', () => {
+    const { ctx } = setup(...peopleTeams())
+    const body = document.createElement('div')
+    body.className = 'tt-pane-body'
+    document.body.appendChild(body)
+    const seen: NoteActionDetail[] = []
+    body.addEventListener(NOTE_ACTION_EVENT, (e) => seen.push((e as CustomEvent<NoteActionDetail>).detail))
+    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'n9' }))
+    clickMenu('Rename')
+    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'n9' }))
+    clickMenu('Delete')
+    expect(seen).toEqual([{ action: 'rename', id: 'n9' }, { action: 'delete', id: 'n9' }])
+  })
+})
+
+describe('person notes', () => {
+  test('Duplicate puts "<title> (copy)" right after the note, with a toast', () => {
+    const { store, ctx } = setup(...peopleTeams())
+    open(noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }))
+    clickMenu('Duplicate')
+    expect(store.doc.teams[0]!.members[0]!.notePages!.map((n) => n.title)).toEqual(['Career', 'Career (copy)'])
+    expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Duplicated')
+  })
+
+  test('the person picker lists all teams, current first, people as "name · role", the same person excluded for a move', () => {
+    const { ctx } = setup(...peopleTeams())
+    open(noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }))
+    clickMenu('Move to…')
+    const [teamSel, optSel] = selects()
+    expect(options(teamSel!).map(([id]) => id)).toEqual(['T1', 'T2'])
+    expect(options(optSel!)).toEqual([['p2', 'Bruno · QA'], ['s1', 'Sam']])
+    expect(modalButton('Move')).toBeTruthy()
+  })
+
+  test('copy to a person of another team strips mentions and toasts the target', () => {
+    const { store, ctx } = setup(...peopleTeams())
+    open(noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }))
+    clickMenu('Copy to…')
+    pick('T2', 'q1')
+    modalButton('Copy').click()
+    expect(store.doc.teams[1]!.members[0]!.notePages!.map((n) => [n.title, n.body])).toEqual([['Career', 'ask Bruno']])
+    expect(store.doc.teams[0]!.members[0]!.notePages).toHaveLength(1)
+    expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Copied to Beta › Carla')
+  })
+
+  test('a same-team move keeps the id and the mention of it', () => {
+    const { store, ctx } = setup(...peopleTeams())
+    open(noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }))
+    clickMenu('Move to…')
+    pick('T1', 'p2')
+    modalButton('Move').click()
+    const t1 = store.doc.teams[0]!
+    expect(t1.members[0]!.notePages).toEqual([])
+    expect(t1.members[1]!.notePages!.map((n) => n.id)).toEqual(['n1'])
+    expect(t1.members[1]!.notes).toBe('see @[Career](pnote:n1)')
+    expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Moved to Bruno')
+  })
+})
+
+describe('team notes', () => {
+  function treeTeams(): Team[] {
+    return [
+      team('T1', 'Alpha', {
+        noteTree: [
+          node('f', 'folder', 'Projects', null, 0),
+          node('sub', 'folder', 'Ingress', 'f', 0),
+          node('n1', 'note', 'Kickoff', 'sub', 0, 'with @[Ana](person:p1)'),
+          node('g', 'folder', 'Archive', null, 1),
+          node('g2', 'folder', 'Old', 'g', 0),
+          node('other', 'note', 'Other', null, 2, 'links @[Kickoff](tnote:n1)'),
+        ],
+        dailyNotes: { '2026-12-01': 'kick @[Kickoff](tnote:n1)' },
+      }),
+      team('T2', 'Beta', { noteTree: [node('h', 'folder', 'Inbox', null, 0)] }),
+    ]
+  }
+
+  test("the picker excludes the node's own subtree", () => {
+    const { ctx } = setup(...treeTeams())
+    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'f' }))
+    clickMenu('Move to…')
+    const [teamSel, optSel] = selects()
+    expect(options(teamSel!).map(([id]) => id)).toEqual(['T1', 'T2'])
+    const t1 = options(optSel!)
+    expect(t1.map(([id]) => id)).not.toContain('f')
+    expect(t1.map(([id]) => id)).not.toContain('sub')
+    // "Top level" first, then the folders in tree order, indented by depth.
+    expect(t1.map(([, label]) => label.replace(/\u00a0/g, '_'))).toEqual(['Top level', 'Archive', '__Old'])
+    teamSel!.value = 'T2'
+    teamSel!.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(options(selects()[1]!).map(([, label]) => label)).toEqual(['Top level', 'Inbox'])
+  })
+
+  test('move offers Undo that restores both teams', () => {
+    const { store, ctx } = setup(...treeTeams())
+    const before = structuredClone(store.doc.teams)
+    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'f' }))
+    clickMenu('Move to…')
+    pick('T2', 'h')
+    modalButton('Move').click()
+    const [t1, t2] = store.doc.teams
+    expect(findTeamNode(t1!, 'f')).toBeUndefined()
+    expect(childrenOf(t2!, 'h').map((n) => n.title)).toEqual(['Projects'])
+    expect(findTeamNode(t1!, 'other')!.body).toBe('links ~Kickoff~')
+    expect(t1!.dailyNotes['2026-12-01']).toBe('kick ~Kickoff~')
+    expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Moved to Beta › Inbox')
+    document.querySelector<HTMLButtonElement>('.tt-toast-action')!.click()
+    expect(store.doc.teams).toEqual(before)
+  })
+
+  test('Duplicate of a folder copies its contents right after it', () => {
+    const { store, ctx } = setup(...treeTeams())
+    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'f' }))
+    clickMenu('Duplicate')
+    const top = childrenOf(store.doc.teams[0]!, null)
+    expect(top.map((n) => n.title)).toEqual(['Projects', 'Projects (copy)', 'Archive', 'Other'])
+    expect(childrenOf(store.doc.teams[0]!, top[1]!.id).map((n) => n.title)).toEqual(['Ingress'])
+  })
+
+  test('copying Team notes to the top level of another team lands an ordinary note titled Team notes', () => {
+    const { store, ctx } = setup(...treeTeams())
+    store.update((d) => { d.teams[0]!.generalNotes = 'team text' })
+    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: null }))
+    clickMenu('Copy to…')
+    pick('T2', selects()[1]!.options[0]!.value)
+    modalButton('Copy').click()
+    expect(childrenOf(store.doc.teams[1]!, null).map((n) => [n.title, n.body])).toEqual([['Inbox', ''], ['Team notes', 'team text']])
+    expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Copied to Beta')
+  })
+})

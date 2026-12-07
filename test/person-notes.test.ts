@@ -9,6 +9,7 @@ import { addDaysIso } from '../src/core/date'
 import { setEditorsReadOnly } from '../src/ui/editor'
 import { disposeContainer } from '../src/modules/lifecycle'
 import { removePersonNote, resolveNoteLoc } from '../src/core/notes'
+import { NOTE_ACTION_EVENT } from '../src/ui/note-menu'
 
 function fakePM(): PaneManager & { calls: { idx: 0 | 1; loc: Loc; secondary?: boolean }[] } {
   const calls: { idx: 0 | 1; loc: Loc; secondary?: boolean }[] = []
@@ -892,13 +893,13 @@ describe('several notes per person', () => {
     expect(document.querySelector('.tt-modal-title')).toBeNull()
   })
 
-  test('Rename from the row menu renames the note; Main has no menu items', () => {
+  test('Rename from the row menu renames the note; Main has only Duplicate and Copy to…', () => {
     const { container, store, pm } = setup(withPages())
     render(container, MAIN_LOC, store, pm)
     row(container, 'n1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
     const items = Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-context-menu-item'))
-    expect(items.map((b) => b.textContent)).toEqual(['Rename', 'Delete'])
-    items[0]!.click()
+    expect(items.map((b) => b.textContent)).toEqual(['Duplicate', 'Copy to…', 'Move to…', 'Rename', 'Delete'])
+    items[3]!.click()
     const input = document.querySelector<HTMLInputElement>('input[name="tt-note-name"]')!
     expect(input.value).toBe('Career plan')
     input.value = 'Growth'
@@ -907,7 +908,64 @@ describe('several notes per person', () => {
     expect(row(container, 'n1').querySelector('.tt-notes-list-title')?.textContent).toBe('Growth')
 
     listRows(container)[0]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
-    expect(document.querySelectorAll('.tt-context-menu-item')).toHaveLength(0)
+    expect(Array.from(document.querySelectorAll('.tt-context-menu-item')).map((b) => b.textContent)).toEqual(['Duplicate', 'Copy to…'])
+  })
+
+  test('Move to… another person of the team: the pane follows the note there, and back on Undo', () => {
+    const { container, store } = setup(withPages())
+    const pm = remountingPM(container, store)
+    render(container, NOTE_LOC, store, pm)
+    row(container, 'n1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-context-menu-item')).find((b) => b.textContent === 'Move to…')!.click()
+    const [teamSel, personSel] = Array.from(document.querySelectorAll<HTMLSelectElement>('.tt-modal-dialog select'))
+    expect(teamSel!.value).toBe('T1')
+    personSel!.value = 'stk-1'
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-modal-dialog button')).find((b) => b.textContent === 'Move')!.click()
+    expect(store.doc.teams[0]!.stakeholders[0]!.notePages!.map((n) => n.id)).toEqual(['n1'])
+    expect(pm.calls.at(-1)!.loc).toEqual({ teamId: 'T1', ref: { kind: 'person', personId: 'stk-1', group: 'stakeholders', noteId: 'n1' } })
+    // The mention of it still resolves: same id, nothing rewritten.
+    expect(store.doc.teams[0]!.dailyNotes['2026-12-01']).toBe('See @[Career plan](pnote:n1)')
+
+    document.querySelector<HTMLButtonElement>('.tt-toast-action')!.click()
+    expect(member(store).notePages!.map((n) => n.id)).toEqual(['n1'])
+    expect(pm.calls.at(-1)!.loc).toEqual(NOTE_LOC)
+  })
+
+  test('the open note moved to another team: the pane goes to Main', () => {
+    const { container, store } = setup(withPages())
+    store.update((d) => { d.teams.push(makeTeam({ id: 'T2', name: 'Team 2', members: [{ id: 'q1', name: 'Q', role: '', parentId: null, order: 0, notes: '' }], stakeholders: [] })) })
+    const pm = remountingPM(container, store)
+    render(container, NOTE_LOC, store, pm)
+    row(container, 'n1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-context-menu-item')).find((b) => b.textContent === 'Move to…')!.click()
+    const [teamSel, personSel] = Array.from(document.querySelectorAll<HTMLSelectElement>('.tt-modal-dialog select'))
+    teamSel!.value = 'T2'
+    teamSel!.dispatchEvent(new Event('change', { bubbles: true }))
+    personSel!.value = 'q1'
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-modal-dialog button')).find((b) => b.textContent === 'Move')!.click()
+    expect(pm.calls.at(-1)!.loc).toEqual(MAIN_LOC)
+    expect(store.doc.teams[1]!.members[0]!.notePages!.map((n) => n.title)).toEqual(['Career plan'])
+    expect(store.doc.teams[0]!.dailyNotes['2026-12-01']).toBe('See ~Career plan~')
+  })
+
+  test('Rename and Delete asked through NOTE_ACTION_EVENT (the breadcrumb ▾) run the list\'s own flows', () => {
+    const { container, store, pm } = setup(withPages())
+    render(container, MAIN_LOC, store, pm)
+    container.dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'rename', id: 'n1' } }))
+    const input = document.querySelector<HTMLInputElement>('input[name="tt-note-name"]')!
+    expect(input.value).toBe('Career plan')
+    input.value = 'Growth'
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-modal-buttons button')).find((b) => b.textContent?.includes('Save'))!.click()
+    expect(member(store).notePages![0]!.title).toBe('Growth')
+
+    container.dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'delete', id: 'n1' } }))
+    expect(member(store).notePages).toEqual([])
+    expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Note deleted')
+
+    // Released with the instance.
+    disposeContainer(container)
+    container.dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'rename', id: 'n1' } }))
+    expect(document.querySelector('.tt-modal-title')).toBeNull()
   })
 
   test('a note-body edit leaves the side list alone; a title change rebuilds it', () => {

@@ -9,6 +9,7 @@ import { currentLoc } from '../src/core/nav'
 import { renderDailyNotes } from '../src/modules/daily-notes'
 import type { Loc } from '../src/core/types'
 import { collectDueItems } from '../src/core/due'
+import { NOTE_ACTION_EVENT } from '../src/ui/note-menu'
 
 // Passed through unchanged, only wrapped so the due-dot tests can count how often the bar recomputes its due state.
 vi.mock('../src/core/due', async (importOriginal) => {
@@ -769,6 +770,10 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       return { store, pm }
     }
     const child = (): HTMLElement => document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-tab.child')!
+    // The open note's own actions (ui/note-menu.ts) close the ▾. Ana is the team's only person, so a person note
+    // has nowhere to move to and no Move to…; a team note always has the top level.
+    const PERSON_NOTE_ACTIONS = ['Duplicate', 'Copy to…', 'Rename', 'Delete']
+    const TEAM_NOTE_ACTIONS = ['Duplicate', 'Copy to…', 'Move to…', 'Rename', 'Delete']
     const menuLabels = (): string[] => Array.from(document.querySelectorAll('.tt-context-menu-item'))
       .map((b) => (b.textContent ?? '').replace(/^✓/, ''))
     const checkedLabels = (): string[] => Array.from(document.querySelectorAll('.tt-context-menu-item'))
@@ -809,7 +814,7 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       const { store, pm } = withNotes()
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1', noteId: 'pn1' } })
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
-      expect(menuLabels()).toEqual([t('en-US', 'notes_person_main'), 'Career plan', 'Feedback', t('en-US', 'notes_new_note')])
+      expect(menuLabels()).toEqual([t('en-US', 'notes_person_main'), 'Career plan', 'Feedback', t('en-US', 'notes_new_note'), ...PERSON_NOTE_ACTIONS])
       expect(checkedLabels()).toEqual(['Career plan'])
       pickMenu('Feedback')
       expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'person', group: 'members', personId: 'p1', noteId: 'pn2' })
@@ -849,7 +854,7 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'top' } })
       expect(child().querySelectorAll('.tt-pane-crumb-folder')).toHaveLength(0)
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
-      expect(menuLabels()).toEqual([t('en-US', 'notes_team_main'), 'Loose', t('en-US', 'notes_new_note')])
+      expect(menuLabels()).toEqual([t('en-US', 'notes_team_main'), 'Loose', t('en-US', 'notes_new_note'), ...TEAM_NOTE_ACTIONS])
       expect(checkedLabels()).toEqual(['Loose'])
       pickMenu(t('en-US', 'notes_team_main'))
       expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'general' })
@@ -866,7 +871,7 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
         d.teams[0] = copy
       }, { teamId: 'T1' })
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
-      expect(menuLabels()).toEqual([t('en-US', 'notes_team_main'), 'Loose', 'Restored', t('en-US', 'notes_new_note')])
+      expect(menuLabels()).toEqual([t('en-US', 'notes_team_main'), 'Loose', 'Restored', t('en-US', 'notes_new_note'), ...TEAM_NOTE_ACTIONS])
 
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1', noteId: 'pn1' } })
       store.update((d) => {
@@ -875,7 +880,25 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
         d.teams[0] = copy
       }, { teamId: 'T1' })
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
-      expect(menuLabels()).toEqual([t('en-US', 'notes_person_main'), 'Career plan', 'Feedback', 'Restored page', 'Another', t('en-US', 'notes_new_note')])
+      expect(menuLabels()).toEqual([t('en-US', 'notes_person_main'), 'Career plan', 'Feedback', 'Restored page', 'Another', t('en-US', 'notes_new_note'), ...PERSON_NOTE_ACTIONS])
+    })
+
+    test("on Main the ▾ offers Duplicate and Copy to… only; a note's Rename and Delete ask the mounted module", () => {
+      const { pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1' } })
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
+      expect(menuLabels().slice(-3)).toEqual([t('en-US', 'notes_new_note'), 'Duplicate', 'Copy to…'])
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) // close the menu
+
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } })
+      const body = document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-body')!
+      const heard: unknown[] = []
+      body.addEventListener(NOTE_ACTION_EVENT, (e) => heard.push((e as CustomEvent).detail))
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
+      pickMenu('Rename')
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
+      pickMenu('Delete')
+      expect(heard).toEqual([{ action: 'rename', id: 'n1' }, { action: 'delete', id: 'n1' }])
     })
 
     test('+ New note from the ▾ asks for a note beside the open one', () => {
