@@ -1276,6 +1276,7 @@ body { background: var(--bg); color: var(--fg); }
 }
 .tt-atref-item { padding: var(--row-pad); border-radius: var(--r-sm); cursor: pointer; font-size: .9rem; }
 .tt-atref-item:hover { background: var(--hover); }
+.tt-atref-path { margin-left: var(--sp-2); color: var(--muted); font-size: .8rem; }
 .tt-atref-item.selected, .tt-atref-item.selected:hover { background: var(--selected); }
 .tt-atref-group-header { padding: .3rem .6rem .15rem; font-size: .8rem; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .03em; }
 /* The editor's More menu: an Insert row carries its typed shortcut (/ or @) at the right edge. */

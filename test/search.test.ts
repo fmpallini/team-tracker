@@ -705,4 +705,23 @@ describe('person extra notes and team notes', () => {
     ])
     expect(teamRefCandidates(d.teams[0]!, 'pt-BR').teamNotes[0]!.title).toBe('Notas do time')
   })
+
+  test('teamRefCandidates lists team notes in tree display order, not stored order', () => {
+    const d = notesFixture()
+    const tm = d.teams[0]!
+    tm.noteTree = [
+      { id: 'b', kind: 'note', title: 'B top', parentId: null, order: 1, body: '' },
+      { id: 'f', kind: 'folder', title: 'F', parentId: null, order: 0, body: '' },
+      { id: 'f2', kind: 'note', title: 'F second', parentId: 'f', order: 1, body: '' },
+      { id: 'f1', kind: 'note', title: 'F first', parentId: 'f', order: 0, body: '' },
+      { id: 'a', kind: 'note', title: 'A top', parentId: null, order: 2, body: '' },
+    ]
+    expect(teamRefCandidates(tm, 'en-US').teamNotes.map((n) => n.id)).toEqual(['main', 'f1', 'f2', 'b', 'a'])
+    // A hand-edited cycle still lists every note exactly once.
+    tm.noteTree = [
+      { id: 'x', kind: 'note', title: 'X', parentId: 'y', order: 0, body: '' },
+      { id: 'y', kind: 'folder', title: 'Y', parentId: 'x', order: 0, body: '' },
+    ]
+    expect(teamRefCandidates(tm, 'en-US').teamNotes.map((n) => n.id)).toEqual(['main', 'x'])
+  })
 })

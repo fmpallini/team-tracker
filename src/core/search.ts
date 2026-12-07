@@ -1,10 +1,10 @@
-import type { Doc, ModuleRef, Team } from './types'
+import type { Doc, ModuleRef, Team, TeamNoteNode } from './types'
 import { findTeam as docFindTeam } from './document'
 import type { ChangeScope, Section } from './scope'
 import { formatDate, t, type Locale } from './i18n'
 import { refPattern, type RefKind } from './refs'
 import { parseImageLine } from './image-ref'
-import { TEAM_MAIN_NOTE, personNotes, personNotePath, teamNodes, nodePath, teamNotePath } from './notes'
+import { TEAM_MAIN_NOTE, personNotes, personNotePath, teamNodes, nodePath, teamNotePath, childrenOf } from './notes'
 
 export interface SearchResult {
   loc: { teamId: string; ref: ModuleRef }
@@ -190,6 +190,26 @@ export interface TeamRefCandidates {
   teamNotes: NoteRefCandidate[]
 }
 
+/**
+ * The tree's notes (folders skipped) in the order the side list shows them: depth-first, each level in its manual order,
+ * so the picker reads like the tree rather than in stored order. `childrenOf` already surfaces a damaged node (missing
+ * parent, cycle) at top level; `seen` only keeps a stray loop from recursing.
+ */
+function teamNotesInDisplayOrder(team: Team): TeamNoteNode[] {
+  const out: TeamNoteNode[] = []
+  const seen = new Set<string>()
+  const walk = (parentId: string | null): void => {
+    for (const n of childrenOf(team, parentId)) {
+      if (seen.has(n.id)) continue
+      seen.add(n.id)
+      if (n.kind === 'folder') walk(n.id)
+      else out.push(n)
+    }
+  }
+  walk(null)
+  return out
+}
+
 /** Id+title extraction for the @ mention picker and the Ctrl+Shift+K palette — a lighter sibling of collectCandidates below, which also needs full note bodies for full-text search. */
 export function teamRefCandidates(team: Team | undefined, locale: Locale = 'pt-BR'): TeamRefCandidates {
   if (!team) return { people: [], actionItems: [], milestones: [], risks: [], personNotes: [], teamNotes: [] }
@@ -203,7 +223,7 @@ export function teamRefCandidates(team: Team | undefined, locale: Locale = 'pt-B
     )))),
     teamNotes: [
       { id: TEAM_MAIN_NOTE, title: t(locale, 'notes_team_main'), path: '' },
-      ...teamNodes(team).filter((n) => n.kind !== 'folder').map((n): NoteRefCandidate => (
+      ...teamNotesInDisplayOrder(team).map((n): NoteRefCandidate => (
         { id: n.id, title: n.title, path: nodePath(team, n.id).slice(0, -1).map((f) => f.title).join(' › ') }
       )),
     ],

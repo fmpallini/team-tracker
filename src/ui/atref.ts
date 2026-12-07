@@ -6,7 +6,7 @@ import { AT_TRIGGER_EVENT, type Editor } from './editor'
 import { findTeam as docFindTeam } from '../core/document'
 import type { RefInfo, LabelResolver } from '../core/markdown'
 import { t, todayIso, formatDateWithWeekday, parseLocaleDate, type Locale } from '../core/i18n'
-import { normalize, type RefCandidate, type TeamRefCandidates } from '../core/search'
+import { normalize, type RefCandidate, type NoteRefCandidate, type TeamRefCandidates } from '../core/search'
 import { REF_KINDS } from '../core/refs'
 import { TEAM_MAIN_NOTE, personNotePath, teamNotePath, findTeamNode } from '../core/notes'
 import { addDaysIso } from '../core/date'
@@ -31,6 +31,8 @@ export type AtItem =
   // "go to day" result.
   | { kind: 'day'; date: string; relativeWord?: string }
   | { kind: 'action' | 'milestone' | 'risk'; id: string; title: string }
+  // A person's extra page / a team note (`path` is shown muted after the title; '' for the fixed Team notes entry, id TEAM_MAIN_NOTE).
+  | { kind: 'pnote' | 'tnote'; id: string; title: string; path: string }
 
 const RELATIVE_DAYS: Record<Locale, [string, number][]> = {
   'pt-BR': [['hoje', 0], ['ontem', -1], ['amanhã', 1]],
@@ -41,7 +43,7 @@ const GROUP_CAP = 5
 
 /**
  * Pure, unit-testable filter over a team's candidates, grouped by type
- * (people, dates, action items, milestones, risks — in that order) and
+ * (people, dates, person notes, team notes, action items, milestones, risks — in that order) and
  * capped at GROUP_CAP per group. Substring match (accent/case-insensitive,
  * via core/search's normalize). Relative-day words (hoje/ontem/amanhã,
  * today/yesterday/tomorrow) always show, even on an empty query — that's
@@ -59,6 +61,13 @@ export function filterAtItems(candidates: TeamRefCandidates, typed: string, loca
     list.filter((c) => normalize(c.title).includes(q)).slice(0, GROUP_CAP)
   const pickItems = (kind: 'action' | 'milestone' | 'risk', list: RefCandidate[]): AtItem[] =>
     matches(list).map((c): AtItem => ({ kind, id: c.id, title: c.title }))
+
+  // Notes also match on their path, so `@mei` lists Mei's pages and `@projects` the notes of that folder.
+  const noteItems = (kind: 'pnote' | 'tnote', list: NoteRefCandidate[]): AtItem[] =>
+    list
+      .filter((c) => normalize(c.title).includes(q) || normalize(c.path).includes(q))
+      .slice(0, GROUP_CAP)
+      .map((c): AtItem => ({ kind, id: c.id, title: c.title, path: c.path }))
 
   const people: AtItem[] = matches(candidates.people).map((p): AtItem => ({ kind: 'person', id: p.id, name: p.title }))
 
@@ -81,6 +90,8 @@ export function filterAtItems(candidates: TeamRefCandidates, typed: string, loca
   return [
     ...people,
     ...days,
+    ...noteItems('pnote', candidates.personNotes),
+    ...noteItems('tnote', candidates.teamNotes),
     ...pickItems('action', candidates.actionItems),
     ...pickItems('milestone', candidates.milestones),
     ...pickItems('risk', candidates.risks),
@@ -148,6 +159,8 @@ export function attachAtAutocomplete(editor: Editor, opts: {
             ? `@${item.relativeWord} · ${formatDateWithWeekday(item.date, opts.locale)}`
             : t(opts.locale, 'atref_goto_day', { date: formatDateWithWeekday(item.date, opts.locale) })
           : item.title
+      // A note's path trails its title, muted; the fixed Team notes entry has none.
+      const path = item.kind === 'pnote' || item.kind === 'tnote' ? item.path : ''
       // Hover/arrow selection repaints in place via paintSelection — see
       // src/ui/select-list.ts for the rebuild-on-hover Chrome loop this
       // avoids. The '.tt-atref-item' selector matters here: group headers
@@ -160,7 +173,8 @@ export function attachAtAutocomplete(editor: Editor, opts: {
           onCommit: () => commit(item),
           onHover: () => { selected = i; paintSelection(listEl, '.tt-atref-item', selected) },
         }),
-        label
+        label,
+        ...(path ? [el('span', { class: 'tt-atref-path' }, path)] : [])
       )
       listEl!.appendChild(row)
     })
@@ -435,7 +449,7 @@ export function makeRefLabelResolver(store: Store, teamId: string): LabelResolve
         return null
       }
       case 'tnote': {
-        if (target.id === TEAM_MAIN_NOTE) return { label: t(store.doc.prefs.locale, 'atref_group_team_notes') }
+        if (target.id === TEAM_MAIN_NOTE) return { label: t(store.doc.prefs.locale, 'notes_team_main') }
         const node = findTeamNode(team, target.id)
         if (!node || node.kind === 'folder') return null
         // Tooltip path: the folders above, outermost first (cycle-safe: a hand-edited file may loop).
