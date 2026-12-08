@@ -353,7 +353,10 @@ export function focusPaneBar(from: HTMLElement): void {
   if (document.activeElement !== tab) bar.querySelector<HTMLElement>('.tt-pane-modules-btn')?.focus()
 }
 
-/** Dispatched on a pane's body for Alt+N and the palette's "Add" commands. A module that holds items listens on its container; note modules have none to add. */
+/**
+ * Dispatched on a pane's body for Alt+N and the palette's "Add" commands. A module that holds items listens on its
+ * container; the notes modules' side list (ui/note-tree-panel.ts) answers with its New note.
+ */
 export const NEW_ITEM_EVENT = 'tt-new-item'
 
 export function requestNewItem(paneIdx: 0 | 1): void {
@@ -369,7 +372,7 @@ export function requestNewOneOnOne(paneIdx: 0 | 1): void {
 
 /**
  * Dispatched on a pane's body by the breadcrumb's "Reveal in list" (a folder step's menu), with the folder's
- * id. The team notes module mounted there (modules/general-notes.ts) listens: it unfolds its side list, opens
+ * id. The notes module mounted there listens through its side list (ui/note-tree-panel.ts): it unfolds the list, opens
  * the folder and every folder above it, and scrolls the folder's row into view.
  */
 export const REVEAL_NOTE_FOLDER_EVENT = 'tt-reveal-note-folder'
@@ -384,7 +387,7 @@ export const NEW_NOTE_EVENT = 'tt-new-note'
 
 /**
  * NEW_NOTE_EVENT's detail. `parent: 'current'` (what the ▾ sends, since it lists the open note's siblings) puts
- * the note beside the open one; without it, the module's list rule applies (the team list: its selected folder).
+ * the note beside the open one; without it, the side list's rule applies (its selected folder, else the open note's).
  */
 export interface NewNoteDetail { parent?: 'current' }
 

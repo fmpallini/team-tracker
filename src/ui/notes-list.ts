@@ -1,13 +1,13 @@
-// src/ui/notes-list.ts — the side list of a person's notes (flat) or a team's note tree, mounted to the left
-// of the notes editor by the person-notes and general-notes modules. Pure view: the module hands in the rows
+// src/ui/notes-list.ts — the side list of a person's or a team's note tree, mounted to the left of the notes
+// editor by ui/note-tree-panel.ts (for the person-notes and general-notes modules). Pure view: the panel hands in the rows
 // (already flattened, folders' open state applied) and the current note, and gets every action back through
 // a callback; it re-calls `refresh()` when the store changes. The list never subscribes to the store itself.
 //
-// Rows: Main (pinned first: not draggable, no rename or delete, nothing drops above it), then the notes, and
-// in the team tree folders (▸/▾) with their contents indented by `depth`. Keyboard per the ui-consistency
+// Rows: Main (pinned first: not draggable, no rename or delete, nothing drops above it), then the folders (▸/▾)
+// and notes, their contents indented by `depth`. Keyboard per the ui-consistency
 // rules: one Tab stop, ↑/↓ and Home/End/PageUp/PageDown walk, Enter opens (a folder: opens or closes it),
-// Space opens the row menu, F2 renames, Delete deletes, Ctrl+↑/↓ reorder among siblings and, in the tree,
-// Ctrl+← moves out to the parent's level and Ctrl+→ into the folder just above.
+// Space opens the row menu, F2 renames, Delete deletes, Ctrl+↑/↓ reorder among siblings, Ctrl+← moves out to
+// the parent's level and Ctrl+→ into the folder just above.
 import type { Store } from '../core/store'
 import type { ChangeScope } from '../core/scope'
 import { t, type Locale } from '../core/i18n'
@@ -20,13 +20,13 @@ import { dragAutoscroll } from './drag-autoscroll'
 export interface NotesListRow { id: string; kind: 'main' | 'note' | 'folder'; title: string; depth: number; open?: boolean; badge?: string }
 
 export interface NotesListOpts {
-  store: Store; locale: Locale; heading: string; tree: boolean // tree = team (shows New folder, ▸/▾)
+  store: Store; locale: Locale; heading: string
   rows(): NotesListRow[]; currentId(): string | null // null = the main row
   onOpen(id: string | null): void; onNew(kind: 'note' | 'folder'): void
   onRename(id: string): void; onDelete(id: string): void; onMenu(id: string | null, x: number, y: number): void
   /**
    * Drag or Ctrl+Arrow: put `id` under `parentId` (null = top level) at `index` among that parent's children
-   * counted *without* `id` itself, the convention of core/notes.ts's placePersonNote / placeTeamNode. An index
+   * counted *without* `id` itself, the convention of core/notes.ts's placeNode. An index
    * past the end means last (Number.MAX_SAFE_INTEGER when the target folder is closed and its size unseen).
    */
   onPlace(id: string, parentId: string | null, index: number): void
@@ -168,19 +168,17 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
   const live = (fn: () => void) => (): void => { if (!signal.aborted) fn() }
 
   const toggleBtn = iconButton({ class: 'tt-notes-list-toggle', title: t(lc, 'notes_list_hide'), icon: 'list', onclick: live(() => toggleNotesList(opts.store)) })
-  const newFolderBtn = opts.tree
-    ? iconButton({ class: 'tt-notes-list-new-folder', title: t(lc, 'notes_new_folder'), icon: 'folderAdd', onclick: live(() => opts.onNew('folder')) })
-    : null
+  const newFolderBtn = iconButton({ class: 'tt-notes-list-new-folder', title: t(lc, 'notes_new_folder'), icon: 'folderAdd', onclick: live(() => opts.onNew('folder')) })
   const newNoteBtn = iconButton({ class: 'tt-notes-list-new-note', title: t(lc, 'notes_new_note'), icon: 'fileAdd', onclick: live(() => opts.onNew('note')) })
   const headingEl = el('span', { class: 'tt-notes-list-heading' }, opts.heading)
   const header = el('div', { class: 'tt-notes-list-header' }, toggleBtn, headingEl, newFolderBtn, newNoteBtn)
-  // A tree for both lists, the flat person list being a tree of one level: a single-select widget whose rows are
+  // A tree: a single-select widget whose rows are
   // focusable and say which one is open (aria-selected), walked by the arrow keys rovingRows gives it. A plain
   // list of focusable listitems announced neither. Not a listbox: an option's children are presentational, so
   // the row's "more" button inside one is a control assistive tech cannot reach (axe's nested-interactive,
   // WCAG 4.1.2); a treeitem may hold it.
   const body = el('div', { class: 'tt-notes-list-body', role: 'tree', 'aria-label': opts.heading })
-  const root = el('aside', { class: opts.tree ? 'tt-notes-list tt-notes-list-tree' : 'tt-notes-list' }, header, body)
+  const root = el('aside', { class: 'tt-notes-list' }, header, body)
 
   let shown: NotesListRow[] = []
   let places: (Place | null)[] = []
@@ -209,9 +207,7 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
     attrs['aria-level'] = String(r.depth + 1)
     if (isFolder) attrs['aria-expanded'] = String(r.open === true)
     if (current) attrs['aria-current'] = 'page'
-    const twisty = opts.tree
-      ? el('span', { class: 'tt-notes-list-twisty' }, isFolder ? icon(r.open === true ? 'chevDown' : 'chevRight', 12) : null)
-      : null
+    const twisty = el('span', { class: 'tt-notes-list-twisty' }, isFolder ? icon(r.open === true ? 'chevDown' : 'chevRight', 12) : null)
     const more = iconButton({
       class: 'tt-notes-list-more-btn', title: t(lc, 'notes_row_more'), icon: 'more', tabindex: '-1',
       onclick: (e) => {
@@ -269,7 +265,7 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
     return -1
   }
 
-  /** What Ctrl+`key` does to row `i`, or null when the key means nothing there (an end, Main, the flat list's ←/→). */
+  /** What Ctrl+`key` does to row `i`, or null when the key means nothing there (an end, Main, ← at the top level). */
   function moveFor(key: string, i: number): (() => void) | null {
     const r = shown[i]
     const place = places[i]
@@ -277,7 +273,6 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
     const siblings = counts.get(place.parentId) ?? 0
     if (key === 'ArrowUp') return place.index > 0 ? () => opts.onPlace(r.id, place.parentId, place.index - 1) : null
     if (key === 'ArrowDown') return place.index < siblings - 1 ? () => opts.onPlace(r.id, place.parentId, place.index + 1) : null
-    if (!opts.tree) return null
     if (key === 'ArrowLeft') {
       if (place.parentId === null) return null
       const parentAt = shown.findIndex((x) => x.id === place.parentId)

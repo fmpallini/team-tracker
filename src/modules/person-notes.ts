@@ -1,13 +1,14 @@
 // src/modules/person-notes.ts — notes editor for a single person
 // (stakeholder or member). Mirrors src/modules/daily-notes.ts's editor +
 // atref + template-picker wiring, but persists into `person.notes` (Main) or
-// one of the person's extra notes (`person.notePages`, picked by the ref's
-// `noteId`), with the side list of those notes beside the editor. It
+// one of the person's extra notes (`person.notePages`, a tree of folders and
+// notes picked by the ref's `noteId`), with that tree as the side list beside
+// the editor (ui/note-tree-panel.ts, the one team notes mount too). It
 // additionally has to cope with the person, or the open note, being deleted
 // (from the people tree or the other pane's list) while this module is mounted.
 import type { Loc, Person, PersonNote, Team } from '../core/types'
 import { t, todayIso } from '../core/i18n'
-import { focusPaneBar, NEW_NOTE_EVENT, NEW_ONE_ON_ONE_EVENT, requestNewOneOnOne, type ModuleCtx } from '../ui/panes'
+import { focusPaneBar, NEW_ONE_ON_ONE_EVENT, requestNewOneOnOne, type ModuleCtx } from '../ui/panes'
 import { createModuleEditor } from '../ui/rich-editor'
 import { findTeam as docFindTeam } from '../core/document'
 import { scopeAffects, type Section } from '../core/scope'
@@ -23,26 +24,15 @@ import { buildOneOnOne } from '../core/one-on-one'
 import { effectiveCadenceDays, isIsoDate, oneOnOneOverdueDays } from '../core/cadence'
 import { diffDays } from '../core/date'
 import { isOneOnOneCandidate } from '../core/templates'
-import {
-  addNode, ensureOwnerNodes, findNode, findPersonNote, ownerNodes, personTree, placeNode, removeNode, resolveNoteLoc, type NoteOwner,
-} from '../core/notes'
-import { createNotesList, rowsUnchangedBy, type NotesListRow } from '../ui/notes-list'
-import { leavePanesShowing, noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from '../ui/note-menu'
-import { openNoteNameModal } from '../ui/note-name-modal'
-import { showContextMenu } from '../ui/context-menu'
-import { deleteInTeamWithUndo } from '../core/undo-delete'
-import { offerUndoToast } from '../ui/undo-toast'
-
-/** The side list's id for the Main row (its callbacks speak null for it; note ids are UUIDs, so no clash). */
-const MAIN_ROW = 'main'
+import { findPersonNote, resolveNoteLoc } from '../core/notes'
+import { rowsUnchangedBy } from '../ui/notes-list'
+import { mountNoteTreePanel } from '../ui/note-tree-panel'
 
 export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc, ctx: ModuleCtx) => {
   if (loc.ref.kind !== 'person') return // registered only for 'person'; defensive
   const { personId, group } = loc.ref
   const teamId = loc.teamId
   const lc = ctx.locale
-  /** This person's note tree, as notes.ts names its owner. */
-  const owner: NoteOwner = { kind: 'person', teamId, personId, group }
 
   function findTeam(): Team | undefined {
     return docFindTeam(ctx.store.doc, teamId)
@@ -287,131 +277,24 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
 
   const headingFor = (p: Person): string => t(lc, 'notes_list_heading_person', { name: p.name })
 
-  function listRows(): NotesListRow[] {
-    const p = findPerson()
-    if (!p) return []
-    return [
-      { id: MAIN_ROW, kind: 'main', title: t(lc, 'notes_person_main'), depth: 0, badge: t(lc, 'notes_person_main_badge') },
-      // Flat for now: the top level of the person's tree (every page a dev build wrote is a top-level note).
-      ...personTree(p).children(null).map((n): NotesListRow => ({ id: n.id, kind: 'note', title: n.title, depth: 0 })),
-    ]
-  }
-
-  /** Opens note `id` (undefined = Main) in this pane: a navigation, so the editor is remounted, never hot-swapped. */
-  function openNote(id: string | undefined): void {
-    if (torn) return
-    // The open note itself: re-navigating would only remount the editor and drop its caret and undo history.
-    if (id === noteId) {
-      editor.focus()
-      return
-    }
-    ctx.pm.openInPane(ctx.paneIdx, locFor(id))
-  }
-
-  function newNote(): void {
-    openNoteNameModal(lc, {
-      title: t(lc, 'notes_name_title_new'),
-      onSave: (name) => {
-        // The pane may have moved on (or the person gone) while the dialog was open: then nothing to open into.
-        if (torn) return
-        let created: string | null = null
-        ctx.store.update((d) => {
-          const tm = docFindTeam(d, teamId)
-          const nodes = tm && ensureOwnerNodes(tm, owner)
-          if (nodes) created = addNode(nodes, 'note', name, null).id
-        }, { teamId })
-        // null when the update was blocked (read-only tab) or the person is gone.
-        if (created !== null) ctx.pm.openInPane(ctx.paneIdx, locFor(created))
-      },
-    })
-  }
-
-  // The breadcrumb's ▾ "+ New note" (ui/panes.ts) asks through the pane body, so that menu and the list's
-  // button run this one flow. Removed by release().
-  const onNewNoteEvent = (): void => { if (!torn) newNote() }
-  container.addEventListener(NEW_NOTE_EVENT, onNewNoteEvent)
-  // Rename and Delete in the breadcrumb's ▾ (ui/note-menu.ts, built without this instance's functions) ask the
-  // same way, so the row menu and the ▾ run these two flows. Removed by release().
-  const onNoteActionEvent = (e: Event): void => {
-    const detail = (e as CustomEvent<NoteActionDetail | null>).detail
-    if (torn || typeof detail?.id !== 'string') return
-    if (detail.action === 'rename') renameNote(detail.id)
-    else if (detail.action === 'delete') deleteNote(detail.id)
-  }
-  container.addEventListener(NOTE_ACTION_EVENT, onNoteActionEvent)
-
-  function renameNote(id: string): void {
-    const p = findPerson()
-    const note = p && findPersonNote(p, id)
-    if (!note) return
-    openNoteNameModal(lc, {
-      title: t(lc, 'notes_name_title_rename'),
-      initial: note.title,
-      onSave: (name) => {
-        // { teamId }, not 'notes': the title is the label every pnote: mention in this team resolves through.
-        ctx.store.update((d) => {
-          const p = docFindTeam(d, teamId)?.[group].find((pp) => pp.id === personId)
-          const n = p && findPersonNote(p, id)
-          if (n) n.title = name
-        }, { teamId })
-      },
-    })
-  }
-
-  /**
-   * Deletes note `id` with an Undo toast (no confirm: a single item). Every visible pane showing it, this one
-   * or the other, goes to Main first (ui/note-menu.ts's leavePanesShowing says why: its editor must mount before
-   * the mentions flatten, or the Undo cannot relink them), after every editor's pending text is committed, so Undo
-   * brings back what was typed last. When this pane could not go (the other pane already shows Main) this
-   * instance is still mounted: it degrades to a placeholder instead, as the deleted-elsewhere path does.
-   */
-  function deleteNote(id: string): void {
-    if (ctx.store.readOnly) return
-    leavePanesShowing(ctx, { owner, id }, id)
-    // Still here on the doomed note: leavePanesShowing skipped this pane (the other one shows Main, or the pane's
-    // nav did not name this note). Asking again keeps the refusal's own feedback, then the placeholder.
-    if (id === noteId && !torn) {
-      ctx.pm.openInPane(ctx.paneIdx, locFor(undefined))
-      if (!torn) leave(t(lc, 'notes_note_gone'))
-    }
-    // { teamId }: removeNode also flattens this note's pnote: mentions across the team (refs.ts), and
-    // the deep team copy deleteInTeamWithUndo captures is what lets Undo put those mentions back.
-    const offer = deleteInTeamWithUndo(ctx.store, teamId,
-      (tm) => !!findNode(ownerNodes(tm, owner), id),
-      (tm) => { removeNode(tm, owner, id) },
-      { teamId })
-    offerUndoToast(ctx.store, lc, t(lc, 'notes_deleted_toast'), offer)
-  }
-
-  const list = createNotesList({
-    store: ctx.store,
-    locale: lc,
+  // The side list: this person's tree, its New / Rename / Delete / drag flows and the pane-body events
+  // (NEW_NOTE_EVENT, NEW_ITEM_EVENT, NOTE_ACTION_EVENT, REVEAL_NOTE_FOLDER_EVENT), exactly as a team's.
+  const panel = mountNoteTreePanel(container, ctx, {
+    owner: { kind: 'person', teamId, personId, group },
+    noteId,
     heading: headingFor(person),
-    tree: false,
-    rows: listRows,
-    currentId: () => noteId ?? null,
-    onOpen: (id) => openNote(id ?? undefined),
-    onNew: () => newNote(),
-    onRename: renameNote,
-    onDelete: deleteNote,
-    onMenu: (id, x, y) => {
-      showContextMenu(x, y, noteMenuItems(ctx, { owner, id }, { rename: renameNote, delete: deleteNote }))
-    },
-    // In-list reorder: content, but no Undo (an add/reorder is put back by hand).
-    onPlace: (id, _parentId, index) => {
-      ctx.store.update((d) => {
-        const tm = docFindTeam(d, teamId)
-        const nodes = tm && ownerNodes(tm, owner)
-        if (nodes) placeNode(nodes, id, null, index)
-      }, { teamId })
-    },
-    onToggleFolder: () => {}, // a person's list is flat: no folders
+    mainTitle: t(lc, 'notes_person_main'),
+    mainBadge: t(lc, 'notes_person_main_badge'),
+    locFor,
+    focusEditor: () => editor.focus(),
+    leave: (text) => leave(text),
   })
 
   /**
    * Releases everything this instance holds outside its own DOM, once: the teardown below, and `leave()` when
-   * the pane degrades to a placeholder. `torn` also tells listeners that outlive a release (the 1:1 handler,
-   * a name dialog still open) and a navigation's caller (onNewOneOnOneEvent, deleteNote) that it happened.
+   * the pane degrades to a placeholder. `torn` also tells listeners that outlive a release (the 1:1 handler)
+   * and a navigation's caller (onNewOneOnOneEvent, the subscription) that it happened; the panel's own
+   * release() tells its name dialogs and its delete.
    */
   let released = false
   function release(): void {
@@ -421,9 +304,7 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     unsubscribe()
     stopDayWatch()
     container.removeEventListener(NEW_ONE_ON_ONE_EVENT, onNewOneOnOneEvent)
-    container.removeEventListener(NEW_NOTE_EVENT, onNewNoteEvent)
-    container.removeEventListener(NOTE_ACTION_EVENT, onNoteActionEvent)
-    list.dispose()
+    panel.release()
     bundle.dispose()
   }
   function leave(text: string): void {
@@ -474,12 +355,11 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     // 'people' also carries lastOneOnOne / oneOnOneEveryDays.
     renderCadence(currentPerson)
     renderBacklinks()
-    // The list re-renders (titles, order, a note added or deleted elsewhere); the editor does not. A note body
-    // typed anywhere in the team cannot change a row, so that, the most frequent update by far, skips it.
-    if (!rowsUnchangedBy(scope)) {
-      list.setHeading(headingFor(currentPerson))
-      list.refresh()
-    }
+    // The list re-renders (titles, order, nesting, a note added or deleted elsewhere, following the open note
+    // if it moved); the editor does not. A note body typed anywhere in the team cannot change a row, so that, the
+    // most frequent update by far, skips it (the panel checks the same rowsUnchangedBy).
+    if (!rowsUnchangedBy(scope)) panel.setHeading(headingFor(currentPerson))
+    panel.onStoreChange(scope)
     // Patches this note's own @mention chips in place — safe even mid-typing
     // (see Editor.refreshRefLabels' doc comment), unlike rebuilding the
     // editor content outright.
@@ -488,7 +368,7 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
 
   container.appendChild(el('div', { class: 'tt-person-notes' },
     headerEl,
-    el('div', { class: 'tt-person-notes-body' }, list.root, el('div', { class: 'tt-person-notes-editor-col' }, editor.root))))
+    el('div', { class: 'tt-person-notes-body' }, panel.root, el('div', { class: 'tt-person-notes-editor-col' }, editor.root))))
   // Only for the pane the user is actually in, same guard as daily-notes.ts.
   if (ctx.paneIdx === ctx.store.doc.nav.focusedPane) {
     editor.focus()

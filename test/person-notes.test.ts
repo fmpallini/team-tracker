@@ -2,9 +2,9 @@ import { renderPersonNotes } from '../src/modules/person-notes'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 import { createSearchIndex } from '../src/core/search'
-import { NEW_NOTE_EVENT, NEW_ONE_ON_ONE_EVENT, requestNewOneOnOne, type PaneManager, type ModuleCtx } from '../src/ui/panes'
+import { NEW_ITEM_EVENT, NEW_NOTE_EVENT, NEW_ONE_ON_ONE_EVENT, requestNewOneOnOne, type PaneManager, type ModuleCtx } from '../src/ui/panes'
 import type { Loc, Person, Team } from '../src/core/types'
-import { todayIso } from '../src/core/i18n'
+import { t, todayIso } from '../src/core/i18n'
 import { addDaysIso } from '../src/core/date'
 import { setEditorsReadOnly } from '../src/ui/editor'
 import { disposeContainer } from '../src/modules/lifecycle'
@@ -1008,6 +1008,121 @@ describe('several notes per person', () => {
     const { container, store, pm } = setup(withPages())
     render(container, NOTE_LOC, store, pm)
     expect(container.querySelector('.tt-backlinks-chip')?.textContent).toBe('↩ 1')
+  })
+
+  function saveName(name: string): void {
+    const input = document.querySelector<HTMLInputElement>('input[name="tt-note-name"]')!
+    input.value = name
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-modal-buttons button')).find((b) => b.textContent?.includes('Save'))!.click()
+  }
+  function key(target: HTMLElement, k: string): void {
+    target.focus()
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
+  }
+  /** Bruno with a folder "1:1 prep" (f1) holding note Q1 (q1), and a loose note; a daily note mentions Q1. */
+  function withFolder(): Team {
+    return makeTeam({
+      members: [{
+        id: 'mem-1', name: 'Bruno', role: 'Dev', parentId: null, order: 0, notes: 'main body',
+        notePages: [
+          { id: 'f1', kind: 'folder', title: '1:1 prep', parentId: null, body: '', order: 0 },
+          { id: 'q1', kind: 'note', title: 'Q1', parentId: 'f1', body: 'q1 body', order: 0 },
+          { id: 'n9', kind: 'note', title: 'Loose', parentId: null, body: '', order: 1 },
+        ],
+      }],
+      dailyNotes: { '2026-12-01': 'See @[Q1](pnote:q1)' },
+    })
+  }
+  const titles = (container: HTMLElement): string[] => listRows(container).map((x) => x.querySelector('.tt-notes-list-title')?.textContent ?? '')
+
+  test('person notes show folders: New folder, a note inside it, and the folder opens and closes', () => {
+    const { container, store, pm } = setup(makeTeam())
+    render(container, MAIN_LOC, store, pm)
+    container.querySelector<HTMLButtonElement>('.tt-notes-list-new-folder')!.click()
+    expect(document.querySelector('.tt-modal-title')?.textContent).toBe('New folder')
+    saveName('1:1 prep')
+    const folder = member(store).notePages!.find((n) => n.title === '1:1 prep')!
+    expect(folder.kind).toBe('folder')
+    expect(document.activeElement).toBe(row(container, folder.id))
+
+    // With the new folder selected, New note goes inside it.
+    container.querySelector<HTMLButtonElement>('.tt-notes-list-new-note')!.click()
+    saveName('Q1')
+    const q1 = member(store).notePages!.find((n) => n.title === 'Q1')!
+    expect(q1.parentId).toBe(folder.id)
+    expect(pm.calls.at(-1)!.loc).toEqual({ teamId: 'T1', ref: { kind: 'person', personId: 'mem-1', group: 'members', noteId: q1.id } })
+    expect(titles(container)).toEqual(['Main', '1:1 prep', 'Q1'])
+    expect(row(container, q1.id).getAttribute('aria-level')).toBe('2')
+
+    key(row(container, folder.id), 'Enter')
+    expect(titles(container)).toEqual(['Main', '1:1 prep'])
+    expect(store.doc.nav.collapsedNoteFolders).toContain(folder.id)
+    key(row(container, folder.id), 'Enter')
+    expect(titles(container)).toEqual(['Main', '1:1 prep', 'Q1'])
+  })
+
+  test('Space on a person folder offers New note here and New subfolder here first', () => {
+    const { container, store, pm } = setup(withFolder())
+    render(container, MAIN_LOC, store, pm)
+    key(row(container, 'f1'), ' ')
+    const items = Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-context-menu-item'))
+    expect(items.map((b) => b.textContent).slice(0, 2)).toEqual([t('en-US', 'notes_new_note_here'), t('en-US', 'notes_new_subfolder_here')])
+    // A note's menu has neither.
+    key(row(container, 'n9'), ' ')
+    expect(Array.from(document.querySelectorAll('.tt-context-menu-item')).map((b) => b.textContent)).toEqual(['Duplicate', 'Copy to…', 'Move to…', 'Rename', 'Delete'])
+
+    // New subfolder here: a folder inside f1, whatever row the list has selected (n9: its rule would say top level).
+    row(container, 'n9').focus()
+    row(container, 'f1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-context-menu-item'))[1]!.click()
+    saveName('Inner')
+    const inner = member(store).notePages!.find((n) => n.title === 'Inner')!
+    expect([inner.kind, inner.parentId]).toEqual(['folder', 'f1'])
+  })
+
+  test('deleting a person folder toasts the count and Undo brings it back', () => {
+    const { container, store } = setup(withFolder())
+    const pm = remountingPM(container, store)
+    // The pane leaves *before* the folder goes, as a team folder's delete does (ui/note-menu.ts's leavePanesShowing
+    // says why): at the navigation the open note is still there.
+    const pagesAtLeave: number[] = []
+    const open = pm.openInPane
+    pm.openInPane = (idx, loc) => { pagesAtLeave.push(member(store).notePages!.length); open(idx, loc) }
+    render(container, { teamId: 'T1', ref: { kind: 'person', personId: 'mem-1', group: 'members', noteId: 'q1' } }, store, pm)
+
+    key(row(container, 'f1'), 'Delete')
+
+    expect(pm.calls.map((c) => c.loc)).toEqual([MAIN_LOC])
+    expect(pagesAtLeave).toEqual([3])
+    expect(editorEl(container).textContent).toBe('main body')
+    expect(member(store).notePages!.map((n) => n.id)).toEqual(['n9'])
+    expect(store.doc.teams[0]!.dailyNotes['2026-12-01']).toBe('See ~Q1~')
+    expect(document.querySelector('.tt-toast-msg')?.textContent).toBe(t('en-US', 'notes_folder_deleted_toast_one'))
+
+    document.querySelector<HTMLButtonElement>('.tt-toast-action')!.click()
+    expect(member(store).notePages!.map((n) => n.id).sort()).toEqual(['f1', 'n9', 'q1'])
+    expect(store.doc.teams[0]!.dailyNotes['2026-12-01']).toBe('See @[Q1](pnote:q1)')
+    expect(titles(container)).toEqual(['Main', '1:1 prep', 'Q1', 'Loose'])
+  })
+
+  test('deleting a person folder over the open note while the other pane holds Main leaves a placeholder', () => {
+    const { container, store, pm } = setup(withFolder()) // fakePM: openInPane never remounts, as a refused openInPane
+    render(container, { teamId: 'T1', ref: { kind: 'person', personId: 'mem-1', group: 'members', noteId: 'q1' } }, store, pm)
+    key(row(container, 'f1'), 'Delete')
+    expect(pm.calls.map((c) => c.loc)).toEqual([MAIN_LOC])
+    expect(container.querySelector('.editor')).toBeNull()
+    expect(container.textContent).toBe('This note was deleted')
+    expect(member(store).notePages!.map((n) => n.id)).toEqual(['n9'])
+  })
+
+  test('Alt+N (NEW_ITEM_EVENT) in a person-notes pane opens the New note dialog', () => {
+    const { container, store, pm } = setup(withFolder())
+    render(container, { teamId: 'T1', ref: { kind: 'person', personId: 'mem-1', group: 'members', noteId: 'q1' } }, store, pm)
+    container.dispatchEvent(new CustomEvent(NEW_ITEM_EVENT))
+    expect(document.querySelector('.tt-modal-title')?.textContent).toBe('New note')
+    saveName('Q2')
+    // As the list's New note: beside the open note, in its folder.
+    expect(member(store).notePages!.find((n) => n.title === 'Q2')!.parentId).toBe('f1')
   })
 
   test('teardown leaves no subscriptions', () => {

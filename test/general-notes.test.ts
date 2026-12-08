@@ -2,7 +2,8 @@ import { renderGeneralNotes } from '../src/modules/general-notes'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 import { createSearchIndex } from '../src/core/search'
-import { NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type PaneManager, type ModuleCtx } from '../src/ui/panes'
+import { NEW_ITEM_EVENT, NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type PaneManager, type ModuleCtx } from '../src/ui/panes'
+import { t } from '../src/core/i18n'
 import { setNotesListSpaceConstrained } from '../src/ui/notes-list'
 import type { Loc, Team } from '../src/core/types'
 import { disposeContainer } from '../src/modules/lifecycle'
@@ -469,8 +470,8 @@ describe('team notes tree', () => {
     render(container, TEAM_LOC, store, pm)
     row(container, 'f1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
     const items = Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-context-menu-item'))
-    expect(items.map((b) => b.textContent)).toEqual(['Duplicate', 'Copy to…', 'Move to…', 'Rename', 'Delete'])
-    items[3]!.click()
+    expect(items.map((b) => b.textContent)).toEqual(['New note here', 'New subfolder here', 'Duplicate', 'Copy to…', 'Move to…', 'Rename', 'Delete'])
+    items[5]!.click()
     saveName('Work')
     expect(node(store, 'f1')!.title).toBe('Work')
     expect(row(container, 'f1').textContent).toContain('Work')
@@ -681,6 +682,30 @@ describe('team notes tree', () => {
     const { container, store, pm } = setup(treeTeam())
     render(container, noteLoc('n1'), store, pm)
     expect(container.querySelector('.tt-backlinks-chip')?.textContent).toBe('↩ 1')
+  })
+
+  test('the team folder menu offers New note here and New subfolder here first', () => {
+    const { container, store, pm } = setup(treeTeam())
+    render(container, TEAM_LOC, store, pm)
+    row(container, 'n2').focus() // the list's own New note would go to the top level
+    row(container, 'f2').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    const items = Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-context-menu-item'))
+    expect(items.map((b) => b.textContent).slice(0, 2)).toEqual([t('en-US', 'notes_new_note_here'), t('en-US', 'notes_new_subfolder_here')])
+    items[0]!.click()
+    expect(document.querySelector('.tt-modal-title')?.textContent).toBe('New note')
+    saveName('Here')
+    const created = team(store).noteTree!.find((n) => n.title === 'Here')!
+    expect([created.kind, created.parentId]).toEqual(['note', 'f2'])
+    expect(pm.calls.at(-1)).toEqual({ idx: 0, loc: noteLoc(created.id) })
+  })
+
+  test('Alt+N in a team-notes pane opens the New note dialog', () => {
+    const { container, store, pm } = setup(treeTeam())
+    render(container, noteLoc('n1'), store, pm)
+    container.dispatchEvent(new CustomEvent(NEW_ITEM_EVENT))
+    expect(document.querySelector('.tt-modal-title')?.textContent).toBe('New note')
+    saveName('Q2')
+    expect(team(store).noteTree!.find((n) => n.title === 'Q2')!.parentId).toBe('f1')
   })
 
   test('teardown leaves no subscriptions', () => {

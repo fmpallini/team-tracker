@@ -20,13 +20,13 @@ const FLAT: NotesListRow[] = [
 
 type Spies = { [K in 'onOpen' | 'onNew' | 'onRename' | 'onDelete' | 'onMenu' | 'onPlace' | 'onToggleFolder']: ReturnType<typeof vi.fn> }
 
-function mount(rows: NotesListRow[], opts: { tree?: boolean; store?: Store; current?: string | null } = {}) {
+function mount(rows: NotesListRow[], opts: { store?: Store; current?: string | null } = {}) {
   const store = opts.store ?? createStore(createEmptyDocument('en-US'))
   const spies: Spies = {
     onOpen: vi.fn(), onNew: vi.fn(), onRename: vi.fn(), onDelete: vi.fn(), onMenu: vi.fn(), onPlace: vi.fn(), onToggleFolder: vi.fn(),
   }
   const listOpts: NotesListOpts = {
-    store, locale: 'en-US', heading: 'Team notes', tree: opts.tree ?? true,
+    store, locale: 'en-US', heading: 'Team notes',
     rows: () => rows, currentId: () => opts.current ?? null,
     ...(spies as unknown as Pick<NotesListOpts, keyof Spies>),
   }
@@ -78,10 +78,10 @@ describe('createNotesList', () => {
     expect(row(list.root, 'f1').style.getPropertyValue('--depth')).toBe('0')
     expect(row(list.root, 'f1').getAttribute('aria-expanded')).toBe('true')
     expect(row(list.root, 'f2').getAttribute('aria-expanded')).toBe('false')
-    // The tree header offers New folder; the flat person list does not.
+    // Every list offers New folder: a person's notes are a tree as a team's are.
     expect(list.root.querySelector('.tt-notes-list-new-folder')).not.toBeNull()
-    const flat = mount(FLAT, { tree: false })
-    expect(flat.list.root.querySelector('.tt-notes-list-new-folder')).toBeNull()
+    const flat = mount(FLAT)
+    expect(flat.list.root.querySelector('.tt-notes-list-new-folder')).not.toBeNull()
     expect(row(flat.list.root, 'main').textContent).toContain('1:1s')
   })
 
@@ -93,13 +93,13 @@ describe('createNotesList', () => {
     expect(row(other.list.root, 'main').classList.contains('tt-notes-list-current')).toBe(true)
   })
 
-  test('roles: both lists are trees of treeitems (the flat one a single level), aria-selected on the open note only', () => {
-    const tree = mount(TREE, { tree: true, current: 'n2' })
+  test('roles: a tree of treeitems (one level when there are no folders), aria-selected on the open note only', () => {
+    const tree = mount(TREE, { current: 'n2' })
     expect(tree.list.root.querySelector('.tt-notes-list-body')!.getAttribute('role')).toBe('tree')
     const treeRows = Array.from(tree.list.root.querySelectorAll<HTMLElement>('.tt-notes-list-row'))
     expect(treeRows.every((r) => r.getAttribute('role') === 'treeitem')).toBe(true)
     expect(treeRows.map((r) => r.getAttribute('aria-selected'))).toEqual(['false', 'false', 'false', 'true', 'false', 'false'])
-    const flat = mount(FLAT, { tree: false, current: null })
+    const flat = mount(FLAT, { current: null })
     expect(flat.list.root.querySelector('.tt-notes-list-body')!.getAttribute('role')).toBe('tree')
     const flatRows = Array.from(flat.list.root.querySelectorAll<HTMLElement>('.tt-notes-list-row'))
     expect(flatRows.every((r) => r.getAttribute('role') === 'treeitem' && r.getAttribute('aria-level') === '1')).toBe(true)
@@ -141,7 +141,7 @@ describe('createNotesList', () => {
     const { list, spies } = mount(TREE)
     key(row(list.root, 'n1'), 'ArrowDown', { ctrlKey: true })
     expect(spies.onPlace).toHaveBeenLastCalledWith('n1', 'f1', 1)
-    const flat = mount(FLAT, { tree: false })
+    const flat = mount(FLAT)
     key(row(flat.list.root, 'a'), 'ArrowDown', { ctrlKey: true })
     expect(flat.spies.onPlace).toHaveBeenLastCalledWith('a', null, 1)
     // Up from the first note: nowhere to go (Main is pinned above it).
@@ -242,7 +242,7 @@ describe('createNotesList', () => {
     let rows = TREE
     const store = createStore(createEmptyDocument('en-US'))
     const list = createNotesList({
-      store, locale: 'en-US', heading: 'Team notes', tree: true, rows: () => rows, currentId: () => null,
+      store, locale: 'en-US', heading: 'Team notes', rows: () => rows, currentId: () => null,
       onOpen() {}, onNew() {}, onRename() {}, onDelete() {}, onMenu() {}, onPlace() {}, onToggleFolder() {},
     })
     document.body.appendChild(list.root)
@@ -343,7 +343,7 @@ describe('createNotesList', () => {
   })
 
   test('setHeading renames the heading and the list\'s accessible name', () => {
-    const { list } = mount(FLAT, { tree: false })
+    const { list } = mount(FLAT)
     list.setHeading("Ana's notes")
     expect(list.root.querySelector('.tt-notes-list-heading')?.textContent).toBe("Ana's notes")
     expect(list.root.querySelector('.tt-notes-list-body')?.getAttribute('aria-label')).toBe("Ana's notes")
