@@ -172,6 +172,7 @@ export function remapForImport(teams: ExportedTeam[], locale: Locale): Team[] {
     risks: [],
     dailyNotes: {},
     generalNotes: '',
+    noteTree: [],
     actionTagNames: defaultActionTagNames(locale),
     actionColumns: defaultActionColumns(locale),
   }))
