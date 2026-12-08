@@ -2533,6 +2533,63 @@ describe('stale note locations', () => {
     expect(store.doc.nav.panes[0].history.length).toBe(before)
   })
 
+  /** What each visible pane's body mounted: the fake renderers write their kind, the backstop its placeholder. */
+  const bodyText = (idx: 0 | 1): string => document.querySelector(`[data-pane-idx="${idx}"] .tt-pane-body`)!.textContent ?? ''
+  const meiMain: Loc = { teamId: 'T1', ref: { kind: 'person', personId: 'm1', group: 'members' } }
+  const meiPage = (noteId: string): Loc => ({ teamId: 'T1', ref: { kind: 'person', personId: 'm1', group: 'members', noteId } })
+  const deletePage = (store: Store): void => { store.update((d) => { d.teams[0]!.members[0]!.notePages = [] }, { teamId: 'T1' }) }
+
+  test("a history step onto a deleted page is skipped while the other pane shows that person's Main", () => {
+    const { store, pm } = withNotes()
+    pm.toggleSplit()
+    pm.openInPane(1, { teamId: 'T1', ref: { kind: 'stakeholders' } })
+    pm.openInPane(1, meiPage('a'))
+    pm.openInPane(1, { teamId: 'T1', ref: { kind: 'actions' } })
+    pm.openInPane(0, meiMain)
+    deletePage(store)
+    store.updateNav((d) => { d.nav.focusedPane = 1 })
+    navigateFocusedHistory(pm, store, -1)
+    // Landed past the stale entry (it would show Main, which pane 0 holds), never on a second Main.
+    expect(currentLoc(store.doc.nav.panes[1])!.ref).toEqual({ kind: 'stakeholders' })
+    expect(bodyText(0)).toBe('person')
+    expect(bodyText(1)).not.toBe('person')
+  })
+
+  test("switching back to a team whose two panes last held a deleted page and that person's Main lands pane 1 elsewhere", () => {
+    const { store, pm } = withNotes()
+    addTeam(store, 'T2')
+    pm.toggleSplit()
+    store.updateNav((d) => { d.nav.teamSplit['T1'] = true })
+    pm.openInPane(1, meiPage('a'))
+    pm.openInPane(0, meiMain)
+    store.updateNav((d) => { d.nav.activeTeamId = 'T2' })
+    pm.openBothPanes({ teamId: 'T2', ref: { kind: 'general' } }, { teamId: 'T2', ref: { kind: 'members' } }, 0)
+    deletePage(store)
+    restoreTeamLayout(pm, store, 'T1')
+    expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual(meiMain.ref)
+    expect(currentLoc(store.doc.nav.panes[1])!.ref).toEqual({ kind: 'members' })
+    expect(bodyText(1)).not.toBe('person')
+  })
+
+  test("backstop: a pane left on a deleted page beside that person's Main shows the gone placeholder, not a second Main", () => {
+    const { store, pm } = withNotes()
+    pm.toggleSplit()
+    pm.openInPane(1, meiPage('a'))
+    pm.openInPane(0, meiMain)
+    deletePage(store)
+    pm.renderAll()
+    expect(bodyText(0)).toBe('person')
+    expect(bodyText(1)).toBe(t('en-US', 'notes_note_gone'))
+    // A deleted team note beside Team notes, likewise.
+    store.update((d) => { d.teams[0]!.noteTree!.push({ id: 'n2', kind: 'note', title: 'Retro', parentId: null, order: 1, body: '' }) })
+    pm.openInPane(1, { teamId: 'T1', ref: { kind: 'general', noteId: 'n2' } })
+    pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general' } })
+    store.update((d) => { d.teams[0]!.noteTree = [] })
+    pm.renderAll()
+    expect(bodyText(0)).toBe('general')
+    expect(bodyText(1)).toBe(t('en-US', 'notes_note_gone'))
+  })
+
   test("a stale ref equal to the pane's own current entry is a no-op, not a second identical entry", () => {
     const { store, pm } = withNotes()
     const main: Loc = { teamId: 'T1', ref: { kind: 'person', personId: 'm1', group: 'members' } }

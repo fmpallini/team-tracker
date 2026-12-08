@@ -515,8 +515,10 @@ export function restoreTeamLayout(pm: PaneManager, store: Store, teamId: string)
   const landingLoc = (): Loc => ({ teamId, ref: { kind: 'general' } })
   const pane0Last = lastLocForTeam(store.doc.nav.panes[0], teamId)
   const pane1Last = lastLocForTeam(store.doc.nav.panes[1], teamId)
-  const target0 = pane0Last ?? landingLoc()
-  let target1 = pane1Last ?? { teamId, ref: { kind: 'members' } }
+  // Resolved before the clash check below: a remembered entry can name a note deleted since, which shows as
+  // that owner's Main / Team notes (resolveNoteLoc), so it must clash exactly as Main would.
+  const target0 = resolveNoteLoc(store.doc, pane0Last ?? landingLoc())
+  let target1 = resolveNoteLoc(store.doc, pane1Last ?? { teamId, ref: { kind: 'members' } })
   // Each pane's remembered Loc for this team is picked from its own
   // independent history and can coincidentally land on the same module kind
   // even though the two panes never conflicted live (e.g. pane 0 had since
@@ -554,6 +556,8 @@ export function createPaneManager(shell: Shell, store: Store): AppPaneManager {
   // see src/core/pane-layout.ts.
   const layout$ = createPaneLayout(store)
   layoutsByStore.set(store, layout$)
+  /** A loc as the pane will show it (a deleted note → its owner's Main / Team notes): what every conflict check judges. */
+  const resolveLoc = (loc: Loc): Loc => resolveNoteLoc(store.doc, loc)
 
   // One SearchIndex per document, shared by every module's backlinks-chip
   // lookups instead of each one re-walking the team's free-text fields from
@@ -831,7 +835,7 @@ ${t(lc, 'pane_history_hint')}`
   /** The pane's reachable history as a click-to-jump list (newest first, current entry ticked), anchored under `anchor`. */
   function openHistoryMenu(idx: 0 | 1, anchor: HTMLElement): void {
     const nav = store.doc.nav
-    const entries = reachableHistory(nav.panes[idx], currentLoc(nav.panes[otherPaneIdx(idx)]), nav.activeTeamId)
+    const entries = reachableHistory(nav.panes[idx], currentLoc(nav.panes[otherPaneIdx(idx)]), nav.activeTeamId, resolveLoc)
     if (entries.length < 2) return
     const items: ContextMenuItem[] = entries.map((e) => ({
       label: historyEntryLabel(e.loc),
@@ -909,7 +913,9 @@ ${t(lc, 'pane_history_hint')}`
     // Locs happen to share a kind, leaving that pane stuck on the previous
     // team while the other one switches — exactly the "mixed teams across
     // panes" bug this is guarding against.
-    const other = visibleSplit && !opts?.force ? currentLoc(nav.panes[otherIdx]) : null
+    const otherRaw = visibleSplit && !opts?.force ? currentLoc(nav.panes[otherIdx]) : null
+    // The other pane's entry is resolved too: it may still name a note deleted since, and shows its owner's Main.
+    const other = otherRaw && resolveLoc(otherRaw)
     const result = openLoc(nav.panes[idx], target, other)
     if (result.type === 'focusOther') {
       store.updateNav((d) => {
@@ -932,8 +938,8 @@ ${t(lc, 'pane_history_hint')}`
     if (!visibleSplit && idx === 0) {
       const hiddenPane = nav.panes[1]
       const hiddenCur = currentLoc(hiddenPane)
-      if (hiddenCur && locsConflict(target, hiddenCur)) {
-        const stepped = navigateHistory(hiddenPane, -1, null, hiddenCur.teamId)
+      if (hiddenCur && locsConflict(target, resolveLoc(hiddenCur))) {
+        const stepped = navigateHistory(hiddenPane, -1, null, hiddenCur.teamId, resolveLoc)
         store.updateNav((d) => {
           d.nav.panes[1] = stepped ?? { history: hiddenPane.history, index: -1 }
         })
@@ -1009,7 +1015,7 @@ ${t(lc, 'pane_history_hint')}`
   function openInSecondaryPane(fromIdx: 0 | 1, rawTarget: Loc): 0 | 1 {
     const target = resolveNoteLoc(store.doc, rawTarget) // see openInPane: judge the loc that will be shown
     const sourceLoc = currentLoc(store.doc.nav.panes[fromIdx])
-    if (sourceLoc && locsConflict(target, sourceLoc)) {
+    if (sourceLoc && locsConflict(target, resolveLoc(sourceLoc))) {
       openInPane(fromIdx, target)
       return fromIdx
     }
@@ -1530,13 +1536,13 @@ ${t(lc, 'pane_history_hint')}`
     const pane = nav.panes[idx]
     const other = currentLoc(nav.panes[otherPaneIdx(idx)])
     const cur = currentLoc(pane)
-    const backPane = navigateHistory(pane, -1, other, nav.activeTeamId)
-    const fwdPane = navigateHistory(pane, 1, other, nav.activeTeamId)
+    const backPane = navigateHistory(pane, -1, other, nav.activeTeamId, resolveLoc)
+    const fwdPane = navigateHistory(pane, 1, other, nav.activeTeamId, resolveLoc)
     const canBack = backPane !== null
     const canFwd = fwdPane !== null
     const backTarget = backPane ? (backPane.history[backPane.index] ?? null) : null
     const fwdTarget = fwdPane ? (fwdPane.history[fwdPane.index] ?? null) : null
-    const canLatest = latestReachableIndex(pane, other, nav.activeTeamId) !== -1
+    const canLatest = latestReachableIndex(pane, other, nav.activeTeamId, resolveLoc) !== -1
 
     // Consume the one-shot flash flag (set by openInPane's `flashTitle` opt).
     const flashTitle = pendingTitleFlash[idx]
@@ -1668,10 +1674,22 @@ ${t(lc, 'pane_history_hint')}`
       // pane. The history entry is rewritten in place, so ◀/▶ and the bar title agree with what is shown, and
       // through updateNav: where the user looks is never a change the file must be written for. This is the
       // one place every route to a pane body passes (openInPane, history steps, team switches, renderAll).
-      // Known edge: if the other pane already shows that owner's Main, the rewrite leaves both panes on one
-      // note. Both mount off the same store state, so they stay consistent; only the usual block is skipped.
       const resolved = resolveNoteLoc(store.doc, loc)
       if (resolved !== loc) {
+        // Backstop: the other visible pane may already show that owner's Main / Team notes. Every route here
+        // checks conflicts on resolved locs (openInPane, nav.ts's walks, restoreTeamLayout), but a route that
+        // forgets must still not mount a second editor on one field: each editor's onChange writes its own
+        // full, stale markdown over the other's. So this pane shows the module's "note deleted" placeholder
+        // instead (the person-notes/general-notes ruling for a refused jump), and its entry is left unrewritten
+        // so the bar and history still name what was deleted. When both panes hold a stale ref to one owner,
+        // pane 0 keeps the note: it renders first and its entry, rewritten, is no longer stale for pane 1.
+        const otherRaw = effectiveSplit() ? currentLoc(store.doc.nav.panes[otherPaneIdx(idx)]) : null
+        const otherShown = otherRaw && resolveNoteLoc(store.doc, otherRaw)
+        const otherYields = otherRaw !== otherShown && idx === 0
+        if (!otherYields && locsConflict(resolved, otherShown)) {
+          container.appendChild(el('div', { class: 'tt-pane-placeholder' }, t(lc, 'notes_note_gone')))
+          return
+        }
         const pane = store.doc.nav.panes[idx]
         store.updateNav((d) => { d.nav.panes[idx].history[pane.index] = resolved })
         loc = resolved

@@ -1,4 +1,4 @@
-import { locsConflict, sameLoc, openLoc, navigateHistory, currentLoc, lastLocForTeam, latestReachableIndex, reachableHistory, pruneEmptyDailies } from '../src/core/nav'
+import { locsConflict, sameLoc, openLoc, navigateHistory, currentLoc, lastLocForTeam, latestReachableIndex, reachableHistory, pruneEmptyDailies, steppable } from '../src/core/nav'
 import type { Loc, PaneState } from '../src/core/types'
 
 const daily = (team: string, date: string): Loc => ({ teamId: team, ref: { kind: 'daily', date } })
@@ -192,5 +192,35 @@ describe('pruneEmptyDailies', () => {
 
   test('null when nothing to drop', () => {
     expect(pruneEmptyDailies(pane(actions('t1'), daily('t1', '2026-07-01')), noted('t1:2026-07-01'))).toBeNull()
+  })
+})
+
+describe('resolve-aware history walk (a stale note ref is judged as the note it will show)', () => {
+  // `gone` no longer exists: the resolver maps it to the person's Main, as notes.ts's resolveNoteLoc does.
+  const main = (): Loc => person('t1', 'p1')
+  const gone = (): Loc => ({ teamId: 't1', ref: { kind: 'person', personId: 'p1', group: 'members', noteId: 'gone' } })
+  const resolve = (l: Loc): Loc => (l.ref.kind === 'person' && l.ref.noteId === 'gone' ? { teamId: l.teamId, ref: { kind: 'person', personId: l.ref.personId, group: l.ref.group } } : l)
+
+  test('steppable refuses a stale ref that resolves to the other pane\'s note, and one that resolves to where the pane is', () => {
+    expect(steppable(gone(), 't1', actions('t1'), main())).toBe(true) // raw: a different note than Main
+    expect(steppable(gone(), 't1', actions('t1'), main(), resolve)).toBe(false)
+    expect(steppable(gone(), 't1', main(), null, resolve)).toBe(false)
+    // and the other way round: the other pane's stale ref is resolved too
+    expect(steppable(main(), 't1', actions('t1'), gone(), resolve)).toBe(false)
+  })
+
+  test('navigateHistory and latestReachableIndex skip the stale entry while the other pane shows Main', () => {
+    const p: PaneState = { history: [daily('t1', '2026-07-01'), gone(), actions('t1')], index: 2 }
+    expect(currentLoc(navigateHistory(p, -1, main(), 't1')!)).toEqual(gone()) // the bug: lands on Main twice
+    expect(currentLoc(navigateHistory(p, -1, main(), 't1', resolve)!)).toEqual(daily('t1', '2026-07-01'))
+    const q: PaneState = { history: [actions('t1'), daily('t1', '2026-07-01'), gone()], index: 0 }
+    expect(latestReachableIndex(q, main(), 't1', resolve)).toBe(1)
+  })
+
+  test('reachableHistory drops the stale entry next to Main and collapses it into an adjacent Main', () => {
+    const p: PaneState = { history: [daily('t1', '2026-07-01'), gone(), actions('t1')], index: 2 }
+    expect(reachableHistory(p, main(), 't1', resolve).map((e) => e.index)).toEqual([2, 0])
+    const q: PaneState = { history: [main(), gone(), actions('t1')], index: 2 }
+    expect(reachableHistory(q, null, 't1', resolve).map((e) => e.index)).toEqual([2, 1])
   })
 })

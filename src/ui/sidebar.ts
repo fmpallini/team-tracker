@@ -5,6 +5,7 @@ import type { PaneManager } from './panes'
 import { invalidateUnsplitStash } from './panes'
 import type { Loc, Team } from '../core/types'
 import { lastLocForTeam, locsConflict } from '../core/nav'
+import { resolveNoteLoc } from '../core/notes'
 import { t, todayIso, type Locale } from '../core/i18n'
 import { watchDayChange } from './day-change'
 import { collectDueItems, teamDueSummary, type DueBuckets, type TeamDue } from '../core/due'
@@ -501,7 +502,8 @@ export function mountSidebar(shell: Shell, store: Store, pm: PaneManager, action
 
       const loc0 = resolved[0]!.loc
       const loc1 = resolved[1]!.loc
-      if (nextTeamId && loc1 && locsConflict(loc1, loc0)) {
+      // Judged as shown: a remembered entry may name a note deleted since, which shows its owner's Main.
+      if (nextTeamId && loc1 && locsConflict(resolveNoteLoc(d, loc1), loc0 && resolveNoteLoc(d, loc0))) {
         const membersLoc: Loc = { teamId: nextTeamId, ref: { kind: 'members' } }
         const fallback: Loc = locsConflict(membersLoc, loc0) ? { teamId: nextTeamId, ref: { kind: 'stakeholders' } } : membersLoc
         resolved[1] = { loc: fallback, push: fallback }

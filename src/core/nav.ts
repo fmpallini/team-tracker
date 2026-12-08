@@ -69,13 +69,28 @@ export function openLoc(pane: PaneState, target: Loc, otherCurrent: Loc | null):
 }
 
 /**
+ * Maps a history entry to the location it would actually show. History, favorites and the other pane's current
+ * entry can still name a note deleted since; the pane shows that owner's Main / Team notes instead (notes.ts's
+ * `resolveNoteLoc`). The walk below judges conflicts and repeats on what will be *shown*, not on the raw entry:
+ * a stale `{person X, noteId: gone}` raw-compares as a different note than `{person X}` (Main), so without
+ * this a step could land both panes on X's Main — two editors on one field, each overwriting the other. Passed
+ * in (not imported) so this module stays free of the document; the identity default suits callers and tests
+ * whose locations hold no notes, while every pane-facing caller passes `loc => resolveNoteLoc(doc, loc)`.
+ */
+export type LocResolver = (loc: Loc) => Loc
+const asIs: LocResolver = (loc) => loc
+
+/**
  * Whether `loc` is a place this pane's history walk may land on from `cur`:
  * same team as the scope, not the spot it is already on (team switches push a
  * repeat of the pane's last location, so `[A, B, C | other team | C]` must not
- * offer the first C as a step), and not the other pane's module.
+ * offer the first C as a step), and not the other pane's module — the last two
+ * judged on the resolved locations (see `LocResolver`).
  */
-export function steppable(loc: Loc, teamId: string, cur: Loc | null, otherCurrent: Loc | null): boolean {
-  return loc.teamId === teamId && !sameLoc(loc, cur) && !locsConflict(loc, otherCurrent)
+export function steppable(loc: Loc, teamId: string, cur: Loc | null, otherCurrent: Loc | null, resolve: LocResolver = asIs): boolean {
+  if (loc.teamId !== teamId) return false
+  const shown = resolve(loc)
+  return !sameLoc(shown, cur && resolve(cur)) && !locsConflict(shown, otherCurrent && resolve(otherCurrent))
 }
 
 /**
@@ -83,12 +98,12 @@ export function steppable(loc: Loc, teamId: string, cur: Loc | null, otherCurren
  * per team even though the array is shared, so ◀/▶ never lands on another
  * team's location. `teamId` null (no active team) means nothing to walk.
  */
-export function navigateHistory(pane: PaneState, dir: -1 | 1, otherCurrent: Loc | null, teamId: string | null): PaneState | null {
+export function navigateHistory(pane: PaneState, dir: -1 | 1, otherCurrent: Loc | null, teamId: string | null, resolve: LocResolver = asIs): PaneState | null {
   if (teamId === null) return null
   const cur = currentLoc(pane)
   for (let i = pane.index + dir; i >= 0 && i < pane.history.length; i += dir) {
     const loc = pane.history[i]
-    if (loc !== undefined && steppable(loc, teamId, cur, otherCurrent)) {
+    if (loc !== undefined && steppable(loc, teamId, cur, otherCurrent, resolve)) {
       return { history: pane.history, index: i }
     }
   }
@@ -96,12 +111,12 @@ export function navigateHistory(pane: PaneState, dir: -1 | 1, otherCurrent: Loc 
 }
 
 /** Index of the newest history entry ahead of `pane.index` that `navigateHistory` could reach for `teamId`, or -1 if none — what "jump to latest" lands on. */
-export function latestReachableIndex(pane: PaneState, otherCurrent: Loc | null, teamId: string | null): number {
+export function latestReachableIndex(pane: PaneState, otherCurrent: Loc | null, teamId: string | null, resolve: LocResolver = asIs): number {
   if (teamId === null) return -1
   const cur = currentLoc(pane)
   for (let i = pane.history.length - 1; i > pane.index; i--) {
     const loc = pane.history[i]
-    if (loc !== undefined && steppable(loc, teamId, cur, otherCurrent)) return i
+    if (loc !== undefined && steppable(loc, teamId, cur, otherCurrent, resolve)) return i
   }
   return -1
 }
@@ -139,14 +154,18 @@ export interface HistoryEntry {
  * conflict with `otherCurrent`. Consecutive repeats of one location (what a
  * team switch away and back leaves behind) collapse into one row, keeping the
  * current entry as that row's representative when it is part of the run.
+ * Conflicts and repeats are judged on the resolved locations (see
+ * `LocResolver`), and each row's `loc` is the resolved one: what a pick shows.
  */
-export function reachableHistory(pane: PaneState, otherCurrent: Loc | null, teamId: string | null): HistoryEntry[] {
+export function reachableHistory(pane: PaneState, otherCurrent: Loc | null, teamId: string | null, resolve: LocResolver = asIs): HistoryEntry[] {
   if (teamId === null) return []
+  const other = otherCurrent && resolve(otherCurrent)
   const chronological: HistoryEntry[] = []
-  pane.history.forEach((loc, index) => {
+  pane.history.forEach((raw, index) => {
     const current = index === pane.index
-    if (loc.teamId !== teamId) return
-    if (!current && locsConflict(loc, otherCurrent)) return
+    if (raw.teamId !== teamId) return
+    const loc = resolve(raw)
+    if (!current && locsConflict(loc, other)) return
     const prev = chronological[chronological.length - 1]
     if (prev && sameLoc(loc, prev.loc)) {
       if (current) chronological[chronological.length - 1] = { index, loc, current }
