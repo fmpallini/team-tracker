@@ -498,7 +498,7 @@ describe('notes list', () => {
     'help_notes_multi_heading', 'help_notes_multi_text', 'help_notes_crumb_heading', 'help_notes_crumb_text',
   ] as const
 
-  test('help lists the notes list shortcuts in both locales', () => {
+  test('help carries the notes list keys and the several-notes and breadcrumb texts in both locales', () => {
     for (const k of keys) {
       expect(dicts['en-US']).toHaveProperty(k)
       expect(dicts['pt-BR']).toHaveProperty(k)
@@ -511,6 +511,22 @@ describe('notes list', () => {
         expect(codes()).toEqual(expect.arrayContaining(['F2', 'Delete', 'Ctrl+↑ / ↓', 'Ctrl+← / →']))
         document.body.innerHTML = ''
       }
+    }
+  })
+
+  test('the several-notes and breadcrumb texts name the real controls', () => {
+    for (const locale of ['en-US', 'pt-BR'] as Locale[]) {
+      const d = dicts[locale]
+      // The list's header buttons are icons named New note / New folder (a person's list has New note only).
+      expect(d.help_notes_multi_text).toContain(d.notes_new_note)
+      expect(d.help_notes_multi_text).toContain(d.notes_new_folder)
+      expect(d.help_notes_multi_text).not.toMatch(/list's \+|\+ da lista/) // the buttons are icons, not a "+"
+      // Team notes itself has no ▾: the breadcrumb starts at a tree note, under General notes.
+      expect(d.help_notes_crumb_text).toContain(d.module_general_notes)
+      expect(d.help_notes_crumb_text).toContain(d.notes_team_main)
+      expect(d.help_notes_crumb_text).toContain(d.notes_person_main)
+      // The People tab points at the 1:1 tab, where a person's notes (and their list) now live too.
+      expect(d.help_people_one_on_one_link).toContain(locale === 'en-US' ? 'notes' : 'notas')
     }
   })
 
