@@ -757,6 +757,31 @@ describe('several notes per person', () => {
     expect(seen).toEqual([{ teamId: 'T1', sections: ['notes'] }])
   })
 
+  test('typing in a note keeps the editor node, its focus and caret, and leaves the side list unbuilt', () => {
+    // The spec's anti-goal: a keystroke must never re-render the side list or the editor and steal the caret.
+    vi.useFakeTimers()
+    const { container, store, pm } = setup(withPages())
+    render(container, NOTE_LOC, store, pm)
+    const editor = editorEl(container)
+    const rowsBefore = listRows(container)
+    editor.focus()
+    setBlockText(editor, 'Grow into lead')
+    const caret = window.getSelection()!.getRangeAt(0)
+    const [caretNode, caretOffset] = [caret.startContainer, caret.startOffset]
+    const seen: unknown[] = []
+    store.subscribe((scope) => seen.push(scope))
+    fireInput(editor)
+    vi.advanceTimersByTime(400)
+
+    expect(seen).toEqual([{ teamId: 'T1', sections: ['notes'] }])
+    expect(editorEl(container)).toBe(editor)
+    expect(document.activeElement).toBe(editor)
+    const after = window.getSelection()!.getRangeAt(0)
+    expect([after.startContainer, after.startOffset]).toEqual([caretNode, caretOffset])
+    expect(listRows(container)).toEqual(rowsBefore)
+    listRows(container).forEach((r, i) => expect(r).toBe(rowsBefore[i]))
+  })
+
   test('New 1:1 button is absent on an extra note', () => {
     const { container, store, pm } = setup(withPages())
     render(container, NOTE_LOC, store, pm)

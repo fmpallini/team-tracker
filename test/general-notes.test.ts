@@ -320,6 +320,30 @@ describe('team notes tree', () => {
     expect(seen).toEqual([{ teamId: 'T1', sections: ['notes'] }])
   })
 
+  test('typing in a team note keeps the editor node, its focus and caret, and leaves the side list unbuilt', () => {
+    // The spec's anti-goal: a keystroke must never re-render the side list or the editor and steal the caret.
+    vi.useFakeTimers()
+    const { container, store, pm } = setup(treeTeam())
+    render(container, noteLoc('n1'), store, pm)
+    const editor = editorEl(container)
+    const rowsBefore = rowIds(container).map((id) => row(container, id))
+    editor.focus()
+    setBlockText(editor, 'Agenda')
+    const caret = window.getSelection()!.getRangeAt(0)
+    const [caretNode, caretOffset] = [caret.startContainer, caret.startOffset]
+    const seen: unknown[] = []
+    store.subscribe((scope) => seen.push(scope))
+    fireInput(editor)
+    vi.advanceTimersByTime(400)
+
+    expect(seen).toEqual([{ teamId: 'T1', sections: ['notes'] }])
+    expect(editorEl(container)).toBe(editor)
+    expect(document.activeElement).toBe(editor)
+    const after = window.getSelection()!.getRangeAt(0)
+    expect([after.startContainer, after.startOffset]).toEqual([caretNode, caretOffset])
+    rowIds(container).forEach((id, i) => expect(row(container, id)).toBe(rowsBefore[i]))
+  })
+
   test('a note-body edit leaves the side list alone; a title change rebuilds it', () => {
     const { container, store, pm } = setup(treeTeam())
     render(container, noteLoc('n1'), store, pm)
