@@ -7,7 +7,7 @@ import { flushAllEditors } from '../src/ui/editor'
 import { currentLoc } from '../src/core/nav'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
-import { findTeamNode, teamTree } from '../src/core/notes'
+import { findTeamNode, ownerNodes, ownerTree, teamTree, type NoteOwner } from '../src/core/notes'
 import { showContextMenu } from '../src/ui/context-menu'
 import type { ModuleCtx, PaneManager } from '../src/ui/panes'
 import type { Loc, Person, Team, TeamNoteNode } from '../src/core/types'
@@ -77,19 +77,43 @@ function peopleTeams(): Team[] {
   ]
 }
 
+const ANA: NoteOwner = { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members' }
+const TEAM1: NoteOwner = { kind: 'team', teamId: 'T1' }
+const MEI: NoteOwner = { kind: 'person', teamId: 'T1', personId: 'mei', group: 'members' }
+const BRUNO: NoteOwner = { kind: 'person', teamId: 'T1', personId: 'bruno', group: 'stakeholders' }
+
+/** Mei has a folder (with a subfolder and a note) and a top-level note; Bruno, a stakeholder, an Inbox folder. */
+function folderTeams(): Team[] {
+  return [
+    team('T1', 'Alpha', {
+      members: [person('mei', 'Mei Chen', 'Lead', {
+        notePages: [
+          node('f', 'folder', '1:1 prep', null, 0),
+          node('sub', 'folder', 'Archive', 'f', 0),
+          node('n1', 'note', 'Q1', 'f', 1, 'ask @[Bruno](person:bruno)'),
+          node('other', 'note', 'Other', null, 1),
+        ],
+      })],
+      stakeholders: [person('bruno', 'Bruno', '', { notePages: [node('bf', 'folder', 'Inbox', null, 0)] })],
+      generalNotes: 'about @[Q1](pnote:n1)',
+    }),
+    team('T2', 'Beta', { members: [person('carla', 'Carla')] }),
+  ]
+}
+
 describe('menu items', () => {
   test('a note gets Duplicate, Copy to…, Move to…, Rename, Delete, the danger item last', () => {
     const { ctx } = setup(...peopleTeams())
-    const items = noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }, { rename: vi.fn(), delete: vi.fn() })
+    const items = noteMenuItems(ctx, { owner: ANA, id: 'n1' }, { rename: vi.fn(), delete: vi.fn() })
     expect(items.map((i) => i.label)).toEqual(['Duplicate', 'Copy to…', 'Move to…', 'Rename', 'Delete'])
     expect(items.map((i) => !!i.danger)).toEqual([false, false, false, false, true])
   })
 
   test("Main's menu has no Move/Rename/Delete", () => {
     const { ctx } = setup(...peopleTeams())
-    const main = noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: null })
+    const main = noteMenuItems(ctx, { owner: ANA, id: null })
     expect(main.map((i) => i.label)).toEqual(['Duplicate', 'Copy to…'])
-    const teamMain = noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: null })
+    const teamMain = noteMenuItems(ctx, { owner: TEAM1, id: null })
     expect(teamMain.map((i) => i.label)).toEqual(['Duplicate', 'Copy to…'])
   })
 
@@ -97,10 +121,10 @@ describe('menu items', () => {
     const { ctx } = setup(...peopleTeams())
     const rename = vi.fn()
     const del = vi.fn()
-    open(noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }, { rename, delete: del }))
+    open(noteMenuItems(ctx, { owner: ANA, id: 'n1' }, { rename, delete: del }))
     clickMenu('Rename')
     expect(rename).toHaveBeenCalledWith('n1')
-    open(noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }, { rename, delete: del }))
+    open(noteMenuItems(ctx, { owner: ANA, id: 'n1' }, { rename, delete: del }))
     clickMenu('Delete')
     expect(del).toHaveBeenCalledWith('n1')
   })
@@ -112,9 +136,9 @@ describe('menu items', () => {
     document.body.appendChild(body)
     const seen: NoteActionDetail[] = []
     body.addEventListener(NOTE_ACTION_EVENT, (e) => seen.push((e as CustomEvent<NoteActionDetail>).detail))
-    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'n9' }))
+    open(noteMenuItems(ctx, { owner: TEAM1, id: 'n9' }))
     clickMenu('Rename')
-    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'n9' }))
+    open(noteMenuItems(ctx, { owner: TEAM1, id: 'n9' }))
     clickMenu('Delete')
     expect(seen).toEqual([{ action: 'rename', id: 'n9' }, { action: 'delete', id: 'n9' }])
   })
@@ -123,25 +147,94 @@ describe('menu items', () => {
 describe('person notes', () => {
   test('Duplicate puts "<title> (copy)" right after the note, with a toast', () => {
     const { store, ctx } = setup(...peopleTeams())
-    open(noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }))
+    open(noteMenuItems(ctx, { owner: ANA, id: 'n1' }))
     clickMenu('Duplicate')
     expect(store.doc.teams[0]!.members[0]!.notePages!.map((n) => n.title)).toEqual(['Career', 'Career (copy)'])
     expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Duplicated')
   })
 
-  test('the person picker lists all teams, current first, people as "name · role", the same person excluded for a move', () => {
+  test('the person picker lists all teams, current first, people as "name · role", its own person included', () => {
     const { ctx } = setup(...peopleTeams())
-    open(noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }))
+    open(noteMenuItems(ctx, { owner: ANA, id: 'n1' }))
     clickMenu('Move to…')
     const [teamSel, optSel] = selects()
     expect(options(teamSel!).map(([id]) => id)).toEqual(['T1', 'T2'])
-    expect(options(optSel!)).toEqual([['p2', 'Bruno · QA'], ['s1', 'Sam']])
+    expect(options(optSel!)).toEqual([['p1', 'Ana · Dev'], ['p2', 'Bruno · QA'], ['s1', 'Sam']])
     expect(modalButton('Move')).toBeTruthy()
+  })
+
+  test('the person picker lists each person then their folders, indented', () => {
+    const teams = folderTeams()
+    const { ctx } = setup(...teams)
+    open(noteMenuItems(ctx, { owner: MEI, id: 'n1' }))
+    clickMenu('Copy to…')
+    const rows = options(selects()[1]!).map(([id, label]) => [id, label.replace(/\u00a0/g, '_')])
+    expect(rows).toEqual([
+      ['mei', 'Mei Chen · Lead'], ['mei/f', '__1:1 prep'], ['mei/sub', '____Archive'],
+      ['bruno', 'Bruno'], ['bruno/bf', '__Inbox'],
+    ])
+  })
+
+  test("a move excludes the moving folder's own subtree in its own person", () => {
+    const { ctx } = setup(...folderTeams())
+    open(noteMenuItems(ctx, { owner: MEI, id: 'f' }))
+    clickMenu('Move to…')
+    expect(options(selects()[1]!).map(([id]) => id)).toEqual(['mei', 'bruno', 'bruno/bf'])
+  })
+
+  test("a move into another person's folder lands there, named \"Bruno › Inbox\"", () => {
+    const { store, ctx } = setup(...folderTeams())
+    open(noteMenuItems(ctx, { owner: MEI, id: 'f' }))
+    clickMenu('Move to…')
+    pick('T1', 'bruno/bf')
+    modalButton('Move').click()
+    const t1 = store.doc.teams[0]!
+    expect(ownerTree(t1, BRUNO).children('bf').map((n) => n.id)).toEqual(['f'])
+    expect(ownerTree(t1, BRUNO).children('f').map((n) => n.id)).toEqual(['sub', 'n1'])
+    expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Moved to Bruno › Inbox')
+  })
+
+  test('Duplicate of a person folder copies its contents right after it', () => {
+    const { store, ctx } = setup(...folderTeams())
+    open(noteMenuItems(ctx, { owner: MEI, id: 'f' }))
+    clickMenu('Duplicate')
+    const tree = ownerTree(store.doc.teams[0]!, MEI)
+    const top = tree.children(null)
+    expect(top.map((n) => n.title)).toEqual(['1:1 prep', '1:1 prep (copy)', 'Other'])
+    expect(tree.children(top[1]!.id).map((n) => n.title)).toEqual(['Archive', 'Q1'])
+  })
+
+  test('Undo of a cross-team person-folder move restores both teams', () => {
+    const { store, ctx } = setup(...folderTeams())
+    const before = structuredClone(store.doc.teams)
+    open(noteMenuItems(ctx, { owner: MEI, id: 'f' }))
+    clickMenu('Move to…')
+    pick('T2', 'carla')
+    modalButton('Move').click()
+    const [t1, t2] = store.doc.teams
+    expect(ownerNodes(t1!, MEI)!.map((n) => n.id)).toEqual(['other'])
+    expect(t1!.generalNotes).toBe('about ~Q1~')
+    expect(t2!.members[0]!.notePages!.map((n) => n.id)).toEqual(expect.arrayContaining(['f', 'sub', 'n1']))
+    expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Moved to Beta › Carla')
+    document.querySelector<HTMLButtonElement>('.tt-toast-action')!.click()
+    expect(store.doc.teams).toEqual(before)
+  })
+
+  test('deleting a person folder sends the other pane off a note inside it before the delete', () => {
+    const { store, ctx } = setup(...folderTeams())
+    store.doc.nav.split = true
+    const calls: { idx: number; loc: unknown }[] = []
+    ctx.pm.openInPane = (idx, loc) => { calls.push({ idx, loc }) }
+    const meiLoc = (noteId?: string): Loc => ({ teamId: 'T1', ref: noteId === undefined ? { kind: 'person', personId: 'mei', group: 'members' } : { kind: 'person', personId: 'mei', group: 'members', noteId } })
+    store.doc.nav.panes[0] = { history: [meiLoc('other')], index: 0 }
+    store.doc.nav.panes[1] = { history: [meiLoc('n1')], index: 0 }
+    leavePanesShowing(ctx, { owner: MEI, id: 'f' }, 'f')
+    expect(calls).toEqual([{ idx: 1, loc: meiLoc() }])
   })
 
   test('copy to a person of another team strips mentions and toasts the target', () => {
     const { store, ctx } = setup(...peopleTeams())
-    open(noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }))
+    open(noteMenuItems(ctx, { owner: ANA, id: 'n1' }))
     clickMenu('Copy to…')
     pick('T2', 'q1')
     modalButton('Copy').click()
@@ -152,7 +245,7 @@ describe('person notes', () => {
 
   test('a same-team move keeps the id and the mention of it', () => {
     const { store, ctx } = setup(...peopleTeams())
-    open(noteMenuItems(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }))
+    open(noteMenuItems(ctx, { owner: ANA, id: 'n1' }))
     clickMenu('Move to…')
     pick('T1', 'p2')
     modalButton('Move').click()
@@ -170,7 +263,7 @@ describe('person notes, moved away while open', () => {
     const calls: { idx: number; loc: unknown; noteStillThere: boolean }[] = []
     ctx.pm.openInPane = (idx, loc) => { calls.push({ idx, loc, noteStillThere: !!store.doc.teams[0]!.members[0]!.notePages?.length }) }
     store.doc.nav.panes[0] = { history: [{ teamId: 'T1', ref: { kind: 'person', personId: 'p1', group: 'members' } }], index: 0 }
-    const target = { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' } as const
+    const target = { owner: ANA, id: 'n1' } as const
     open(noteMenuItems(ctx, target))
     clickMenu('Move to…')
     pick('T2', 'q1')
@@ -206,7 +299,7 @@ describe('team notes', () => {
 
   test("the picker excludes the node's own subtree", () => {
     const { ctx } = setup(...treeTeams())
-    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'f' }))
+    open(noteMenuItems(ctx, { owner: TEAM1, id: 'f' }))
     clickMenu('Move to…')
     const [teamSel, optSel] = selects()
     expect(options(teamSel!).map(([id]) => id)).toEqual(['T1', 'T2'])
@@ -223,7 +316,7 @@ describe('team notes', () => {
   test('move offers Undo that restores both teams', () => {
     const { store, ctx } = setup(...treeTeams())
     const before = structuredClone(store.doc.teams)
-    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'f' }))
+    open(noteMenuItems(ctx, { owner: TEAM1, id: 'f' }))
     clickMenu('Move to…')
     pick('T2', 'h')
     modalButton('Move').click()
@@ -244,12 +337,12 @@ describe('team notes', () => {
     const calls: { idx: number; loc: unknown; folderStillThere: boolean }[] = []
     ctx.pm.openInPane = (idx, loc) => { calls.push({ idx, loc, folderStillThere: !!findTeamNode(store.doc.teams[0]!, 'f') }) }
     store.doc.nav.panes[0] = { history: [{ teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } }], index: 0 }
-    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'f' }))
+    open(noteMenuItems(ctx, { owner: TEAM1, id: 'f' }))
     clickMenu('Move to…')
     pick('T1', 'g')
     modalButton('Move').click()
     expect(calls).toEqual([])
-    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'f' }))
+    open(noteMenuItems(ctx, { owner: TEAM1, id: 'f' }))
     clickMenu('Move to…')
     pick('T2', 'h')
     modalButton('Move').click()
@@ -259,7 +352,7 @@ describe('team notes', () => {
 
   test('Duplicate of a folder copies its contents right after it', () => {
     const { store, ctx } = setup(...treeTeams())
-    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'f' }))
+    open(noteMenuItems(ctx, { owner: TEAM1, id: 'f' }))
     clickMenu('Duplicate')
     const top = teamTree(store.doc.teams[0]!).children(null)
     expect(top.map((n) => n.title)).toEqual(['Projects', 'Projects (copy)', 'Archive', 'Other'])
@@ -269,7 +362,7 @@ describe('team notes', () => {
   test('copying Team notes to the top level of another team lands an ordinary note titled Team notes', () => {
     const { store, ctx } = setup(...treeTeams())
     store.update((d) => { d.teams[0]!.generalNotes = 'team text' })
-    open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: null }))
+    open(noteMenuItems(ctx, { owner: TEAM1, id: null }))
     clickMenu('Copy to…')
     pick('T2', selects()[1]!.options[0]!.value)
     modalButton('Copy').click()
@@ -370,7 +463,7 @@ describe('split view: a pane on a leaving note goes first, so the Undo relinks i
     const { store, pm, ctx0 } = app(...personTeams())
     pm.openInPane(0, personLoc('n2'))
     pm.openInPane(1, personLoc('n1'))
-    open(noteMenuItems(ctx0, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }))
+    open(noteMenuItems(ctx0, { owner: ANA, id: 'n1' }))
     clickMenu('Move to…')
     pick('T2', 'q1')
     modalButton('Move').click()
@@ -414,10 +507,10 @@ describe('split view: a pane on a leaving note goes first, so the Undo relinks i
     ctx.pm.openInPane = (idx, loc) => { calls.push({ idx, loc }) }
     store.doc.nav.panes[0] = { history: [personLoc('n1')], index: 0 }
     store.setReadOnly(true)
-    leavePanesShowing(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }, 'n1')
+    leavePanesShowing(ctx, { owner: ANA, id: 'n1' }, 'n1')
     expect(calls).toEqual([])
     store.setReadOnly(false)
-    leavePanesShowing(ctx, { kind: 'person', teamId: 'T1', personId: 'p1', group: 'members', noteId: 'n1' }, 'n1')
+    leavePanesShowing(ctx, { owner: ANA, id: 'n1' }, 'n1')
     expect(calls).toEqual([{ idx: 0, loc: personLoc() }])
   })
 })

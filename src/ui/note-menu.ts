@@ -1,8 +1,8 @@
-// src/ui/note-menu.ts — the actions menu of one note (or team folder): Duplicate, Copy to…, Move to…, Rename,
-// Delete. One builder for the three places it shows: a person's side-list row (modules/person-notes.ts), a team
-// tree row (modules/general-notes.ts) and the breadcrumb's last-step ▾ menu (ui/panes.ts). Built like the cards'
-// context menu (ui/card-context-menu.ts): the transfers are core/note-transfer.ts's, the picker is the cards'
-// team + column picker, and a move gets the cards' two-team Undo.
+// src/ui/note-menu.ts — the actions menu of one note or folder, a person's or the team's alike (core/notes.ts's
+// NoteOwner): Duplicate, Copy to…, Move to…, Rename, Delete. One builder for the three places it shows: a person's
+// side-list row (modules/person-notes.ts), a team tree row (modules/general-notes.ts) and the breadcrumb's
+// last-step ▾ menu (ui/panes.ts). Built like the cards' context menu (ui/card-context-menu.ts): the transfers are
+// core/note-transfer.ts's, the picker is the cards' team + column picker, and a move gets the cards' two-team Undo.
 //
 // Rename and Delete stay the mounted notes module's own flows (its name dialog; its delete with Undo, which first
 // sends every pane showing a leaving note away through leavePanesShowing, below) — this file never keeps a second
@@ -14,8 +14,8 @@ import type { Doc, Loc, Team } from '../core/types'
 import { findTeam as docFindTeam } from '../core/document'
 import { currentLoc, locsConflict } from '../core/nav'
 import { t, type Locale } from '../core/i18n'
-import { findPersonNote, findTeamNode, subtreeIds, TEAM_MAIN_NOTE, teamTree } from '../core/notes'
-import { duplicatePersonNote, duplicateTeamNode, transferPersonNote, transferTeamNode } from '../core/note-transfer'
+import { findNode, noteTree, ownerNodes, ownerTree, subtreeIds, TEAM_MAIN_NOTE, type NoteOwner, type NoteTree } from '../core/notes'
+import { duplicateNode, transferNode } from '../core/note-transfer'
 import { deleteWithUndo } from '../core/undo-delete'
 import type { ContextMenuItem } from './context-menu'
 import { isSplitVisible, type ModuleCtx } from './panes'
@@ -25,10 +25,8 @@ import { offerUndoToast } from './undo-toast'
 import { openTeamColumnPickerModal } from './team-picker-modal'
 import { flushAllEditors } from './editor'
 
-/** Which note the menu acts on. Person `noteId` null = Main; team `id` null (or TEAM_MAIN_NOTE) = Team notes. */
-export type NoteMenuTarget =
-  | { kind: 'person'; teamId: string; personId: string; group: 'stakeholders' | 'members'; noteId: string | null }
-  | { kind: 'team'; teamId: string; id: string | null }
+/** Which note or folder the menu acts on: `id` null is the owner's fixed note (Main / Team notes; a team's TEAM_MAIN_NOTE too). */
+export interface NoteMenuTarget { owner: NoteOwner; id: string | null }
 
 /** The mounted module's own Rename and Delete flows, by note (or folder) id. */
 export interface NoteMenuActions { rename(id: string): void; delete(id: string): void }
@@ -63,29 +61,54 @@ function teamsWithOptions(doc: Doc, teamId: string, optionsOf: (team: Team) => O
   return [...own, ...doc.teams.filter((tm) => tm.id !== teamId)].filter((tm) => optionsOf(tm).length > 0)
 }
 
-/** A person picker's rows: members then stakeholders, "name · role" (the name alone without a role). */
-function personOptions(team: Team, exclude: string | null): Option[] {
-  return [...team.members, ...team.stakeholders]
-    .filter((p) => p.id !== exclude)
-    .map((p) => ({ id: p.id, label: p.role.trim() ? `${p.name} · ${p.role}` : p.name }))
-}
-
-/** A folder picker's rows: the top level, then every folder depth-first in display order, indented, minus `exclude`. */
-function folderOptions(lc: Locale, team: Team, exclude: ReadonlySet<string>): Option[] {
-  const out: Option[] = [{ id: TOP_LEVEL, label: t(lc, 'notes_picker_top_level') }]
+/**
+ * One tree's folders depth-first in display order, indented from `depth`, minus `exclude` (and so everything under
+ * it), each id prefixed with `idPrefix`. The one walk both pickers share, so a person's folders list exactly as a
+ * team's do.
+ */
+function folderRows(tree: NoteTree, exclude: ReadonlySet<string>, depth: number, idPrefix: string): Option[] {
+  const out: Option[] = []
   const seen = new Set<string>()
-  const tree = teamTree(team) // one index for the whole walk, not a scan per folder
-  const walk = (parentId: string | null, depth: number): void => {
+  const walk = (parentId: string | null, d: number): void => {
     for (const n of tree.children(parentId)) {
       // The tree never yields a cycle, but a hand-edited file is cheap to guard against twice.
       if (n.kind !== 'folder' || exclude.has(n.id) || seen.has(n.id)) continue
       seen.add(n.id)
-      out.push({ id: n.id, label: `${INDENT.repeat(depth)}${n.title}` })
-      walk(n.id, depth + 1)
+      out.push({ id: `${idPrefix}${n.id}`, label: `${INDENT.repeat(d)}${n.title}` })
+      walk(n.id, d + 1)
     }
   }
-  walk(null, 0)
+  walk(null, depth)
   return out
+}
+
+/**
+ * A person picker's rows: each person (members then stakeholders, "name · role", the name alone without a role) as
+ * a top-level row, id `personId`, followed by that person's folders one level in, id `personId/folderId` (UUIDs
+ * hold no `/`; parsed back by `destination`). `exclude` applies to person `excludeIn`'s folders only.
+ */
+function personOptions(team: Team, excludeIn: string | null, exclude: ReadonlySet<string>): Option[] {
+  return [...team.members, ...team.stakeholders].flatMap((p) => [
+    { id: p.id, label: p.role.trim() ? `${p.name} · ${p.role}` : p.name },
+    ...folderRows(noteTree(p.notePages ?? []), p.id === excludeIn ? exclude : new Set(), 1, `${p.id}/`),
+  ])
+}
+
+/** A team folder picker's rows: the top level, then every folder, minus `exclude`. */
+function folderOptions(lc: Locale, team: Team, exclude: ReadonlySet<string>): Option[] {
+  // One index for the whole walk, not a scan per folder.
+  return [{ id: TOP_LEVEL, label: t(lc, 'notes_picker_top_level') }, ...folderRows(ownerTree(team, { kind: 'team', teamId: team.id }), exclude, 0, '')]
+}
+
+/** The picked row as a destination in team `toTeamId`: its owner and folder (null = top level). Undefined when the person is gone. */
+function destination(doc: Doc, kind: NoteOwner['kind'], toTeamId: string, optionId: string): { owner: NoteOwner; parentId: string | null } | undefined {
+  if (kind === 'team') return { owner: { kind: 'team', teamId: toTeamId }, parentId: optionId === TOP_LEVEL ? null : optionId }
+  const slash = optionId.indexOf('/')
+  const personId = slash === -1 ? optionId : optionId.slice(0, slash)
+  const tm = docFindTeam(doc, toTeamId)
+  const group = tm?.members.some((p) => p.id === personId) ? 'members' : tm?.stakeholders.some((p) => p.id === personId) ? 'stakeholders' : undefined
+  if (!group) return undefined
+  return { owner: { kind: 'person', teamId: toTeamId, personId, group }, parentId: slash === -1 ? null : optionId.slice(slash + 1) }
 }
 
 /**
@@ -100,13 +123,13 @@ export function noteMenuItems(
   actions: NoteMenuActions = askPaneBody(() => document.querySelectorAll<HTMLElement>('.tt-pane-body')[ctx.paneIdx]),
 ): ContextMenuItem[] {
   const lc = ctx.locale
-  const id = target.kind === 'person' ? target.noteId : target.id === TEAM_MAIN_NOTE ? null : target.id
+  const id = target.owner.kind === 'team' && target.id === TEAM_MAIN_NOTE ? null : target.id
   const fixed = id === null
   const items: ContextMenuItem[] = [
     { label: t(lc, 'context_menu_duplicate'), icon: icon('copy'), onClick: () => duplicate(ctx, target, id) },
   ]
   const transferItem = (mode: 'copy' | 'move'): void => {
-    if (teamsWithOptions(ctx.store.doc, target.teamId, optionsFor(ctx, target, id, mode)).length === 0) return
+    if (teamsWithOptions(ctx.store.doc, target.owner.teamId, optionsFor(ctx, target, id)).length === 0) return
     items.push({
       label: t(lc, mode === 'copy' ? 'notes_copy_to' : 'notes_move_to'),
       icon: icon(mode === 'copy' ? 'download' : 'next'),
@@ -125,17 +148,19 @@ export function noteMenuItems(
 
 /**
  * The picker's rows of one team. Read from the store when asked, so the picker is never staler than its opening.
- * A person note: everyone in the team, minus its own person for a move (a copy there is allowed: it is a Duplicate
- * for Main, a second copy otherwise). A team node: the top level and every folder, minus the node and everything
- * under it (copy too: a copy into its own subtree would read as the folder inside itself).
+ * A person's note or folder: everyone in the team, each followed by their folders. A team's: the top level and
+ * every folder. Either way, minus the node and everything under it in its own owner, for a copy too (a copy into
+ * its own subtree would read as the folder inside itself; core/note-transfer.ts refuses both). Its own owner's top
+ * level stays: a move there brings a nested node up, and a copy of Main / Team notes there is a Duplicate.
  */
-function optionsFor(ctx: ModuleCtx, target: NoteMenuTarget, id: string | null, mode: 'copy' | 'move'): (team: Team) => Option[] {
-  if (target.kind === 'person') {
-    return (team) => personOptions(team, mode === 'move' && team.id === target.teamId ? target.personId : null)
+function optionsFor(ctx: ModuleCtx, target: NoteMenuTarget, id: string | null): (team: Team) => Option[] {
+  const { owner } = target
+  const own = docFindTeam(ctx.store.doc, owner.teamId)
+  const subtree: ReadonlySet<string> = new Set(id !== null && own ? subtreeIds(ownerTree(own, owner), id) : [])
+  if (owner.kind === 'person') {
+    return (team) => personOptions(team, team.id === owner.teamId ? owner.personId : null, subtree)
   }
-  const own = docFindTeam(ctx.store.doc, target.teamId)
-  const subtree = new Set(id !== null && own ? subtreeIds(teamTree(own), id) : [])
-  return (team) => folderOptions(ctx.locale, team, team.id === target.teamId ? subtree : new Set())
+  return (team) => folderOptions(ctx.locale, team, team.id === owner.teamId ? subtree : new Set())
 }
 
 /**
@@ -152,43 +177,52 @@ function duplicate(ctx: ModuleCtx, target: NoteMenuTarget, id: string | null): v
   flushPending()
   // { teamId }: an add in one team, like a new note.
   store.update((d) => {
-    const tm = docFindTeam(d, target.teamId)
+    const tm = docFindTeam(d, target.owner.teamId)
     if (!tm) return
-    if (target.kind === 'person') {
-      const p = tm[target.group].find((pp) => pp.id === target.personId)
-      if (p && (id === null || findPersonNote(p, id))) duplicatePersonNote(tm, p, id, suffix, t(lc, 'notes_person_main'))
-    } else if (id === null || findTeamNode(tm, id)) {
-      duplicateTeamNode(tm, id ?? TEAM_MAIN_NOTE, suffix, t(lc, 'notes_team_main'))
-    }
-  }, { teamId: target.teamId })
+    // A missing person or node: nothing to copy (duplicateNode throws for those).
+    const { owner } = target
+    const present = owner.kind === 'team' || tm[owner.group].some((p) => p.id === owner.personId)
+    if (present && (id === null || findNode(ownerNodes(tm, owner), id))) duplicateNode(tm, owner, id, suffix, mainTitle(lc, owner))
+  }, { teamId: target.owner.teamId })
   if (!store.readOnly) toast(t(lc, 'duplicated_toast'))
+}
+
+/** The owner's fixed note's name, which a copy of it is titled with. */
+function mainTitle(lc: Locale, owner: NoteOwner): string {
+  return t(lc, owner.kind === 'person' ? 'notes_person_main' : 'notes_team_main')
 }
 
 function openPicker(ctx: ModuleCtx, target: NoteMenuTarget, id: string | null, mode: 'copy' | 'move'): void {
   const lc = ctx.locale
-  const optionsOf = optionsFor(ctx, target, id, mode)
-  const teams = teamsWithOptions(ctx.store.doc, target.teamId, optionsOf)
+  const optionsOf = optionsFor(ctx, target, id)
+  const teams = teamsWithOptions(ctx.store.doc, target.owner.teamId, optionsOf)
   if (teams.length === 0) return
   openTeamColumnPickerModal({
     title: t(lc, mode === 'copy' ? 'notes_copy_title' : 'notes_move_title'),
     confirmLabel: t(lc, mode === 'copy' ? 'team_picker_copy_btn' : 'team_picker_move_btn'),
     cancelLabel: t(lc, 'cancel'),
-    columnLabel: t(lc, target.kind === 'person' ? 'notes_picker_person_label' : 'notes_picker_folder_label'),
+    columnLabel: t(lc, target.owner.kind === 'person' ? 'notes_picker_person_label' : 'notes_picker_folder_label'),
     teams,
     getColumns: optionsOf,
     onConfirm: (teamId, optionId) => transfer(ctx, target, id, mode, teamId, optionId),
   })
 }
 
-/** "Bruno" / "Projects" within the team, "Beta › Carla" / "Beta › Inbox" in another, the team's name for its top level. */
-function targetName(doc: Doc, fromTeamId: string, toTeamId: string, optionId: string, kind: NoteMenuTarget['kind']): string {
-  const tm = docFindTeam(doc, toTeamId)
+/**
+ * "Bruno" / "Bruno › 1:1 prep" / "Projects" within the team, prefixed "Beta › " in another; the team's name for
+ * its top level.
+ */
+function targetName(doc: Doc, fromTeamId: string, to: { owner: NoteOwner; parentId: string | null }): string {
+  const { owner, parentId } = to
+  const tm = docFindTeam(doc, owner.teamId)
   if (!tm) return ''
-  if (kind === 'team' && optionId === TOP_LEVEL) return tm.name
-  const name = kind === 'person'
-    ? [...tm.members, ...tm.stakeholders].find((p) => p.id === optionId)?.name ?? ''
-    : findTeamNode(tm, optionId)?.title ?? ''
-  return toTeamId === fromTeamId ? name : `${tm.name} › ${name}`
+  if (owner.kind === 'team' && parentId === null) return tm.name
+  const steps = [
+    ...(owner.kind === 'person' ? [tm[owner.group].find((p) => p.id === owner.personId)?.name ?? ''] : []),
+    ...(parentId === null ? [] : [findNode(ownerNodes(tm, owner), parentId)?.title ?? '']),
+  ]
+  const name = steps.join(' › ')
+  return owner.teamId === fromTeamId ? name : `${tm.name} › ${name}`
 }
 
 /**
@@ -221,20 +255,22 @@ export function leavePanesShowing(ctx: ModuleCtx, target: NoteMenuTarget, id: st
   const { store } = ctx
   if (store.readOnly) return
   flushAllEditors()
-  const team = docFindTeam(store.doc, target.teamId)
+  const { owner } = target
+  const team = docFindTeam(store.doc, owner.teamId)
   if (!team) return
-  const leaving = new Set(target.kind === 'person' ? [id] : subtreeIds(teamTree(team), id))
-  const fallback: Loc = target.kind === 'person'
-    ? { teamId: target.teamId, ref: { kind: 'person', personId: target.personId, group: target.group } }
-    : { teamId: target.teamId, ref: { kind: 'general' } }
+  // The node and everything under it, for either owner: a person's folder takes its notes with it, as a team's does.
+  const leaving = new Set(subtreeIds(ownerTree(team, owner), id))
+  const fallback: Loc = owner.kind === 'person'
+    ? { teamId: owner.teamId, ref: { kind: 'person', personId: owner.personId, group: owner.group } }
+    : { teamId: owner.teamId, ref: { kind: 'general' } }
   const split = isSplitVisible(store)
   const panes: (0 | 1)[] = split ? [0, 1] : [0]
   for (const idx of panes) {
     const cur = currentLoc(store.doc.nav.panes[idx])
-    if (!cur || cur.teamId !== target.teamId) continue
+    if (!cur || cur.teamId !== owner.teamId) continue
     const ref = cur.ref
-    const shows = target.kind === 'person'
-      ? ref.kind === 'person' && ref.personId === target.personId && ref.noteId !== undefined && leaving.has(ref.noteId)
+    const shows = owner.kind === 'person'
+      ? ref.kind === 'person' && ref.personId === owner.personId && ref.noteId !== undefined && leaving.has(ref.noteId)
       : ref.kind === 'general' && ref.noteId !== undefined && leaving.has(ref.noteId)
     if (!shows) continue
     if (split && locsConflict(fallback, currentLoc(store.doc.nav.panes[idx === 0 ? 1 : 0]))) continue
@@ -259,18 +295,12 @@ export function leavePanesShowing(ctx: ModuleCtx, target: NoteMenuTarget, id: st
  */
 function transfer(ctx: ModuleCtx, target: NoteMenuTarget, id: string | null, mode: 'copy' | 'move', toTeamId: string, optionId: string): void {
   const { store, locale: lc } = ctx
-  const fromTeamId = target.teamId
-  const run = (d: Doc): void => {
-    if (target.kind === 'person') {
-      transferPersonNote(d.teams, { teamId: fromTeamId, personId: target.personId, noteId: id },
-        { teamId: toTeamId, personId: optionId }, mode, t(lc, 'notes_person_main'))
-    } else {
-      transferTeamNode(d.teams, { teamId: fromTeamId, id: id ?? TEAM_MAIN_NOTE },
-        { teamId: toTeamId, parentId: optionId === TOP_LEVEL ? null : optionId }, mode, t(lc, 'notes_team_main'))
-    }
-  }
+  const fromTeamId = target.owner.teamId
+  const to = destination(store.doc, target.owner.kind, toTeamId, optionId)
+  if (!to) return
+  const run = (d: Doc): void => { transferNode(d.teams, { owner: target.owner, id }, to, mode, mainTitle(lc, target.owner)) }
   const scope = toTeamId === fromTeamId ? { teamId: fromTeamId } : undefined
-  const name = targetName(store.doc, fromTeamId, toTeamId, optionId, target.kind)
+  const name = targetName(store.doc, fromTeamId, to)
   flushPending()
   if (mode === 'copy') {
     store.update(run, scope)

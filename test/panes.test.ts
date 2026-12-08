@@ -771,10 +771,11 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       return { store, pm }
     }
     const child = (): HTMLElement => document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-tab.child')!
-    // The open note's own actions (ui/note-menu.ts) close the ▾. Ana is the team's only person, so a person note
-    // has nowhere to move to and no Move to…; a team note always has the top level.
-    const PERSON_NOTE_ACTIONS = ['Duplicate', 'Copy to…', 'Rename', 'Delete']
-    const TEAM_NOTE_ACTIONS = ['Duplicate', 'Copy to…', 'Move to…', 'Rename', 'Delete']
+    // The open note's own actions (ui/note-menu.ts) close the ▾. A person note, like a team note, always has
+    // somewhere to move to: its own person's top level, as a team note has the team's.
+    const NOTE_ACTIONS = ['Duplicate', 'Copy to…', 'Move to…', 'Rename', 'Delete']
+    const PERSON_NOTE_ACTIONS = NOTE_ACTIONS
+    const TEAM_NOTE_ACTIONS = NOTE_ACTIONS
     const menuLabels = (): string[] => Array.from(document.querySelectorAll('.tt-context-menu-item'))
       .map((b) => (b.textContent ?? '').replace(/^✓/, ''))
     const checkedLabels = (): string[] => Array.from(document.querySelectorAll('.tt-context-menu-item'))

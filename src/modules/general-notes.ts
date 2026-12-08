@@ -236,7 +236,7 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     const target = tm && findTeamNode(tm, id)
     if (!tm || !target) return
     const doomed = subtreeIds(teamTree(tm), id)
-    leavePanesShowing(ctx, { kind: 'team', teamId, id }, id)
+    leavePanesShowing(ctx, { owner, id }, id)
     // Still here on a doomed note: leavePanesShowing skipped this pane (the other one shows Team notes, or the
     // pane's nav did not name this note). Asking again keeps the refusal's own feedback, then the placeholder.
     if (noteId !== undefined && !torn && doomed.includes(noteId)) {
@@ -281,7 +281,7 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     onRename: renameItem,
     onDelete: deleteItem,
     onMenu: (id, x, y) => {
-      showContextMenu(x, y, noteMenuItems(ctx, { kind: 'team', teamId, id }, { rename: renameItem, delete: deleteItem }))
+      showContextMenu(x, y, noteMenuItems(ctx, { owner, id }, { rename: renameItem, delete: deleteItem }))
     },
     // In-list reorder / re-parent: content, but no Undo (put back by hand). placeNode refuses a cycle.
     onPlace: (id, parentId, index) => {

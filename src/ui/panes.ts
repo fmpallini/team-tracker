@@ -1498,8 +1498,8 @@ ${t(lc, 'pane_history_hint')}`
       ]
     }
     const target: NoteMenuTarget = crumbs.kind === 'person'
-      ? { kind: 'person', teamId, personId: crumbs.person.id, group: crumbs.group, noteId: crumbs.note?.id ?? null }
-      : { kind: 'team', teamId, id: crumbs.node.id }
+      ? { owner: { kind: 'person', teamId, personId: crumbs.person.id, group: crumbs.group }, id: crumbs.note?.id ?? null }
+      : { owner: { kind: 'team', teamId }, id: crumbs.node.id }
     const ctx: ModuleCtx = { store, pm, paneIdx: idx, locale: lc, searchIndex, saveStatus }
     return [
       ...switchTo,

@@ -367,7 +367,7 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
    */
   function deleteNote(id: string): void {
     if (ctx.store.readOnly) return
-    leavePanesShowing(ctx, { kind: 'person', teamId, personId, group, noteId: id }, id)
+    leavePanesShowing(ctx, { owner, id }, id)
     // Still here on the doomed note: leavePanesShowing skipped this pane (the other one shows Main, or the pane's
     // nav did not name this note). Asking again keeps the refusal's own feedback, then the placeholder.
     if (id === noteId && !torn) {
@@ -395,7 +395,7 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     onRename: renameNote,
     onDelete: deleteNote,
     onMenu: (id, x, y) => {
-      showContextMenu(x, y, noteMenuItems(ctx, { kind: 'person', teamId, personId, group, noteId: id }, { rename: renameNote, delete: deleteNote }))
+      showContextMenu(x, y, noteMenuItems(ctx, { owner, id }, { rename: renameNote, delete: deleteNote }))
     },
     // In-list reorder: content, but no Undo (an add/reorder is put back by hand).
     onPlace: (id, _parentId, index) => {
