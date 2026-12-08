@@ -648,6 +648,12 @@ Expected: green. Axe must accept hidden-but-focusable buttons; if not, report it
   - a schema-20 file with `calendarCollapsed: true` opening with both sides collapsed;
   - the last-step ▾ shows no Delete / Move / Rename.
 - [ ] **Step 2: Update help and README; add a `test/help.test.ts` case** asserting the help names Alt+C for the notes list and New subfolder.
+  - **Help modal (both locales):**
+    - `help_global_calendar_toggle` becomes "Show/hide the side panel: calendar (daily notes) or notes list (person and team notes)";
+    - `help_global_new_item` adds notes to its list ("task, risk, milestone, person, note");
+    - the notes help rows describe person folders, the folder menu's New note here / New subfolder here, and a breadcrumb that only navigates or creates.
+  - **README:** the notes section (near line 245) names Alt+C (show/hide the side panel, per side, shared with the calendar), Alt+N (new note) and person folders. The keyboard-first bullet (near line 71) lists Alt+C if it lists other Alt shortcuts.
+  - `test/help.test.ts` also asserts that the Alt+N row's text names notes in both locales.
 - [ ] **Step 3: Full gate**
 
 Run: `cd 'C:/Users/fmpal/vcup4' && npm test && npm run typecheck && rtk bypass npx eslint src test && npm run build && npm run test:e2e`
