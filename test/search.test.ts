@@ -107,7 +107,7 @@ test('risks results carry the risk id', () => {
 test('teamRefCandidates extracts id+title for people/action items/milestones/risks', () => {
   const d = fixture()
   const t1 = d.teams.find((tm) => tm.id === 't1')!
-  const candidates = teamRefCandidates(t1)
+  const candidates = teamRefCandidates(t1, 'pt-BR')
   expect(candidates.people).toEqual([{ id: 'p1', title: 'Ana' }])
   expect(candidates.actionItems).toEqual([{ id: 'a1', title: 'Fechar contrato' }])
   expect(candidates.milestones).toEqual([{ id: 'm1', title: 'Entrega beta' }])
@@ -115,7 +115,7 @@ test('teamRefCandidates extracts id+title for people/action items/milestones/ris
 })
 
 test('teamRefCandidates returns all-empty lists for an undefined team', () => {
-  expect(teamRefCandidates(undefined)).toEqual({ people: [], actionItems: [], milestones: [], risks: [], personNotes: [], teamNotes: [] })
+  expect(teamRefCandidates(undefined, 'en-US')).toEqual({ people: [], actionItems: [], milestones: [], risks: [], personNotes: [], teamNotes: [] })
 })
 
 test('finds text inside a team\'s generalNotes', () => {

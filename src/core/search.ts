@@ -191,7 +191,7 @@ export interface TeamRefCandidates {
 }
 
 /** Id+title extraction for the @ mention picker and the Ctrl+Shift+K palette — a lighter sibling of collectCandidates below, which also needs full note bodies for full-text search. */
-export function teamRefCandidates(team: Team | undefined, locale: Locale = 'pt-BR'): TeamRefCandidates {
+export function teamRefCandidates(team: Team | undefined, locale: Locale): TeamRefCandidates {
   if (!team) return { people: [], actionItems: [], milestones: [], risks: [], personNotes: [], teamNotes: [] }
   // One tree index for the whole build: the picker runs this on every keystroke, so a scan per folder or per note
   // path (what childrenOf/nodePath do on their own) would make typing in a large tree lag.
