@@ -26,6 +26,7 @@ The user tested round 1 by hand and returned eleven items. The theme behind them
 9. **Arrow keys work after a click anywhere in the side list**: on the header, on empty space, or on a row.
 10. **More room** between the collapse button and the heading text beside it.
 11. **Row actions are hidden until hover or focus, app-wide**, as the team switcher's pencil already is. The ui-consistency rule changes with them.
+12. **Mention chips of notes show their icon.** Today `pnote:` / `tnote:` chips render a solid square, because round 1 gave them no glyph (found after the plan).
 
 ## Non-goals
 
@@ -127,6 +128,7 @@ type TeamNoteNode = NoteNode   // Team.noteTree?: NoteNode[]
   - Read defensively (hand-edited plain files). Update the nav notes in `src/core/CLAUDE.md` and the `NavState` doc comments.
 - **One toggle.** `toggleSideColumn(store, paneIdx)` (name is my call) flips that slot through `updateNav` (never dirty). It replaces `toggleCalendar` and `toggleNotesList`. Whatever is mounted in that pane follows: the calendar column on daily notes, the side list on person or team notes. Collapsing the calendar on the left also leaves the left notes list collapsed later, and the reverse.
 - The state belongs to the pane slot (left = 0, right = 1). It does not travel with the content when the sides swap. In single view, the visible pane's slot applies *(my call)*.
+- **The narrow fold is measured per pane** (user, after the plan): a pane narrower than 560 px folds its own side column, so split view folds each side by its own width. Without `ResizeObserver` it falls back to the window rule below.
 - **The narrow-window fold** (`responsive.ts`: `setDailyCalendarSpaceConstrained`, `setNotesListSpaceConstrained`) stays on top of the per-side preference, never instead of it, as today. Clicking the toggle while folded shows the column anyway, as today. The builder may merge the two constrained flags if that removes a duplicate.
 - Creating while collapsed: the breadcrumb's folder menus offer *New note here*, and Alt+N (`NEW_ITEM_EVENT`) in a notes pane creates a note as the list's *New note* would. If the notes modules don't answer `NEW_ITEM_EVENT` yet, they now do (`ui-consistency`: "a module with items answers NEW_ITEM_EVENT"). So a collapsed list never blocks creation.
 

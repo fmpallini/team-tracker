@@ -3,6 +3,8 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make person notes and team notes one behaviour. The work covers:
+- a narrow fold measured per pane;
+- note mention chips that show their glyph;
 - folders for people;
 - a breadcrumb that only navigates or creates;
 - one collapse state per side, shared with the calendar;
@@ -369,10 +371,16 @@ export function isSideCollapsed(store: Store, paneIdx: 0 | 1): boolean
 export function toggleSideColumn(store: Store, paneIdx: 0 | 1): void
 export function setSideColumnSpaceConstrained(constrained: boolean): void
 /** A mounted calendar column or notes list; `apply` gets the collapsed state and whether it just unfolded in place. Returns unregister. */
-export function registerSideColumn(entry: { store: Store; paneIdx: 0 | 1; apply(collapsed: boolean, unfoldedInPlace: boolean): void }): () => void
+export function registerSideColumn(entry: { store: Store; paneIdx: 0 | 1; el: HTMLElement; apply(collapsed: boolean, unfoldedInPlace: boolean): void }): () => void
 ```
 
 - The slot is `ctx.paneIdx` (left = 0, right = 1): swapping sides does not move it, and single view uses the visible pane's index. Document this beside `sideCollapsedPref`.
+- **The narrow fold follows each pane's own width (user request, round 2).** The fold is decided per pane, not from the window width:
+  - A pane folds its side column when the pane body is narrower than `SIDE_COLUMN_FOLD_BELOW_PX = 560`. That is the calendar's window threshold, which in single view without the sidebar was the pane's width, so single view behaves as before.
+  - Split view folds each pane at its own width.
+  - Measured with one `ResizeObserver` per registered entry (`registerSideColumn` takes `el: HTMLElement` and observes the pane body it sits in), edge-triggered as `responsive.ts` is today. No `ResizeObserver` (jsdom) → falls back to the window-width flag.
+  - A toggle click while folded shows that side anyway and lifts the fold for that slot until it next crosses below the threshold (today's rule, now per slot).
+  - `setSideColumnSpaceConstrained` stays as the window fallback. Remove the calendar/notes lines from `responsive.ts` if the pane rule makes them unused, and update its comments.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -388,6 +396,10 @@ it('folded by width, a toggle shows that side and lifts the fold', () => {
   toggleSideColumn(store, 1)
   expect(isSideCollapsed(store, 1)).toBe(false)
   expect(isSideCollapsed(store, 0)).toBe(false)   // pref was open; the fold is lifted globally, as today
+})
+it('a pane narrower than 560px folds its own side only; a toggle click shows it and lifts that slot's fold', () => {
+  // stub ResizeObserver: report pane 1's body at 500px, pane 0's at 900px → pane 1 collapsed, pane 0 open, prefs untouched
+  // toggleSideColumn(store, 1) → pane 1 open; a later report at 480px after one at 600px folds it again
 })
 it('a toggle never marks the document dirty', () => {})
 it('works in a read-only tab (nav only)', () => {})
@@ -446,6 +458,9 @@ Expected: green.
   - a team note: `'tnote', id`.
 - `NotesListHandle` gains `refreshBacklinks(): void`. It re-renders only the chip slots and never rebuilds rows (caret and row identity stay). The panel calls it on the triggers the modules use today (`BACKLINK_SECTIONS` / the person-mention rule).
 - `NotesListHandle.reveal(id, { focus: true, highlight: true })`. `highlight` adds `tt-notes-list-picked` to that row until it loses focus.
+- **Mention chips of notes show a solid square today.** `styles.css` gives each ref kind a `--ref-glyph` mask (`.editor a.ref[data-ref^="<kind>:"]`), and round 1 added none for `pnote:` / `tnote:`, so the `::before` paints a plain block. The fix:
+  - add both rules with the `note` icon path from `ui/icons.ts`;
+  - tint `pnote` like a person (`--card-plum`) and `tnote` like general notes (`.tt-kind-general`'s `--muted`).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -469,6 +484,10 @@ it('Show in list opens only the folder\'s ancestors, focuses and highlights the 
 })
 // test/person-notes.test.ts / general-notes.test.ts
 it('the header carries no backlinks chip', () => {})
+// test/design-rules.test.ts
+it('every ref kind has a mention-chip glyph', () => {
+  for (const kind of REF_KIND_LIST) expect(css).toContain(`.editor a.ref[data-ref^="${kind}:"] { --ref-glyph:`)
+})
 // test/icons.test.ts
 it('the notes-list header icons sit on the half-pixel grid', () => {
   for (const name of ['fileAdd', 'folderAdd', 'list']) expect(coords(ICONS[name]).every((v) => Number.isInteger(v * 2))).toBe(true)
@@ -477,7 +496,7 @@ it('the notes-list header icons sit on the half-pixel grid', () => {
 
 - [ ] **Step 2: Run them to verify they fail**
 
-Run: `cd 'C:/Users/fmpal/vcup4' && npx vitest run test/notes-list.test.ts test/note-tree-panel.test.ts test/icons.test.ts`
+Run: `cd 'C:/Users/fmpal/vcup4' && npx vitest run test/notes-list.test.ts test/note-tree-panel.test.ts test/icons.test.ts test/design-rules.test.ts`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement**
