@@ -6,7 +6,7 @@ import type { Doc, Loc, ModuleRef, Person, PersonNote, Team, TeamNoteNode } from
 import { currentLoc, lastLocForTeam, latestReachableIndex, locsConflict, navigateHistory, openLoc, pruneEmptyDailies, reachableHistory, sameLoc } from '../core/nav'
 import { isFavorite, toggleFavorite } from '../core/favorites'
 import { FIXED_MODULE_KEYS, titleFor } from '../core/module-items'
-import { childrenOf, findPersonNote, findTeamNode, personNotes, resolveNoteLoc } from '../core/notes'
+import { childrenOf, findPersonNote, personNotes, resolveNoteLoc, teamTree } from '../core/notes'
 import { createPaneLayout, type PaneLayout } from '../core/pane-layout'
 import { t, todayIso, type Locale, type MsgKey } from '../core/i18n'
 import { createSearchIndex, type SearchIndex } from '../core/search'
@@ -406,18 +406,12 @@ function crumbsFor(doc: Doc, cur: Loc | null): Crumbs | null {
     return { kind: 'person', teamId: cur.teamId, group: ref.group, person, note }
   }
   if (ref.kind !== 'general' || ref.noteId === undefined) return null
-  const node = findTeamNode(team, ref.noteId)
+  const tree = teamTree(team)
+  const node = tree.node(ref.noteId)
   if (!node || node.kind === 'folder') return null
-  // The folders the side list shows it under: a parent is followed only where childrenOf places the node
-  // (core/notes.ts's rule), so a damaged parentId (missing, a note, a cycle) ends the path at the top level,
-  // as the list shows it, and the walk always ends.
-  const folders: TeamNoteNode[] = []
-  for (let n = node; n.parentId !== null && childrenOf(team, n.parentId).includes(n);) {
-    const parent = findTeamNode(team, n.parentId)
-    if (!parent || folders.includes(parent)) break
-    folders.unshift(parent)
-    n = parent
-  }
+  // The folders the side list shows it under (core/notes.ts's TeamTree, one index for the whole path): a damaged
+  // parentId (missing, a note, a cycle) ends the path at the top level, as the list shows it.
+  const folders = tree.path(node.id).slice(0, -1)
   return { kind: 'general', teamId: cur.teamId, team, node, folders }
 }
 

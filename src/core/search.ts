@@ -1,10 +1,10 @@
-import type { Doc, ModuleRef, Team, TeamNoteNode } from './types'
+import type { Doc, ModuleRef, Team } from './types'
 import { findTeam as docFindTeam } from './document'
 import type { ChangeScope, Section } from './scope'
 import { formatDate, t, type Locale } from './i18n'
 import { refPattern, type RefKind } from './refs'
 import { parseImageLine } from './image-ref'
-import { TEAM_MAIN_NOTE, personNotes, personNotePath, teamNodes, nodePath, teamNotePath, childrenOf } from './notes'
+import { TEAM_MAIN_NOTE, personNotes, personNotePath, teamNodes, teamNotesInDisplayOrder, teamTree } from './notes'
 
 export interface SearchResult {
   loc: { teamId: string; ref: ModuleRef }
@@ -190,29 +190,12 @@ export interface TeamRefCandidates {
   teamNotes: NoteRefCandidate[]
 }
 
-/**
- * The tree's notes (folders skipped) in the order the side list shows them: depth-first, each level in its manual order,
- * so the picker reads like the tree rather than in stored order. `childrenOf` already surfaces a damaged node (missing
- * parent, cycle) at top level; `seen` only keeps a stray loop from recursing.
- */
-function teamNotesInDisplayOrder(team: Team): TeamNoteNode[] {
-  const out: TeamNoteNode[] = []
-  const seen = new Set<string>()
-  const walk = (parentId: string | null): void => {
-    for (const n of childrenOf(team, parentId)) {
-      if (seen.has(n.id)) continue
-      seen.add(n.id)
-      if (n.kind === 'folder') walk(n.id)
-      else out.push(n)
-    }
-  }
-  walk(null)
-  return out
-}
-
 /** Id+title extraction for the @ mention picker and the Ctrl+Shift+K palette — a lighter sibling of collectCandidates below, which also needs full note bodies for full-text search. */
 export function teamRefCandidates(team: Team | undefined, locale: Locale = 'pt-BR'): TeamRefCandidates {
   if (!team) return { people: [], actionItems: [], milestones: [], risks: [], personNotes: [], teamNotes: [] }
+  // One tree index for the whole build: the picker runs this on every keystroke, so a scan per folder or per note
+  // path (what childrenOf/nodePath do on their own) would make typing in a large tree lag.
+  const tree = teamTree(team)
   return {
     people: [...team.stakeholders, ...team.members].map((p): RefCandidate => ({ id: p.id, title: p.name })),
     actionItems: team.actionItems.map((i): RefCandidate => ({ id: i.id, title: i.summary })),
@@ -223,8 +206,9 @@ export function teamRefCandidates(team: Team | undefined, locale: Locale = 'pt-B
     )))),
     teamNotes: [
       { id: TEAM_MAIN_NOTE, title: t(locale, 'notes_team_main'), path: '' },
-      ...teamNotesInDisplayOrder(team).map((n): NoteRefCandidate => (
-        { id: n.id, title: n.title, path: nodePath(team, n.id).slice(0, -1).map((f) => f.title).join(' › ') }
+      // In the side list's order, so the picker reads like the tree; the path is the shown one (notes.ts's TeamTree).
+      ...teamNotesInDisplayOrder(team, tree).map((n): NoteRefCandidate => (
+        { id: n.id, title: n.title, path: tree.path(n.id).slice(0, -1).map((f) => f.title).join(' › ') }
       )),
     ],
   }
@@ -239,10 +223,13 @@ function collectCandidates(team: Team, doc: Doc): Candidate[] {
   }
   const generalTitle = t(doc.prefs.locale, 'module_general_notes')
   out.push({ raw: team.generalNotes ?? '', title: generalTitle, ref: { kind: 'general' } })
-  // Folders hold no text; a node whose kind is not 'folder' is a note (see notes.ts).
+  // Folders hold no text; a node whose kind is not 'folder' is a note (see notes.ts). One tree index for every
+  // note's path, as in teamRefCandidates.
+  const tree = teamTree(team)
   for (const node of teamNodes(team)) {
     if (node.kind === 'folder') continue
-    out.push({ raw: `${node.title}\n${node.body}`, title: `${generalTitle} › ${teamNotePath(team, node.id)}`, ref: { kind: 'general', noteId: node.id } })
+    const path = tree.path(node.id).map((n) => n.title).join(' › ')
+    out.push({ raw: `${node.title}\n${node.body}`, title: `${generalTitle} › ${path}`, ref: { kind: 'general', noteId: node.id } })
   }
   for (const group of ['stakeholders', 'members'] as const) {
     for (const person of team[group]) {

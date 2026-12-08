@@ -14,7 +14,7 @@ import type { Doc, Loc, Team } from '../core/types'
 import { findTeam as docFindTeam } from '../core/document'
 import { currentLoc, locsConflict } from '../core/nav'
 import { t, type Locale } from '../core/i18n'
-import { childrenOf, descendantIds, findPersonNote, findTeamNode, TEAM_MAIN_NOTE } from '../core/notes'
+import { descendantIds, findPersonNote, findTeamNode, TEAM_MAIN_NOTE, teamTree } from '../core/notes'
 import { duplicatePersonNote, duplicateTeamNode, transferPersonNote, transferTeamNode } from '../core/note-transfer'
 import { deleteWithUndo } from '../core/undo-delete'
 import type { ContextMenuItem } from './context-menu'
@@ -74,9 +74,10 @@ function personOptions(team: Team, exclude: string | null): Option[] {
 function folderOptions(lc: Locale, team: Team, exclude: ReadonlySet<string>): Option[] {
   const out: Option[] = [{ id: TOP_LEVEL, label: t(lc, 'notes_picker_top_level') }]
   const seen = new Set<string>()
+  const tree = teamTree(team) // one index for the whole walk, not a scan per folder
   const walk = (parentId: string | null, depth: number): void => {
-    for (const n of childrenOf(team, parentId)) {
-      // childrenOf never yields a cycle, but a hand-edited file is cheap to guard against twice.
+    for (const n of tree.children(parentId)) {
+      // The tree never yields a cycle, but a hand-edited file is cheap to guard against twice.
       if (n.kind !== 'folder' || exclude.has(n.id) || seen.has(n.id)) continue
       seen.add(n.id)
       out.push({ id: n.id, label: `${INDENT.repeat(depth)}${n.title}` })

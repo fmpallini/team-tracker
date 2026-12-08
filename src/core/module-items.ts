@@ -6,7 +6,7 @@
 import type { Doc, Loc, ModuleRef, Team } from './types'
 import { findTeam } from './document'
 import { t, todayIso, formatDateWithWeekday, type Locale, type MsgKey } from './i18n'
-import { teamRefCandidates } from './search'
+
 import { findPersonNote, findTeamNode, personNotePath } from './notes'
 
 /** Same item list feeds both the pane module dropdown and the Ctrl+Shift+K fast switch. */
@@ -35,11 +35,14 @@ export function buildModuleItems(team: Team | null, locale: Locale): ModuleItem[
       }
     }
   }
-  const cands = team ? teamRefCandidates(team, locale) : null
+  // The cards are read straight off the team: teamRefCandidates would also build every note candidate (a tree
+  // walk), which these rows never show; the fast switch's note rows build those once, and only for a query.
   for (const { kind, key } of FIXED_MODULE_KEYS) {
     items.push({ label: t(locale, key), ref: { kind } })
-    if (!cands || kind === 'stakeholders' || kind === 'members') continue
-    const list = { actions: cands.actionItems, milestones: cands.milestones, risks: cands.risks }[kind]
+    if (!team || kind === 'stakeholders' || kind === 'members') continue
+    const list = kind === 'actions'
+      ? team.actionItems.map((i) => ({ id: i.id, title: i.summary }))
+      : (kind === 'milestones' ? team.milestones : team.risks).map((c) => ({ id: c.id, title: c.title }))
     for (const c of list) items.push({ label: c.title, ref: { kind, itemId: c.id } })
   }
   return items

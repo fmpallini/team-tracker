@@ -10,6 +10,7 @@ import { renderDailyNotes } from '../src/modules/daily-notes'
 import type { Loc } from '../src/core/types'
 import { collectDueItems } from '../src/core/due'
 import { NOTE_ACTION_EVENT } from '../src/ui/note-menu'
+import { childrenOf, teamNotePath } from '../src/core/notes'
 
 // Passed through unchanged, only wrapped so the due-dot tests can count how often the bar recomputes its due state.
 vi.mock('../src/core/due', async (importOriginal) => {
@@ -938,6 +939,30 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       expect(rule('.tt-pane-tab.child > .tt-pane-crumb-current, .tt-pane-tab.child > .tt-pane-crumb-menu')).toMatch(/flex: none/)
       // The bar's right group (favorite, split) never shrinks: a deep path squeezed it and the split button spilled out.
       expect(rule('.tt-pane-bar-right')).toMatch(/flex: none/)
+    })
+
+    test('on a damaged tree the breadcrumb, the hover path and the list placement agree', () => {
+      const { store, pm } = withNotes()
+      // X → Z → Y → X is a cycle of folders (all three show at top level); W hangs off Z; K sits under a note.
+      store.update((d) => {
+        d.teams[0]!.noteTree!.push(
+          { id: 'x', kind: 'folder', title: 'X', parentId: 'y', order: 5, body: '' },
+          { id: 'y', kind: 'folder', title: 'Y', parentId: 'z', order: 6, body: '' },
+          { id: 'z', kind: 'folder', title: 'Z', parentId: 'x', order: 7, body: '' },
+          { id: 'w', kind: 'note', title: 'W', parentId: 'z', order: 0, body: '' },
+          { id: 'k', kind: 'note', title: 'K', parentId: 'top', order: 8, body: '' },
+        )
+      })
+      const tm = store.doc.teams[0]!
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'w' } })
+      expect(Array.from(child().querySelectorAll('.tt-pane-crumb-folder')).map((b) => b.textContent)).toEqual(['Z'])
+      expect(teamNotePath(tm, 'w')).toBe('Z › W')
+      expect(childrenOf(tm, 'z').map((n) => n.id)).toEqual(['w'])
+      expect(childrenOf(tm, null).map((n) => n.id)).toContain('z')
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'k' } })
+      expect(child().querySelectorAll('.tt-pane-crumb-folder')).toHaveLength(0)
+      expect(teamNotePath(tm, 'k')).toBe('K')
+      expect(childrenOf(tm, null).map((n) => n.id)).toContain('k')
     })
 
     test('folder step menu lists sub-folders before notes and ends with Reveal in list', () => {

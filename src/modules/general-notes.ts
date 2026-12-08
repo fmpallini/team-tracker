@@ -16,7 +16,7 @@ import { withDisposal } from './lifecycle'
 import { BACKLINK_SECTIONS } from '../core/search'
 import { createModuleBacklinksChip } from '../ui/backlinks-panel'
 import {
-  addTeamNode, childrenOf, descendantIds, findTeamNode, nodePath, placeTeamNode, removeTeamNode, resolveNoteLoc, TEAM_MAIN_NOTE,
+  addTeamNode, descendantIds, findTeamNode, nodePath, placeTeamNode, removeTeamNode, resolveNoteLoc, shownParent, teamTree, TEAM_MAIN_NOTE,
 } from '../core/notes'
 import { createNotesList, rowsUnchangedBy, type NotesListRow } from '../ui/notes-list'
 import { leavePanesShowing, noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from '../ui/note-menu'
@@ -32,11 +32,6 @@ const MAIN_ROW = 'main'
 function collapsedFolders(doc: Doc): string[] {
   const v: unknown = doc.nav.collapsedNoteFolders
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
-}
-
-/** The folder `node` shows under (null = top level), as core/notes.ts's childrenOf places it, a damaged parentId included. */
-function shownParent(team: Team, node: TeamNoteNode): string | null {
-  return node.parentId !== null && childrenOf(team, node.parentId).includes(node) ? node.parentId : null
 }
 
 const isNote = (n: TeamNoteNode | undefined): n is TeamNoteNode => !!n && n.kind !== 'folder'
@@ -118,11 +113,13 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     if (!tm) return []
     const closed = new Set(collapsed)
     const rows: NotesListRow[] = [{ id: MAIN_ROW, kind: 'main', title: t(lc, 'notes_team_main'), depth: 0 }]
-    // childrenOf already puts orphan and cyclic nodes at the top level, so the walk ends; `seen` only keeps a
-    // damaged file's repeated id from listing (and walking) one folder twice.
+    // One tree index for the whole walk (not a scan per folder). It already puts orphan and cyclic nodes at the
+    // top level, so the walk ends; `seen` only keeps a damaged file's repeated id from listing (and walking) one
+    // folder twice.
+    const tree = teamTree(tm)
     const seen = new Set<string>()
     const walk = (parentId: string | null, depth: number): void => {
-      for (const n of childrenOf(tm, parentId)) {
+      for (const n of tree.children(parentId)) {
         if (seen.has(n.id)) continue
         seen.add(n.id)
         if (n.kind === 'folder') {

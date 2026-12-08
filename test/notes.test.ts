@@ -2,8 +2,9 @@ import { describe, test, expect } from 'vitest'
 import {
   TEAM_MAIN_NOTE, personNotes, findPersonNote, teamNodes, findTeamNode, childrenOf, nodePath, descendantIds,
   addPersonNote, addTeamNode, placePersonNote, placeTeamNode, removePersonNote, removeTeamNode,
-  personNotePath, teamNotePath, resolveNoteLoc,
+  personNotePath, teamNotePath, resolveNoteLoc, teamTree, shownParent, teamNotesInDisplayOrder,
 } from '../src/core/notes'
+import { teamRefCandidates } from '../src/core/search'
 import { createEmptyDocument, createEmptyTeam } from '../src/core/document'
 import type { Loc, Person, Team, TeamNoteNode } from '../src/core/types'
 
@@ -71,13 +72,14 @@ describe('team note tree', () => {
     expect(childrenOf(tm, 'f').map((n) => n.id)).toEqual(['m', 'n'])
   })
 
-  test('nodePath is root to node and stops at a missing or repeated parent', () => {
+  test('nodePath is root to node as the list nests it: it stops at a missing parent and at a cycle', () => {
     const tm = team({ noteTree: [
       node('f1', 'folder', 'Projects', null), node('f2', 'folder', 'Ingress', 'f1'), node('n', 'note', 'Q1', 'f2'),
       node('c1', 'note', 'Loop', 'c2'), node('c2', 'folder', 'Loop folder', 'c1'), node('o', 'note', 'Orphan', 'gone'),
     ] })
     expect(nodePath(tm, 'n').map((x) => x.id)).toEqual(['f1', 'f2', 'n'])
-    expect(nodePath(tm, 'c1').map((x) => x.id)).toEqual(['c2', 'c1'])
+    // c1 and c2 parent each other, so both show at top level (childrenOf): the path agrees with the list.
+    expect(nodePath(tm, 'c1').map((x) => x.id)).toEqual(['c1'])
     expect(nodePath(tm, 'o').map((x) => x.id)).toEqual(['o'])
     expect(nodePath(tm, 'nope')).toEqual([])
   })
@@ -192,6 +194,67 @@ describe('team note tree', () => {
     expect(teamNotePath(tm, 'n')).toBe('Projects › Ingress migration › Q1 kickoff')
     expect(teamNotePath(tm, 'f1')).toBe('Projects')
     expect(teamNotePath(tm, 'gone')).toBe('')
+  })
+})
+
+describe('teamTree: one index every reader shares', () => {
+  /** A hand-edited tree: a note under a note, an orphan, a two-folder cycle with a note hanging off it, a three-node cycle. */
+  const damaged = (): Team => team({ noteTree: [
+    node('f', 'folder', 'Projects', null, 0), node('n', 'note', 'Plan', 'f', 0),
+    node('k', 'note', 'Under a note', 'n', 1), node('o', 'note', 'Orphan', 'gone', 2),
+    node('b', 'folder', 'B', 'c', 3), node('c', 'folder', 'C', 'b', 4), node('d', 'note', 'D', 'b', 0),
+    node('x', 'folder', 'X', 'z', 5), node('y', 'folder', 'Y', 'x', 6), node('z', 'folder', 'Z', 'y', 7), node('w', 'note', 'W', 'z', 0),
+  ] })
+
+  test('parentOf, children, path and childrenOf agree with the old per-call rules on a damaged tree', () => {
+    const tm = damaged()
+    const tree = teamTree(tm)
+    expect(tree.children(null).map((n) => n.id)).toEqual(['f', 'k', 'o', 'b', 'c', 'x', 'y', 'z'])
+    expect(tree.children('b').map((n) => n.id)).toEqual(['d'])
+    expect(tree.children('z').map((n) => n.id)).toEqual(['w'])
+    expect(tree.children('n')).toEqual([])
+    for (const id of ['k', 'o', 'b', 'c', 'x', 'y', 'z']) expect(tree.parentOf(tree.node(id)!)).toBeNull()
+    expect(tree.parentOf(tree.node('d')!)).toBe('b')
+    expect(shownParent(tm, findTeamNode(tm, 'n')!)).toBe('f')
+    expect(childrenOf(tm, null).map((n) => n.id)).toEqual(tree.children(null).map((n) => n.id))
+  })
+
+  test('the hover path, the search title and the list placement agree on a damaged tree', () => {
+    const tm = damaged()
+    const tree = teamTree(tm)
+    for (const n of teamNodes(tm)) {
+      const path = nodePath(tm, n.id)
+      // Each step of the path is listed under the one before it, the first at the top level: where the list puts it.
+      path.forEach((step, i) => expect(tree.parentOf(step)).toBe(i === 0 ? null : path[i - 1]!.id))
+      expect(path.at(-1)).toBe(n)
+      expect(teamNotePath(tm, n.id)).toBe(path.map((x) => x.title).join(' › '))
+    }
+    expect(teamNotePath(tm, 'k')).toBe('Under a note')
+    expect(teamNotePath(tm, 'w')).toBe('Z › W')
+    expect(teamNotesInDisplayOrder(tm).map((n) => n.id)).toEqual(['n', 'k', 'o', 'd', 'w'])
+  })
+
+  test('a large tree walks in well under a frame budget (one index per walk, not a scan per folder)', () => {
+    // ~1000 nodes in ~100 folders, nested three deep, each holding notes: the shape that took ~1 s per walk before.
+    const nodes: TeamNoteNode[] = []
+    for (let f = 0; f < 100; f++) {
+      const parent = f < 10 ? null : f < 40 ? `f${f % 10}` : `f${10 + (f % 30)}`
+      nodes.push(node(`f${f}`, 'folder', `Folder ${f}`, parent, f))
+      for (let i = 0; i < 9; i++) nodes.push(node(`f${f}n${i}`, 'note', `Note ${f}.${i}`, `f${f}`, 100 + i))
+    }
+    const tm = team({ noteTree: nodes })
+    const start = performance.now()
+    const order = teamNotesInDisplayOrder(tm)
+    const walkMs = performance.now() - start
+    const t0 = performance.now()
+    const cands = teamRefCandidates(tm, 'en-US')
+    const candMs = performance.now() - t0
+    expect(order).toHaveLength(900)
+    expect(cands.teamNotes).toHaveLength(901)
+    expect(cands.teamNotes[1]!.path).toBe('Folder 0 › Folder 10 › Folder 60')
+    // Generous bounds (the walk takes ~1 ms here): they only catch a return to quadratic work, not CI noise.
+    expect(walkMs).toBeLessThan(50)
+    expect(candMs).toBeLessThan(50)
   })
 })
 

@@ -76,66 +76,125 @@ export function findTeamNode(team: Team, id: string): TeamNoteNode | undefined {
   return team.noteTree?.find((n) => n.id === id)
 }
 
-/** Whether `node` is reachable from itself through `parentId` (a hand-edited file only). */
-function inCycle(nodes: readonly TeamNoteNode[], node: TeamNoteNode): boolean {
-  const seen = new Set<string>([node.id])
-  for (let p = nodes.find((n) => n.id === node.parentId); p; p = nodes.find((n) => n.id === p!.parentId)) {
-    if (p === node) return true
-    if (seen.has(p.id)) return false // an ancestor loops, but `node` hangs off it rather than sitting in it
-    seen.add(p.id)
-  }
-  return false
+/**
+ * One team's tree as every reader sees it, built in one O(n) pass so a walk over the whole tree costs O(n) rather
+ * than a fresh scan per folder (a 1000-node tree took most of a second per walk when every level re-scanned). A
+ * snapshot: build it once per call site and drop it — nodes are mutated in place (order, parentId, title), so
+ * keeping one across an edit would serve a stale shape.
+ *
+ * `parentOf` is the shown parent: null when top level, or when the raw parent is missing, is not a folder, or the
+ * node sits in a parentId cycle (a hand-edited file). Everything that places a node — the side list, the
+ * breadcrumb, the hover path, search titles, the copy/move pickers — goes through it, so they cannot disagree.
+ */
+export interface TeamTree {
+  /** The node with this id (the first, when a damaged file repeats one — as `findTeamNode`). */
+  node(id: string): TeamNoteNode | undefined
+  /** The folder `node` shows under (null = top level). */
+  parentOf(node: TeamNoteNode): string | null
+  /** The nodes shown directly under `parentId` (null = top level), in display order. */
+  children(parentId: string | null): readonly TeamNoteNode[]
+  /** The shown chain from the outermost folder down to the node itself ([] for an unknown id). */
+  path(id: string): TeamNoteNode[]
 }
 
-/** The node's parent id as every reader sees it: null when top level, or when the parent is missing, a note or a cycle member. */
-function effectiveParent(nodes: readonly TeamNoteNode[], node: TeamNoteNode): string | null {
-  if (node.parentId === null) return null
-  const parent = nodes.find((n) => n.id === node.parentId)
-  if (!parent || !isFolder(parent) || inCycle(nodes, node)) return null
-  return parent.id
-}
-
-function childIndex(team: Team): Map<string | null, TeamNoteNode[]> {
+export function teamTree(team: Team): TeamTree {
   const nodes = teamNodes(team)
-  const index = new Map<string | null, TeamNoteNode[]>()
+  const byId = new Map<string, TeamNoteNode>()
+  for (const n of nodes) if (!byId.has(n.id)) byId.set(n.id, n)
+  const rawParent = (n: TeamNoteNode): TeamNoteNode | undefined => (n.parentId === null ? undefined : byId.get(n.parentId))
+
+  // The nodes on a parentId cycle. Following raw parents is a functional graph over the first node of each id (a
+  // repeated id's later nodes are never reached, so never on a cycle): walk each unvisited chain, and the first
+  // node met again *within this walk* closes a cycle made of the walk's tail from it. One visit per node: O(n).
+  const inCycle = new Set<TeamNoteNode>()
+  const done = new Set<TeamNoteNode>()
+  for (const start of byId.values()) {
+    const walk: TeamNoteNode[] = []
+    const onWalk = new Map<TeamNoteNode, number>()
+    let n: TeamNoteNode | undefined = start
+    while (n && !done.has(n) && !onWalk.has(n)) {
+      onWalk.set(n, walk.length)
+      walk.push(n)
+      n = rawParent(n)
+    }
+    if (n && onWalk.has(n)) for (let i = onWalk.get(n)!; i < walk.length; i++) inCycle.add(walk[i]!)
+    for (const w of walk) done.add(w)
+  }
+
+  const parentOf = (n: TeamNoteNode): string | null => {
+    const parent = rawParent(n)
+    return parent && isFolder(parent) && !inCycle.has(n) ? parent.id : null
+  }
+  const grouped = new Map<string | null, TeamNoteNode[]>()
   for (const n of nodes) {
-    const key = effectiveParent(nodes, n)
-    const list = index.get(key)
+    const key = parentOf(n)
+    const list = grouped.get(key)
     if (list) list.push(n)
-    else index.set(key, [n])
+    else grouped.set(key, [n])
   }
-  for (const [key, list] of index) index.set(key, byOrder(list))
-  return index
+  for (const [key, list] of grouped) grouped.set(key, byOrder(list))
+
+  return {
+    node: (id) => byId.get(id),
+    parentOf,
+    children: (parentId) => grouped.get(parentId) ?? [],
+    path(id) {
+      const path: TeamNoteNode[] = []
+      // A shown chain cannot loop (a cycle member shows at top level); `seen` guards a repeated id regardless.
+      const seen = new Set<TeamNoteNode>()
+      for (let n = byId.get(id); n && !seen.has(n);) {
+        seen.add(n)
+        path.unshift(n)
+        const up = parentOf(n)
+        n = up === null ? undefined : byId.get(up)
+      }
+      return path
+    },
+  }
 }
 
-/** The nodes directly under `parentId` (null = top level) in display order. */
+/** The folder `node` shows under (null = top level): `TeamTree.parentOf` for a one-off question. */
+export function shownParent(team: Team, node: TeamNoteNode): string | null {
+  return teamTree(team).parentOf(node)
+}
+
+/** The nodes directly under `parentId` (null = top level) in display order. A walk over many folders builds one `teamTree` instead. */
 export function childrenOf(team: Team, parentId: string | null): TeamNoteNode[] {
-  return childIndex(team).get(parentId) ?? []
+  return [...teamTree(team).children(parentId)]
 }
 
-/** The chain from the outermost folder down to the node itself; stops at a missing or repeated parent. */
+/** The shown chain from the outermost folder down to the node itself, as the side list nests it ([] for an unknown id). */
 export function nodePath(team: Team, id: string): TeamNoteNode[] {
-  const nodes = teamNodes(team)
-  const path: TeamNoteNode[] = []
+  return teamTree(team).path(id)
+}
+
+/** The tree's notes (folders skipped) in the order the side list shows them: depth-first, each level in its manual order. */
+export function teamNotesInDisplayOrder(team: Team, tree: TeamTree = teamTree(team)): TeamNoteNode[] {
+  const out: TeamNoteNode[] = []
+  // The tree never yields a cycle; `seen` keeps a damaged file's repeated id from walking one folder twice.
   const seen = new Set<string>()
-  for (let n = nodes.find((x) => x.id === id); n && !seen.has(n.id); n = nodes.find((x) => x.id === n!.parentId)) {
-    seen.add(n.id)
-    path.unshift(n)
+  const walk = (parentId: string | null): void => {
+    for (const n of tree.children(parentId)) {
+      if (seen.has(n.id)) continue
+      seen.add(n.id)
+      if (isFolder(n)) walk(n.id)
+      else out.push(n)
+    }
   }
-  return path
+  walk(null)
+  return out
 }
 
 /** The node's id followed by the ids of everything under it ([] for an unknown id). */
-export function descendantIds(team: Team, id: string): string[] {
-  if (!findTeamNode(team, id)) return []
-  const index = childIndex(team)
+export function descendantIds(team: Team, id: string, tree: TeamTree = teamTree(team)): string[] {
+  if (!tree.node(id)) return []
   const out: string[] = []
   const seen = new Set<string>()
   const walk = (cur: string): void => {
     if (seen.has(cur)) return
     seen.add(cur)
     out.push(cur)
-    for (const child of index.get(cur) ?? []) walk(child.id)
+    for (const child of tree.children(cur)) walk(child.id)
   }
   walk(id)
   return out
@@ -162,11 +221,17 @@ export function placeTeamNode(team: Team, id: string, parentId: string | null, i
   if (parentId !== null) {
     const target = findTeamNode(team, parentId)
     if (!target || !isFolder(target)) return false
-    // Walk up the target's raw parent chain: reaching `node` means the move would close a loop.
-    if (nodePath(team, parentId).some((n) => n === node)) return false
+    // Walk up the target's raw parent chain (not the shown one, which stops at a cycle): reaching `node` means the
+    // move would close a loop.
+    const seen = new Set<string>()
+    for (let n: TeamNoteNode | undefined = target; n && !seen.has(n.id); n = n.parentId === null ? undefined : findTeamNode(team, n.parentId)) {
+      if (n === node) return false
+      seen.add(n.id)
+    }
   }
-  const from = effectiveParent(teamNodes(team), node)
-  const rest = childrenOf(team, parentId).filter((n) => n !== node)
+  const before = teamTree(team)
+  const from = before.parentOf(node)
+  const rest = before.children(parentId).filter((n) => n !== node)
   node.parentId = parentId
   rest.splice(clampIndex(index, rest.length), 0, node)
   rest.forEach((n, i) => { n.order = i })

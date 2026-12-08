@@ -2,6 +2,13 @@ import { createEmptyDocument, createEmptyTeam } from '../src/core/document'
 import { toggleFavorite } from '../src/core/favorites'
 import { allocateRows, buildSwitcher, matchCommands, SWITCHER_MAX_ROWS } from '../src/core/switcher'
 import type { Doc } from '../src/core/types'
+import { teamRefCandidates } from '../src/core/search'
+
+// Passed through unchanged, only wrapped so a test can count how often the switcher builds a team's candidates.
+vi.mock('../src/core/search', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/core/search')>()
+  return { ...real, teamRefCandidates: vi.fn(real.teamRefCandidates) }
+})
 
 const TODAY = '2026-10-07'
 
@@ -332,5 +339,17 @@ describe('matchCommands', () => {
   test('a leading > lists them all, and narrows the same way', () => {
     expect(matchCommands(list, '>')).toEqual(list)
     expect(matchCommands(list, '> task')).toEqual([{ label: 'Add task' }])
+  })
+})
+
+describe('candidate builds', () => {
+  test('one candidate build per team for a query, none without one (the module rows never need the note candidates)', () => {
+    const doc = twoTeamDoc()
+    const spy = vi.mocked(teamRefCandidates)
+    spy.mockClear()
+    buildSwitcher(doc, '', 'en-US', TODAY)
+    expect(spy).not.toHaveBeenCalled()
+    buildSwitcher(doc, 'slip', 'en-US', TODAY)
+    expect(spy.mock.calls.map((c) => c[0]!.id).sort()).toEqual(['a', 'b'])
   })
 })

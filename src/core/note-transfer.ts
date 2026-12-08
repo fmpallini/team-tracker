@@ -19,7 +19,7 @@
  *   just flattened, and the folders keep their open/closed state.
  */
 import type { Person, PersonNote, Team, TeamNoteNode } from './types'
-import { childrenOf, descendantIds, findPersonNote, findTeamNode, personNotes, placePersonNote, placeTeamNode, teamNodes, TEAM_MAIN_NOTE } from './notes'
+import { childrenOf, descendantIds, findPersonNote, findTeamNode, personNotes, placePersonNote, placeTeamNode, shownParent, teamNodes, TEAM_MAIN_NOTE } from './notes'
 import { stripAllRefs, unlinkRefsInTeam } from './refs'
 
 const isFixed = (id: string | null): id is null | typeof TEAM_MAIN_NOTE => id === null || id === TEAM_MAIN_NOTE
@@ -29,11 +29,6 @@ const nextOrder = (items: readonly { order: number }[]): number => Math.max(item
 
 function findPerson(team: Team, personId: string): Person | undefined {
   return team.members.find((p) => p.id === personId) ?? team.stakeholders.find((p) => p.id === personId)
-}
-
-/** The folder `node` shows under (null = top level), as notes.ts's childrenOf places it, a damaged parentId included. */
-function shownParent(team: Team, node: TeamNoteNode): string | null {
-  return node.parentId !== null && childrenOf(team, node.parentId).includes(node) ? node.parentId : null
 }
 
 // --- person notes -----------------------------------------------------------------------------------------

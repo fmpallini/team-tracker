@@ -1132,7 +1132,8 @@ describe('makeRefLabelResolver', () => {
     expect(resolve({ kind: 'pnote', id: 'pn1' })).toEqual({ label: 'Career plan', path: 'Carla › Career plan' })
     expect(resolve({ kind: 'tnote', id: 'n1' })).toEqual({ label: 'Q1 kickoff', path: 'Projects › Q1 kickoff' })
     expect(resolve({ kind: 'tnote', id: 'main' })).toEqual({ label: t('pt-BR', 'notes_team_main') })
-    expect(resolve({ kind: 'tnote', id: 'c1' })).toEqual({ label: 'Loop', path: 'Loop folder › Loop' })
+    // c1 and c2 parent each other, so the list shows both at top level: the hover path says the same.
+    expect(resolve({ kind: 'tnote', id: 'c1' })).toEqual({ label: 'Loop', path: 'Loop' })
     expect(resolve({ kind: 'pnote', id: 'gone' })).toBeNull()
     expect(resolve({ kind: 'tnote', id: 'gone' })).toBeNull()
   })
