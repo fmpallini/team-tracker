@@ -160,6 +160,41 @@ describe('stylesheet: focus', () => {
   })
 })
 
+describe('stylesheet: row actions', () => {
+  // Actions on a row, column or section (⋯, edit, delete) rest hidden and come up on hover of what they act on, or on keyboard focus.
+  // Indicators that show state (the expand chevron) are not here: they stay visible.
+  const HIDDEN_ROW_ACTIONS = ['.tt-notes-list-more-btn', '.tt-milestone-delete-btn', '.tt-risk-delete-btn',
+    '.tt-kanban-col-delete-btn', '.tt-kanban-zone-trash', '.tt-risks-clear-closed-btn', '.tt-team-edit-btn',
+    '.tt-people-more-btn', '.tt-kanban-edit-btn']
+
+  const parts = (selector: string): string[] => selector.split(/,(?![^(]*\))/).map((p) => p.trim())
+  const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+  /** The opacity the button rests at: the last rule (cascade order) naming exactly this selector. */
+  const restingOpacity = (sel: string): string | undefined =>
+    rules.filter((r) => parts(r.selector).includes(sel) && r.decls.has('opacity')).map((r) => r.decls.get('opacity')).pop()
+
+  /** A rule that sets opacity: 1 with the selector as its subject, under `:hover` anywhere or `:focus` / `:focus-visible` on the button itself. */
+  const hasRevealRule = (sel: string, kind: ':hover' | ':focus'): boolean =>
+    rules.some((r) => r.decls.get('opacity') === '1' && parts(r.selector).some((p) =>
+      kind === ':hover' ? p.includes(':hover') && new RegExp(`${esc(sel)}(:[\\w-]+)*$`).test(p) : new RegExp(`${esc(sel)}:focus(-visible)?$`).test(p)))
+
+  test.each(HIDDEN_ROW_ACTIONS)('%s rests hidden and has a hover and a focus reveal', (sel) => {
+    expect(restingOpacity(sel)).toBe('0')
+    expect(hasRevealRule(sel, ':hover')).toBe(true)
+    expect(hasRevealRule(sel, ':focus')).toBe(true)
+  })
+
+  test('no row action rests faint at .38', () => {
+    const faint = rules.filter((r) => r.decls.get('opacity') === '.38' && parts(r.selector).some((p) => HIDDEN_ROW_ACTIONS.includes(p)))
+    expect(faint.map((r) => r.selector)).toEqual([])
+  })
+
+  test('the state indicators beside them stay visible', () => {
+    for (const sel of ['.tt-milestone-expand-btn', '.tt-risk-expand-btn']) expect(restingOpacity(sel)).toBe('.38')
+  })
+})
+
 // --- source rules ---------------------------------------------------------
 
 function sourceFiles(dir: string): string[] {
