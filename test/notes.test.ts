@@ -1,12 +1,12 @@
 import { describe, test, expect } from 'vitest'
 import {
-  TEAM_MAIN_NOTE, personNotes, findPersonNote, teamNodes, findTeamNode, childrenOf, nodePath, descendantIds,
-  addPersonNote, addTeamNode, placePersonNote, placeTeamNode, removePersonNote, removeTeamNode,
-  personNotePath, teamNotePath, resolveNoteLoc, teamTree, shownParent, teamNotesInDisplayOrder,
+  TEAM_MAIN_NOTE, teamNodes, findTeamNode, findPersonNote, findNode, noteTree, teamTree, personTree, ownerTree,
+  ownerNodes, ensureOwnerNodes, notesInDisplayOrder, subtreeIds, addNode, placeNode, removeNode, notePath,
+  ownerOfLoc, resolveNoteLoc, type NoteOwner,
 } from '../src/core/notes'
 import { teamRefCandidates } from '../src/core/search'
 import { createEmptyDocument, createEmptyTeam } from '../src/core/document'
-import type { Loc, Person, Team, TeamNoteNode } from '../src/core/types'
+import type { Loc, NoteNode, Person, Team } from '../src/core/types'
 
 function person(id: string, name: string, extra: Partial<Person> = {}): Person {
   return { id, name, role: '', parentId: null, order: 0, notes: '', ...extra }
@@ -17,183 +17,203 @@ function team(extra: Partial<Team> = {}): Team {
     actionItems: [], milestones: [], risks: [], dailyNotes: {}, ...extra,
   }
 }
-function node(id: string, kind: 'folder' | 'note', title: string, parentId: string | null, order = 0, body = ''): TeamNoteNode {
+function node(id: string, kind: 'folder' | 'note', title: string, parentId: string | null, order = 0, body = ''): NoteNode {
   return { id, kind, title, parentId, order, body }
 }
+const TEAM: NoteOwner = { kind: 'team', teamId: 'T1' }
+const member = (personId: string): NoteOwner => ({ kind: 'person', teamId: 'T1', personId, group: 'members' })
+/** The team's tree array, created when absent (as a caller would through ensureOwnerNodes). */
+const treeOf = (tm: Team): NoteNode[] => (tm.noteTree ??= [])
 
 describe('readers on absent fields', () => {
-  test('personNotes and teamNodes are [] when the optional field is absent', () => {
-    expect(personNotes(person('p', 'Mei'))).toEqual([])
-    expect(teamNodes(team())).toEqual([])
-    expect(findPersonNote(person('p', 'Mei'), 'x')).toBeUndefined()
-    expect(findTeamNode(team(), 'x')).toBeUndefined()
+  test('the readers are empty when the optional field is absent, and only ensureOwnerNodes creates it', () => {
+    const p = person('p', 'Mei')
+    const tm = team({ members: [p] })
+    expect(teamNodes(tm)).toEqual([])
+    expect(personTree(p).children(null)).toEqual([])
+    expect(findPersonNote(p, 'x')).toBeUndefined()
+    expect(findTeamNode(tm, 'x')).toBeUndefined()
+    expect(findNode(undefined, 'x')).toBeUndefined()
+    expect(ownerNodes(tm, TEAM)).toBeUndefined()
+    expect(ownerNodes(tm, member('p'))).toBeUndefined()
+    expect(tm.noteTree).toBeUndefined()
+    expect(p.notePages).toBeUndefined()
+    expect(ensureOwnerNodes(tm, TEAM)).toBe(tm.noteTree)
+    expect(ensureOwnerNodes(tm, member('p'))).toBe(p.notePages)
+    expect(p.notePages).toEqual([])
+    expect(ensureOwnerNodes(tm, member('nobody'))).toBeUndefined()
+    expect(ownerNodes(tm, { kind: 'person', teamId: 'T1', personId: 'p', group: 'stakeholders' })).toBeUndefined()
     expect(TEAM_MAIN_NOTE).toBe('main')
   })
 
-  test('personNotes sorts by order without touching the stored array', () => {
-    const p = person('p', 'Mei', { notePages: [
-      { id: 'b', title: 'B', body: '', order: 1 }, { id: 'a', title: 'A', body: '', order: 0 },
-    ] })
-    expect(personNotes(p).map((n) => n.id)).toEqual(['a', 'b'])
+  test('a person tree sorts by order without touching the stored array', () => {
+    const p = person('p', 'Mei', { notePages: [node('b', 'note', 'B', null, 1), node('a', 'note', 'A', null, 0)] })
+    expect(personTree(p).children(null).map((n) => n.id)).toEqual(['a', 'b'])
     expect(p.notePages!.map((n) => n.id)).toEqual(['b', 'a'])
+  })
+
+  test('ownerOfLoc names the owner of a person or general ref, nothing else', () => {
+    expect(ownerOfLoc({ teamId: 'T1', ref: { kind: 'general', noteId: 'n' } })).toEqual(TEAM)
+    expect(ownerOfLoc({ teamId: 'T1', ref: { kind: 'person', personId: 'p', group: 'members', noteId: 'n' } })).toEqual(member('p'))
+    expect(ownerOfLoc({ teamId: 'T1', ref: { kind: 'risks' } })).toBeNull()
   })
 })
 
 describe('team note tree', () => {
-  test('childrenOf treats orphan and cyclic nodes as top level', () => {
+  test('children treats orphan and cyclic nodes as top level', () => {
     const tm = team({ noteTree: [
       node('a', 'note', 'A', 'gone'), node('b', 'folder', 'B', 'c'), node('c', 'folder', 'C', 'b'),
     ] })
-    const top = childrenOf(tm, null).map((n) => n.id)
+    const top = teamTree(tm).children(null).map((n) => n.id)
     expect(top).toContain('a')
     expect(top).toContain('b')
     expect(top).toContain('c')
-    const path = nodePath(tm, 'b')
+    const path = teamTree(tm).path('b')
     expect(path[path.length - 1]!.id).toBe('b')
   })
 
   test('a node under a cycle (not in it) stays under its parent; a note never holds children', () => {
-    const tm = team({ noteTree: [
+    const tree = noteTree([
       node('b', 'folder', 'B', 'c'), node('c', 'folder', 'C', 'b'),
       node('d', 'note', 'D', 'b'),
       node('n', 'note', 'N', null), node('k', 'note', 'K', 'n'),
-    ] })
-    expect(childrenOf(tm, 'b').map((x) => x.id)).toEqual(['d'])
-    expect(childrenOf(tm, 'n')).toEqual([])
-    expect(childrenOf(tm, null).map((x) => x.id).sort()).toEqual(['b', 'c', 'k', 'n'])
+    ])
+    expect(tree.children('b').map((x) => x.id)).toEqual(['d'])
+    expect(tree.children('n')).toEqual([])
+    expect(tree.children(null).map((x) => x.id).sort()).toEqual(['b', 'c', 'k', 'n'])
   })
 
-  test('childrenOf sorts by order and an unknown kind counts as a note', () => {
-    const odd = { id: 'x', kind: 'weird', title: 'X', parentId: null, order: 0, body: '' } as unknown as TeamNoteNode
-    const tm = team({ noteTree: [
+  test('children sorts by order and an unknown kind counts as a note', () => {
+    const odd = { id: 'x', kind: 'weird', title: 'X', parentId: null, order: 0, body: '' } as unknown as NoteNode
+    const tree = noteTree([
       node('f', 'folder', 'F', null, 2), odd, node('y', 'note', 'Y', 'x', 0), node('n', 'note', 'N', 'f', 5), node('m', 'note', 'M', 'f', 1),
-    ] })
-    expect(childrenOf(tm, null).map((n) => n.id)).toEqual(['x', 'y', 'f'])
-    expect(childrenOf(tm, 'f').map((n) => n.id)).toEqual(['m', 'n'])
+    ])
+    expect(tree.children(null).map((n) => n.id)).toEqual(['x', 'y', 'f'])
+    expect(tree.children('f').map((n) => n.id)).toEqual(['m', 'n'])
   })
 
-  test('nodePath is root to node as the list nests it: it stops at a missing parent and at a cycle', () => {
-    const tm = team({ noteTree: [
+  test('path is root to node as the list nests it: it stops at a missing parent and at a cycle', () => {
+    const tree = noteTree([
       node('f1', 'folder', 'Projects', null), node('f2', 'folder', 'Ingress', 'f1'), node('n', 'note', 'Q1', 'f2'),
       node('c1', 'note', 'Loop', 'c2'), node('c2', 'folder', 'Loop folder', 'c1'), node('o', 'note', 'Orphan', 'gone'),
-    ] })
-    expect(nodePath(tm, 'n').map((x) => x.id)).toEqual(['f1', 'f2', 'n'])
-    // c1 and c2 parent each other, so both show at top level (childrenOf): the path agrees with the list.
-    expect(nodePath(tm, 'c1').map((x) => x.id)).toEqual(['c1'])
-    expect(nodePath(tm, 'o').map((x) => x.id)).toEqual(['o'])
-    expect(nodePath(tm, 'nope')).toEqual([])
+    ])
+    expect(tree.path('n').map((x) => x.id)).toEqual(['f1', 'f2', 'n'])
+    // c1 and c2 parent each other, so both show at top level (children): the path agrees with the list.
+    expect(tree.path('c1').map((x) => x.id)).toEqual(['c1'])
+    expect(tree.path('o').map((x) => x.id)).toEqual(['o'])
+    expect(tree.path('nope')).toEqual([])
   })
 
-  test('descendantIds is the node plus everything under it, and terminates on a cycle', () => {
-    const tm = team({ noteTree: [
+  test('subtreeIds is the node plus everything under it, and terminates on a cycle', () => {
+    const tree = noteTree([
       node('f1', 'folder', 'F1', null), node('f2', 'folder', 'F2', 'f1'), node('n', 'note', 'N', 'f2'), node('z', 'note', 'Z', null),
       node('b', 'folder', 'B', 'c'), node('c', 'folder', 'C', 'b'),
-    ] })
-    expect(descendantIds(tm, 'f1').sort()).toEqual(['f1', 'f2', 'n'])
-    expect(descendantIds(tm, 'z')).toEqual(['z'])
-    expect(descendantIds(tm, 'b')).toContain('b')
-    expect(descendantIds(tm, 'nope')).toEqual([])
+    ])
+    expect(subtreeIds(tree, 'f1').sort()).toEqual(['f1', 'f2', 'n'])
+    expect(subtreeIds(tree, 'z')).toEqual(['z'])
+    expect(subtreeIds(tree, 'b')).toContain('b')
+    expect(subtreeIds(tree, 'nope')).toEqual([])
   })
 
-  test('addTeamNode appends last among its siblings with a fresh id', () => {
+  test('addNode appends last among its siblings with a fresh id', () => {
     const tm = team()
-    const f = addTeamNode(tm, 'folder', 'Projects', null)
-    const a = addTeamNode(tm, 'note', 'A', f.id)
-    const b = addTeamNode(tm, 'note', 'B', f.id)
-    const top = addTeamNode(tm, 'note', 'Top', null)
+    const f = addNode(treeOf(tm), 'folder', 'Projects', null)
+    const a = addNode(treeOf(tm), 'note', 'A', f.id)
+    const b = addNode(treeOf(tm), 'note', 'B', f.id)
+    const top = addNode(treeOf(tm), 'note', 'Top', null)
     expect(f).toMatchObject({ kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' })
     expect([a.order, b.order, top.order]).toEqual([0, 1, 1])
     expect(new Set([f.id, a.id, b.id, top.id]).size).toBe(4)
     expect(teamNodes(tm)).toHaveLength(4)
   })
 
-  test('placeTeamNode reorders within a folder and renumbers 0..n-1', () => {
+  test('placeNode reorders within a folder and renumbers 0..n-1', () => {
     const tm = team()
-    const a = addTeamNode(tm, 'note', 'A', null)
-    const b = addTeamNode(tm, 'note', 'B', null)
-    const c = addTeamNode(tm, 'note', 'C', null)
-    expect(placeTeamNode(tm, c.id, null, 0)).toBe(true)
-    expect(childrenOf(tm, null).map((n) => n.title)).toEqual(['C', 'A', 'B'])
-    expect(childrenOf(tm, null).map((n) => n.order)).toEqual([0, 1, 2])
-    expect(placeTeamNode(tm, a.id, null, 99)).toBe(true)
-    expect(childrenOf(tm, null).map((n) => n.title)).toEqual(['C', 'B', 'A'])
+    const a = addNode(treeOf(tm), 'note', 'A', null)
+    const b = addNode(treeOf(tm), 'note', 'B', null)
+    const c = addNode(treeOf(tm), 'note', 'C', null)
+    expect(placeNode(treeOf(tm), c.id, null, 0)).toBe(true)
+    expect(teamTree(tm).children(null).map((n) => n.title)).toEqual(['C', 'A', 'B'])
+    expect(teamTree(tm).children(null).map((n) => n.order)).toEqual([0, 1, 2])
+    expect(placeNode(treeOf(tm), a.id, null, 99)).toBe(true)
+    expect(teamTree(tm).children(null).map((n) => n.title)).toEqual(['C', 'B', 'A'])
     expect(b.order).toBe(1)
   })
 
-  test('placeTeamNode re-parents, closing the gap left behind', () => {
+  test('placeNode re-parents, closing the gap left behind', () => {
     const tm = team()
-    const f = addTeamNode(tm, 'folder', 'F', null)
-    const a = addTeamNode(tm, 'note', 'A', null)
-    const b = addTeamNode(tm, 'note', 'B', null)
-    const c = addTeamNode(tm, 'note', 'C', null)
-    expect(placeTeamNode(tm, b.id, f.id, 0)).toBe(true)
+    const f = addNode(treeOf(tm), 'folder', 'F', null)
+    const a = addNode(treeOf(tm), 'note', 'A', null)
+    const b = addNode(treeOf(tm), 'note', 'B', null)
+    const c = addNode(treeOf(tm), 'note', 'C', null)
+    expect(placeNode(treeOf(tm), b.id, f.id, 0)).toBe(true)
     expect(b.parentId).toBe(f.id)
-    expect(childrenOf(tm, f.id).map((n) => n.id)).toEqual([b.id])
-    expect(childrenOf(tm, null).map((n) => [n.id, n.order])).toEqual([[f.id, 0], [a.id, 1], [c.id, 2]])
-    expect(placeTeamNode(tm, b.id, null, 1)).toBe(true)
-    expect(childrenOf(tm, null).map((n) => n.id)).toEqual([f.id, b.id, a.id, c.id])
-    expect(childrenOf(tm, null).map((n) => n.order)).toEqual([0, 1, 2, 3])
+    expect(teamTree(tm).children(f.id).map((n) => n.id)).toEqual([b.id])
+    expect(teamTree(tm).children(null).map((n) => [n.id, n.order])).toEqual([[f.id, 0], [a.id, 1], [c.id, 2]])
+    expect(placeNode(treeOf(tm), b.id, null, 1)).toBe(true)
+    expect(teamTree(tm).children(null).map((n) => n.id)).toEqual([f.id, b.id, a.id, c.id])
+    expect(teamTree(tm).children(null).map((n) => n.order)).toEqual([0, 1, 2, 3])
   })
 
-  test('placeTeamNode refuses moving a folder into its own descendant', () => {
+  test('placeNode refuses moving a folder into its own descendant', () => {
     const tm = team({ noteTree: [node('f1', 'folder', 'F1', null), node('f2', 'folder', 'F2', 'f1')] })
     const before = JSON.stringify(tm.noteTree)
-    expect(placeTeamNode(tm, 'f1', 'f2', 0)).toBe(false)
-    expect(placeTeamNode(tm, 'f1', 'f1', 0)).toBe(false)
+    expect(placeNode(tm.noteTree!, 'f1', 'f2', 0)).toBe(false)
+    expect(placeNode(tm.noteTree!, 'f1', 'f1', 0)).toBe(false)
     expect(JSON.stringify(tm.noteTree)).toBe(before)
   })
 
-  test('placeTeamNode refuses an unknown node, a missing parent and a note as parent', () => {
+  test('placeNode refuses an unknown node, a missing parent and a note as parent', () => {
     const tm = team({ noteTree: [node('f', 'folder', 'F', null), node('n', 'note', 'N', null), node('m', 'note', 'M', null)] })
     const before = JSON.stringify(tm.noteTree)
-    expect(placeTeamNode(tm, 'nope', null, 0)).toBe(false)
-    expect(placeTeamNode(tm, 'm', 'gone', 0)).toBe(false)
-    expect(placeTeamNode(tm, 'm', 'n', 0)).toBe(false)
+    expect(placeNode(tm.noteTree!, 'nope', null, 0)).toBe(false)
+    expect(placeNode(tm.noteTree!, 'm', 'gone', 0)).toBe(false)
+    expect(placeNode(tm.noteTree!, 'm', 'n', 0)).toBe(false)
     expect(JSON.stringify(tm.noteTree)).toBe(before)
   })
 
-  test('placeTeamNode refuses a move that would close a cycle in a damaged tree', () => {
+  test('placeNode refuses a move that would close a cycle in a damaged tree', () => {
     const tm = team({ noteTree: [node('b', 'folder', 'B', 'c'), node('c', 'folder', 'C', 'b')] })
-    expect(placeTeamNode(tm, 'b', 'c', 0)).toBe(false)
+    expect(placeNode(tm.noteTree!, 'b', 'c', 0)).toBe(false)
   })
 
-  test('removeTeamNode removes the subtree and unlinks its notes', () => {
+  test('removeNode removes the subtree and unlinks its notes', () => {
     const tm = team({
       noteTree: [node('f', 'folder', 'Folder', null), node('n1', 'note', 'Kickoff', 'f')],
       dailyNotes: { '2026-01-01': 'see @[Kickoff](tnote:n1) today' },
     })
-    expect(removeTeamNode(tm, 'f')).toBe(1)
+    expect(removeNode(tm, TEAM, 'f')).toBe(1)
     expect(tm.dailyNotes['2026-01-01']).toBe('see ~Kickoff~ today')
     expect(teamNodes(tm)).toEqual([])
   })
 
-  test('removeTeamNode keeps the rest of the tree and mentions of other notes; unknown id removes nothing', () => {
+  test('removeNode keeps the rest of the tree and mentions of other notes; unknown id removes nothing', () => {
     const tm = team({
       noteTree: [node('a', 'note', 'A', null), node('b', 'note', 'B', null)],
       generalNotes: '@[A](tnote:a) @[B](tnote:b) @[Team](tnote:main)',
     })
-    expect(removeTeamNode(tm, 'nope')).toBe(0)
-    expect(removeTeamNode(tm, 'a')).toBe(1)
+    expect(removeNode(tm, TEAM, 'nope')).toBe(0)
+    expect(removeNode(tm, TEAM, 'a')).toBe(1)
     expect(teamNodes(tm).map((n) => n.id)).toEqual(['b'])
     expect(tm.generalNotes).toBe('~A~ @[B](tnote:b) @[Team](tnote:main)')
   })
 
-  test('removeTeamNode never unlinks the reserved main target, even for a damaged node with that id', () => {
+  test('removeNode never unlinks the reserved main target, even for a damaged node with that id', () => {
     const tm = team({
       noteTree: [node('main', 'note', 'Impostor', null)],
       generalNotes: '@[Team notes](tnote:main)',
     })
-    expect(removeTeamNode(tm, 'main')).toBe(1)
+    expect(removeNode(tm, TEAM, 'main')).toBe(1)
     expect(tm.generalNotes).toBe('@[Team notes](tnote:main)')
   })
 
-  test('teamNotePath joins the folders and the note title', () => {
+  test('notePath joins the folders and the note title', () => {
     const tm = team({ noteTree: [
       node('f1', 'folder', 'Projects', null), node('f2', 'folder', 'Ingress migration', 'f1'), node('n', 'note', 'Q1 kickoff', 'f2'),
     ] })
-    expect(teamNotePath(tm, 'n')).toBe('Projects › Ingress migration › Q1 kickoff')
-    expect(teamNotePath(tm, 'f1')).toBe('Projects')
-    expect(teamNotePath(tm, 'gone')).toBe('')
+    expect(notePath(tm, TEAM, 'n')).toBe('Projects › Ingress migration › Q1 kickoff')
+    expect(notePath(tm, TEAM, 'f1')).toBe('Projects')
+    expect(notePath(tm, TEAM, 'gone')).toBe('')
   })
 })
 
@@ -206,7 +226,7 @@ describe('teamTree: one index every reader shares', () => {
     node('x', 'folder', 'X', 'z', 5), node('y', 'folder', 'Y', 'x', 6), node('z', 'folder', 'Z', 'y', 7), node('w', 'note', 'W', 'z', 0),
   ] })
 
-  test('parentOf, children, path and childrenOf agree with the old per-call rules on a damaged tree', () => {
+  test('parentOf, children and path agree on a damaged tree, whichever way the tree is built', () => {
     const tm = damaged()
     const tree = teamTree(tm)
     expect(tree.children(null).map((n) => n.id)).toEqual(['f', 'k', 'o', 'b', 'c', 'x', 'y', 'z'])
@@ -215,36 +235,41 @@ describe('teamTree: one index every reader shares', () => {
     expect(tree.children('n')).toEqual([])
     for (const id of ['k', 'o', 'b', 'c', 'x', 'y', 'z']) expect(tree.parentOf(tree.node(id)!)).toBeNull()
     expect(tree.parentOf(tree.node('d')!)).toBe('b')
-    expect(shownParent(tm, findTeamNode(tm, 'n')!)).toBe('f')
-    expect(childrenOf(tm, null).map((n) => n.id)).toEqual(tree.children(null).map((n) => n.id))
+    expect(tree.parentOf(findTeamNode(tm, 'n')!)).toBe('f')
+    expect(ownerTree(tm, TEAM).children(null).map((n) => n.id)).toEqual(tree.children(null).map((n) => n.id))
+    expect(noteTree(tm.noteTree!).children(null).map((n) => n.id)).toEqual(tree.children(null).map((n) => n.id))
   })
 
   test('the hover path, the search title and the list placement agree on a damaged tree', () => {
     const tm = damaged()
     const tree = teamTree(tm)
     for (const n of teamNodes(tm)) {
-      const path = nodePath(tm, n.id)
+      const path = tree.path(n.id)
       // Each step of the path is listed under the one before it, the first at the top level: where the list puts it.
       path.forEach((step, i) => expect(tree.parentOf(step)).toBe(i === 0 ? null : path[i - 1]!.id))
       expect(path.at(-1)).toBe(n)
-      expect(teamNotePath(tm, n.id)).toBe(path.map((x) => x.title).join(' › '))
+      expect(notePath(tm, TEAM, n.id)).toBe(path.map((x) => x.title).join(' › '))
     }
-    expect(teamNotePath(tm, 'k')).toBe('Under a note')
-    expect(teamNotePath(tm, 'w')).toBe('Z › W')
-    expect(teamNotesInDisplayOrder(tm).map((n) => n.id)).toEqual(['n', 'k', 'o', 'd', 'w'])
+    expect(notePath(tm, TEAM, 'k')).toBe('Under a note')
+    expect(notePath(tm, TEAM, 'w')).toBe('Z › W')
+    expect(notesInDisplayOrder(tree).map((n) => n.id)).toEqual(['n', 'k', 'o', 'd', 'w'])
   })
 
-  test('a large tree walks in well under a frame budget (one index per walk, not a scan per folder)', () => {
-    // ~1000 nodes in ~100 folders, nested three deep, each holding notes: the shape that took ~1 s per walk before.
-    const nodes: TeamNoteNode[] = []
+  /** ~1000 nodes in ~100 folders, nested three deep, each holding notes: the shape that took ~1 s per walk before. */
+  function largeTree(): NoteNode[] {
+    const nodes: NoteNode[] = []
     for (let f = 0; f < 100; f++) {
       const parent = f < 10 ? null : f < 40 ? `f${f % 10}` : `f${10 + (f % 30)}`
       nodes.push(node(`f${f}`, 'folder', `Folder ${f}`, parent, f))
       for (let i = 0; i < 9; i++) nodes.push(node(`f${f}n${i}`, 'note', `Note ${f}.${i}`, `f${f}`, 100 + i))
     }
-    const tm = team({ noteTree: nodes })
+    return nodes
+  }
+
+  test('a large tree walks in well under a frame budget (one index per walk, not a scan per folder)', () => {
+    const tm = team({ noteTree: largeTree() })
     const start = performance.now()
-    const order = teamNotesInDisplayOrder(tm)
+    const order = notesInDisplayOrder(teamTree(tm))
     const walkMs = performance.now() - start
     const t0 = performance.now()
     const cands = teamRefCandidates(tm, 'en-US')
@@ -256,58 +281,106 @@ describe('teamTree: one index every reader shares', () => {
     expect(walkMs).toBeLessThan(50)
     expect(candMs).toBeLessThan(50)
   })
+
+  test('a person tree is O(n): 900 notes in 100 folders walk under 50 ms', () => {
+    const p = person('p', 'Mei', { notePages: largeTree() })
+    const tm = team({ members: [p] })
+    const start = performance.now()
+    const order = notesInDisplayOrder(personTree(p))
+    const walkMs = performance.now() - start
+    const t0 = performance.now()
+    const cands = teamRefCandidates(tm, 'en-US')
+    const candMs = performance.now() - t0
+    expect(order).toHaveLength(900)
+    expect(cands.personNotes).toHaveLength(900)
+    expect(cands.personNotes[0]!.path).toBe('Mei › Folder 0 › Folder 10 › Folder 60 › Note 60.0')
+    expect(walkMs).toBeLessThan(50)
+    expect(candMs).toBeLessThan(50)
+  })
 })
 
 describe('person notes', () => {
-  test('addPersonNote appends with order = count and a fresh id', () => {
+  test('addNode on a person appends with order = count and a fresh id', () => {
     const p = person('p', 'Mei')
-    const a = addPersonNote(p, 'A')
-    const b = addPersonNote(p, 'B')
-    expect(a).toMatchObject({ title: 'A', body: '', order: 0 })
+    const a = addNode(p.notePages ??= [], 'note', 'A', null)
+    const b = addNode(p.notePages, 'note', 'B', null)
+    expect(a).toMatchObject({ kind: 'note', title: 'A', body: '', order: 0, parentId: null })
     expect(b.order).toBe(1)
     expect(a.id).not.toBe(b.id)
     expect(findPersonNote(p, a.id)).toBe(a)
-    expect(personNotes(p).map((n) => n.title)).toEqual(['A', 'B'])
+    expect(personTree(p).children(null).map((n) => n.title)).toEqual(['A', 'B'])
   })
 
-  test('placePersonNote renumbers 0..n-1', () => {
+  test('placeNode on a person renumbers 0..n-1', () => {
     const p = person('p', 'Mei')
-    const a = addPersonNote(p, 'A')
-    addPersonNote(p, 'B')
-    const c = addPersonNote(p, 'C')
-    placePersonNote(p, c.id, 0)
-    expect(personNotes(p).map((n) => n.title)).toEqual(['C', 'A', 'B'])
-    expect(personNotes(p).map((n) => n.order)).toEqual([0, 1, 2])
-    placePersonNote(p, a.id, 99)
-    expect(personNotes(p).map((n) => n.title)).toEqual(['C', 'B', 'A'])
-    placePersonNote(p, 'nope', 0)
-    expect(personNotes(p).map((n) => n.title)).toEqual(['C', 'B', 'A'])
+    const pages = (p.notePages ??= [])
+    const a = addNode(pages, 'note', 'A', null)
+    addNode(pages, 'note', 'B', null)
+    const c = addNode(pages, 'note', 'C', null)
+    placeNode(pages, c.id, null, 0)
+    expect(personTree(p).children(null).map((n) => n.title)).toEqual(['C', 'A', 'B'])
+    expect(personTree(p).children(null).map((n) => n.order)).toEqual([0, 1, 2])
+    placeNode(pages, a.id, null, 99)
+    expect(personTree(p).children(null).map((n) => n.title)).toEqual(['C', 'B', 'A'])
+    expect(placeNode(pages, 'nope', null, 0)).toBe(false)
+    expect(personTree(p).children(null).map((n) => n.title)).toEqual(['C', 'B', 'A'])
   })
 
-  test('removePersonNote unlinks pnote mentions in another person\'s note', () => {
+  test('a person tree nests folders like a team tree', () => {
+    const p = person('p', 'Mei Chen')
+    const tm = team({ members: [p] })
+    const f = addNode(p.notePages ??= [], 'folder', '1:1 prep', null)
+    const n = addNode(p.notePages, 'note', 'Q1', f.id)
+    const tree = personTree(p)
+    expect(tree.children(null).map((x) => x.id)).toEqual([f.id])
+    expect(tree.children(f.id).map((x) => x.id)).toEqual([n.id])
+    expect(notePath(tm, member('p'), n.id)).toBe('Mei Chen › 1:1 prep › Q1')
+    expect(notePath(tm, member('p'), 'gone')).toBe('')
+    expect(notePath(tm, member('nobody'), n.id)).toBe('')
+  })
+
+  test('removeNode unlinks pnote mentions in another person\'s note', () => {
     const mei = person('p1', 'Mei Chen')
     const lu = person('p2', 'Lu', { notes: 'talk about @[Career plan](pnote:PLACEHOLDER) and @[Mei Chen](person:p1)' })
     const tm = team({ members: [mei, lu] })
-    const page = addPersonNote(mei, 'Career plan')
+    const page = addNode(mei.notePages ??= [], 'note', 'Career plan', null)
     lu.notes = lu.notes.replace('PLACEHOLDER', page.id)
-    addPersonNote(mei, 'Keep')
-    removePersonNote(tm, mei, page.id)
+    addNode(mei.notePages, 'note', 'Keep', null)
+    expect(removeNode(tm, member('p1'), page.id)).toBe(1)
     expect(lu.notes).toBe('talk about ~Career plan~ and @[Mei Chen](person:p1)')
-    expect(personNotes(mei).map((n) => [n.title, n.order])).toEqual([['Keep', 0]])
+    expect(personTree(mei).children(null).map((n) => n.title)).toEqual(['Keep'])
   })
 
-  test('removePersonNote of an unknown id changes nothing', () => {
+  test('removeNode on a person folder unlinks every pnote inside it', () => {
+    const mei = person('p1', 'Mei Chen')
+    const tm = team({ members: [mei], noteTree: [node('t', 'note', 'Team page', null, 0, 'see @[Q1](pnote:PLACEHOLDER)')] })
+    const f = addNode(mei.notePages ??= [], 'folder', '1:1 prep', null)
+    const sub = addNode(mei.notePages, 'folder', 'Old', f.id)
+    const n = addNode(mei.notePages, 'note', 'Q1', sub.id)
+    const keep = addNode(mei.notePages, 'note', 'Keep', null)
+    tm.noteTree![0]!.body = tm.noteTree![0]!.body.replace('PLACEHOLDER', n.id)
+    expect(removeNode(tm, member('p1'), f.id)).toBe(1)
+    expect(tm.noteTree![0]!.body).toBe('see ~Q1~')
+    expect(mei.notePages).toEqual([keep])
+  })
+
+  test('removeNode of an unknown id, or of a missing person, changes nothing', () => {
     const mei = person('p1', 'Mei')
     const tm = team({ members: [mei] })
-    addPersonNote(mei, 'A')
-    removePersonNote(tm, mei, 'nope')
-    expect(personNotes(mei)).toHaveLength(1)
+    addNode(mei.notePages ??= [], 'note', 'A', null)
+    expect(removeNode(tm, member('p1'), 'nope')).toBe(0)
+    expect(removeNode(tm, member('nobody'), mei.notePages[0]!.id)).toBe(0)
+    expect(mei.notePages).toHaveLength(1)
   })
 
-  test('personNotePath is "Person › Note"', () => {
-    const p = person('p', 'Mei Chen')
-    const n = addPersonNote(p, 'Career plan')
-    expect(personNotePath(p, n)).toBe('Mei Chen › Career plan')
+  test('placeNode refuses a person folder into its own subtree', () => {
+    const p = person('p', 'Mei')
+    const pages = (p.notePages ??= [])
+    const f = addNode(pages, 'folder', 'F', null)
+    const inner = addNode(pages, 'folder', 'Inner', f.id)
+    const before = JSON.stringify(pages)
+    expect(placeNode(pages, f.id, inner.id, 0)).toBe(false)
+    expect(JSON.stringify(pages)).toBe(before)
   })
 })
 
@@ -315,7 +388,7 @@ describe('resolveNoteLoc', () => {
   function docWithNotes() {
     const doc = createEmptyDocument('en-US')
     const tm = createEmptyTeam('t1', 'Alpha', '🅰️', 'en-US')
-    tm.members.push(person('m1', 'Mei', { notePages: [{ id: 'a', title: 'Career plan', body: '', order: 0 }] }))
+    tm.members.push(person('m1', 'Mei', { notePages: [node('a', 'note', 'Career plan', null), node('pf', 'folder', '1:1 prep', null)] }))
     tm.noteTree = [node('f1', 'folder', 'Projects', null), node('n1', 'note', 'Q1 kickoff', 'f1')]
     doc.teams.push(tm)
     return doc
@@ -340,6 +413,11 @@ describe('resolveNoteLoc', () => {
   test('drops a folder id', () => {
     const doc = docWithNotes()
     expect(resolveNoteLoc(doc, gl('f1'))).toEqual(gl())
+  })
+
+  test('resolveNoteLoc sends a person ref naming a folder to Main', () => {
+    const doc = docWithNotes()
+    expect(resolveNoteLoc(doc, pl('pf')).ref).toEqual({ kind: 'person', personId: 'm1', group: 'members' })
   })
 
   test('the reserved Team notes id becomes the fixed note', () => {

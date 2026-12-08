@@ -4,7 +4,7 @@ import type { ChangeScope, Section } from './scope'
 import { formatDate, t, type Locale } from './i18n'
 import { refPattern, type RefKind } from './refs'
 import { parseImageLine } from './image-ref'
-import { TEAM_MAIN_NOTE, personNotes, personNotePath, teamNodes, teamNotesInDisplayOrder, teamTree } from './notes'
+import { TEAM_MAIN_NOTE, notePath, notesInDisplayOrder, personTree, teamNodes, teamTree, type NoteOwner } from './notes'
 
 export interface SearchResult {
   loc: { teamId: string; ref: ModuleRef }
@@ -177,14 +177,14 @@ function makeSnippet(stripped: string, positions: number[]): string {
 }
 
 export interface RefCandidate { id: string; title: string }
-/** A note a mention can name: `path` is what the picker shows beside the title ("Person › Note" for a person page, the folders above for a team note, '' for the fixed Team notes entry). */
+/** A note a mention can name: `path` is what the picker shows beside the title ("Person › Folder › Note" for a person note, the folders above for a team note, '' for the fixed Team notes entry). */
 export interface NoteRefCandidate { id: string; title: string; path: string; personId?: string; group?: 'stakeholders' | 'members' }
 export interface TeamRefCandidates {
   people: RefCandidate[]
   actionItems: RefCandidate[]
   milestones: RefCandidate[]
   risks: RefCandidate[]
-  /** The extra pages of every person (never "Main", which is the person's own mention). */
+  /** The extra notes of every person, in each one's list order (never "Main", which is the person's own mention; never a folder). */
   personNotes: NoteRefCandidate[]
   /** The fixed Team notes entry (`TEAM_MAIN_NOTE`) first, then every note of the tree; folders are never candidates. */
   teamNotes: NoteRefCandidate[]
@@ -194,20 +194,24 @@ export interface TeamRefCandidates {
 export function teamRefCandidates(team: Team | undefined, locale: Locale): TeamRefCandidates {
   if (!team) return { people: [], actionItems: [], milestones: [], risks: [], personNotes: [], teamNotes: [] }
   // One tree index for the whole build: the picker runs this on every keystroke, so a scan per folder or per note
-  // path (what childrenOf/nodePath do on their own) would make typing in a large tree lag.
+  // path (what a bare notePath builds on its own) would make typing in a large tree lag. Likewise one per person.
   const tree = teamTree(team)
   return {
     people: [...team.stakeholders, ...team.members].map((p): RefCandidate => ({ id: p.id, title: p.name })),
     actionItems: team.actionItems.map((i): RefCandidate => ({ id: i.id, title: i.summary })),
     milestones: team.milestones.map((m): RefCandidate => ({ id: m.id, title: m.title })),
     risks: team.risks.map((r): RefCandidate => ({ id: r.id, title: r.title })),
-    personNotes: (['stakeholders', 'members'] as const).flatMap((group) => team[group].flatMap((p) => personNotes(p).map((n): NoteRefCandidate => (
-      { id: n.id, title: n.title, path: personNotePath(p, n), personId: p.id, group }
-    )))),
+    personNotes: (['stakeholders', 'members'] as const).flatMap((group) => team[group].flatMap((p) => {
+      const owner: NoteOwner = { kind: 'person', teamId: team.id, personId: p.id, group }
+      const pTree = personTree(p)
+      return notesInDisplayOrder(pTree).map((n): NoteRefCandidate => (
+        { id: n.id, title: n.title, path: notePath(team, owner, n.id, pTree), personId: p.id, group }
+      ))
+    })),
     teamNotes: [
       { id: TEAM_MAIN_NOTE, title: t(locale, 'notes_team_main'), path: '' },
-      // In the side list's order, so the picker reads like the tree; the path is the shown one (notes.ts's TeamTree).
-      ...teamNotesInDisplayOrder(team, tree).map((n): NoteRefCandidate => (
+      // In the side list's order, so the picker reads like the tree; the path is the shown one (notes.ts's NoteTree).
+      ...notesInDisplayOrder(tree).map((n): NoteRefCandidate => (
         { id: n.id, title: n.title, path: tree.path(n.id).slice(0, -1).map((f) => f.title).join(' › ') }
       )),
     ],
@@ -234,9 +238,12 @@ function collectCandidates(team: Team, doc: Doc): Candidate[] {
   for (const group of ['stakeholders', 'members'] as const) {
     for (const person of team[group]) {
       out.push({ raw: `${person.name}\n${person.role}\n${person.notes}`, title: person.name, ref: { kind: 'person', personId: person.id, group } })
-      // Extra pages are fields of their own: a rename of the person only changes their title (the path), never their text.
-      for (const note of personNotes(person)) {
-        out.push({ raw: `${note.title}\n${note.body}`, title: personNotePath(person, note), ref: { kind: 'person', personId: person.id, group, noteId: note.id } })
+      // Extra notes are fields of their own: a rename of the person only changes their title (the path), never their
+      // text. Folders hold no text; one tree index for every note's path, as above.
+      const owner: NoteOwner = { kind: 'person', teamId: team.id, personId: person.id, group }
+      const pTree = personTree(person)
+      for (const note of notesInDisplayOrder(pTree)) {
+        out.push({ raw: `${note.title}\n${note.body}`, title: notePath(team, owner, note.id, pTree), ref: { kind: 'person', personId: person.id, group, noteId: note.id } })
       }
     }
   }

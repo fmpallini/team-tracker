@@ -6,7 +6,7 @@ import type { Doc, Loc, ModuleRef, Person, PersonNote, Team, TeamNoteNode } from
 import { currentLoc, lastLocForTeam, latestReachableIndex, locsConflict, navigateHistory, openLoc, pruneEmptyDailies, reachableHistory, sameLoc } from '../core/nav'
 import { isFavorite, toggleFavorite } from '../core/favorites'
 import { FIXED_MODULE_KEYS, titleFor } from '../core/module-items'
-import { childrenOf, findPersonNote, personNotes, resolveNoteLoc, teamTree } from '../core/notes'
+import { findPersonNote, personTree, resolveNoteLoc, teamTree } from '../core/notes'
 import { createPaneLayout, type PaneLayout } from '../core/pane-layout'
 import { t, todayIso, type Locale, type MsgKey } from '../core/i18n'
 import { createSearchIndex, type SearchIndex } from '../core/search'
@@ -407,14 +407,16 @@ function crumbsFor(doc: Doc, cur: Loc | null): Crumbs | null {
   if (ref.kind === 'person') {
     const person = team[ref.group].find((p) => p.id === ref.personId)
     if (!person) return null
-    const note = ref.noteId === undefined ? undefined : findPersonNote(person, ref.noteId)
+    const found = ref.noteId === undefined ? undefined : findPersonNote(person, ref.noteId)
+    // A folder is never open in a pane (resolveNoteLoc sends it to Main): the crumbs read Main, as the pane does.
+    const note = found?.kind === 'folder' ? undefined : found
     return { kind: 'person', teamId: cur.teamId, group: ref.group, person, note }
   }
   if (ref.kind !== 'general' || ref.noteId === undefined) return null
   const tree = teamTree(team)
   const node = tree.node(ref.noteId)
   if (!node || node.kind === 'folder') return null
-  // The folders the side list shows it under (core/notes.ts's TeamTree, one index for the whole path): a damaged
+  // The folders the side list shows it under (core/notes.ts's NoteTree, one index for the whole path): a damaged
   // parentId (missing, a note, a cycle) ends the path at the top level, as the list shows it.
   const folders = tree.path(node.id).slice(0, -1)
   return { kind: 'general', teamId: cur.teamId, team, node, folders }
@@ -1442,7 +1444,7 @@ ${t(lc, 'pane_history_hint')}`
   }
 
   /**
-   * A folder step's menu: the folder's sub-folders, then its notes, each in their manual order (childrenOf).
+   * A folder step's menu: the folder's sub-folders, then its notes, each in their manual order (NoteTree.children).
    * A sub-folder shows its own contents in the same place, a note opens, and the last item asks the team notes
    * module in this pane to reveal the folder in its side list (REVEAL_NOTE_FOLDER_EVENT). Read from the store
    * when opened, so it is never staler than the click.
@@ -1450,7 +1452,7 @@ ${t(lc, 'pane_history_hint')}`
   function openFolderMenu(idx: 0 | 1, teamId: string, folderId: string, x: number, y: number): void {
     const team = docFindTeam(store.doc, teamId)
     if (!team) return
-    const kids = childrenOf(team, folderId)
+    const kids = teamTree(team).children(folderId)
     const items: ContextMenuItem[] = [
       ...kids.filter((n) => n.kind === 'folder').map((f): ContextMenuItem => ({
         label: f.title, icon: icon('folder'), onClick: () => openFolderMenu(idx, teamId, f.id, x, y),
@@ -1485,11 +1487,11 @@ ${t(lc, 'pane_history_hint')}`
         ({ teamId, ref: noteId === undefined ? { kind: 'person', personId: person.id, group } : { kind: 'person', personId: person.id, group, noteId } })
       switchTo = [
         noteItem(t(lc, 'notes_person_main'), note === undefined, at()),
-        ...personNotes(person).map((n) => noteItem(n.title, n.id === note?.id, at(n.id))),
+        ...personTree(person).children(null).filter((n) => n.kind !== 'folder').map((n) => noteItem(n.title, n.id === note?.id, at(n.id))),
       ]
     } else {
       const parentId = crumbs.folders.at(-1)?.id ?? null
-      const siblings = childrenOf(crumbs.team, parentId).filter((n) => n.kind !== 'folder')
+      const siblings = teamTree(crumbs.team).children(parentId).filter((n) => n.kind !== 'folder')
       switchTo = [
         ...(parentId === null ? [noteItem(t(lc, 'notes_team_main'), false, { teamId, ref: { kind: 'general' } })] : []),
         ...siblings.map((n) => noteItem(n.title, n.id === crumbs.node.id, { teamId, ref: { kind: 'general', noteId: n.id } })),

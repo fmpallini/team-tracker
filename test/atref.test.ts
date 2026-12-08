@@ -679,7 +679,7 @@ describe('makeRefClickHandler', () => {
 
   test('pnote opens its owner at that note; tnote opens the team notes (main = no noteId); a dangling pnote does nothing', () => {
     const store = setupStore()
-    store.update((d) => { d.teams[0]!.members[0]!.notePages = [{ id: 'pn1', title: 'Plan', body: '', order: 0 }] })
+    store.update((d) => { d.teams[0]!.members[0]!.notePages = [{ id: 'pn1', kind: 'note', title: 'Plan', parentId: null, body: '', order: 0 }] })
     const pm = fakePM()
     const handler = makeRefClickHandler(store, pm, 0, 'pt-BR', 'T1')
 
@@ -697,7 +697,7 @@ describe('makeRefClickHandler', () => {
 
   test('pnote of a stakeholder opens the owner in the stakeholders group with noteId', () => {
     const store = setupStore()
-    store.update((d) => { d.teams[0]!.stakeholders[0]!.notePages = [{ id: 'pn9', title: 'Plan', body: '', order: 0 }] })
+    store.update((d) => { d.teams[0]!.stakeholders[0]!.notePages = [{ id: 'pn9', kind: 'note', title: 'Plan', parentId: null, body: '', order: 0 }] })
     const pm = fakePM()
     makeRefClickHandler(store, pm, 1, 'pt-BR', 'T1')({ kind: 'pnote', id: 'pn9' }, { secondary: false })
     expect(pm.calls).toEqual([{ idx: 1, loc: { teamId: 'T1', ref: { kind: 'person', personId: 'stk-1', group: 'stakeholders', noteId: 'pn9' } } }])
@@ -1120,7 +1120,7 @@ describe('makeRefLabelResolver', () => {
     const store = setupStore()
     store.update((d) => {
       const tm = d.teams[0]!
-      tm.stakeholders[0]!.notePages = [{ id: 'pn1', title: 'Career plan', body: '', order: 0 }]
+      tm.stakeholders[0]!.notePages = [{ id: 'pn1', kind: 'note', title: 'Career plan', parentId: null, body: '', order: 0 }]
       tm.noteTree = [
         { id: 'f1', kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' },
         { id: 'n1', kind: 'note', title: 'Q1 kickoff', parentId: 'f1', order: 0, body: '' },
@@ -1136,5 +1136,18 @@ describe('makeRefLabelResolver', () => {
     expect(resolve({ kind: 'tnote', id: 'c1' })).toEqual({ label: 'Loop', path: 'Loop' })
     expect(resolve({ kind: 'pnote', id: 'gone' })).toBeNull()
     expect(resolve({ kind: 'tnote', id: 'gone' })).toBeNull()
+  })
+
+  test('a person note in a folder hovers with the folder chain; a person folder resolves to nothing', () => {
+    const store = setupStore()
+    store.update((d) => {
+      d.teams[0]!.stakeholders[0]!.notePages = [
+        { id: 'pf', kind: 'folder', title: '1:1 prep', parentId: null, body: '', order: 0 },
+        { id: 'pq', kind: 'note', title: 'Q1', parentId: 'pf', body: '', order: 0 },
+      ]
+    })
+    const resolve = makeRefLabelResolver(store, 'T1')
+    expect(resolve({ kind: 'pnote', id: 'pq' })).toEqual({ label: 'Q1', path: 'Carla › 1:1 prep › Q1' })
+    expect(resolve({ kind: 'pnote', id: 'pf' })).toBeNull()
   })
 })

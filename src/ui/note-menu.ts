@@ -14,7 +14,7 @@ import type { Doc, Loc, Team } from '../core/types'
 import { findTeam as docFindTeam } from '../core/document'
 import { currentLoc, locsConflict } from '../core/nav'
 import { t, type Locale } from '../core/i18n'
-import { descendantIds, findPersonNote, findTeamNode, TEAM_MAIN_NOTE, teamTree } from '../core/notes'
+import { findPersonNote, findTeamNode, subtreeIds, TEAM_MAIN_NOTE, teamTree } from '../core/notes'
 import { duplicatePersonNote, duplicateTeamNode, transferPersonNote, transferTeamNode } from '../core/note-transfer'
 import { deleteWithUndo } from '../core/undo-delete'
 import type { ContextMenuItem } from './context-menu'
@@ -134,7 +134,7 @@ function optionsFor(ctx: ModuleCtx, target: NoteMenuTarget, id: string | null, m
     return (team) => personOptions(team, mode === 'move' && team.id === target.teamId ? target.personId : null)
   }
   const own = docFindTeam(ctx.store.doc, target.teamId)
-  const subtree = new Set(id !== null && own ? descendantIds(own, id) : [])
+  const subtree = new Set(id !== null && own ? subtreeIds(teamTree(own), id) : [])
   return (team) => folderOptions(ctx.locale, team, team.id === target.teamId ? subtree : new Set())
 }
 
@@ -223,7 +223,7 @@ export function leavePanesShowing(ctx: ModuleCtx, target: NoteMenuTarget, id: st
   flushAllEditors()
   const team = docFindTeam(store.doc, target.teamId)
   if (!team) return
-  const leaving = new Set(target.kind === 'person' ? [id] : descendantIds(team, id))
+  const leaving = new Set(target.kind === 'person' ? [id] : subtreeIds(teamTree(team), id))
   const fallback: Loc = target.kind === 'person'
     ? { teamId: target.teamId, ref: { kind: 'person', personId: target.personId, group: target.group } }
     : { teamId: target.teamId, ref: { kind: 'general' } }

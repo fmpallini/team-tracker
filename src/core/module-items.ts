@@ -7,7 +7,7 @@ import type { Doc, Loc, ModuleRef, Team } from './types'
 import { findTeam } from './document'
 import { t, todayIso, formatDateWithWeekday, type Locale, type MsgKey } from './i18n'
 
-import { findPersonNote, findTeamNode, personNotePath } from './notes'
+import { findPersonNote, findTeamNode, notePath } from './notes'
 
 /** Same item list feeds both the pane module dropdown and the Ctrl+Shift+K fast switch. */
 export interface ModuleItem {
@@ -70,7 +70,10 @@ export function titleFor(doc: Doc, loc: Loc, locale: Locale): string {
       const person = team?.[ref.group].find((p) => p.id === ref.personId)
       if (!person) return t(locale, 'module_person')
       const page = ref.noteId === undefined ? undefined : findPersonNote(person, ref.noteId)
-      return page ? personNotePath(person, page) : person.name
+      // Main, a folder or a dangling id: the person's name, as the general case gives a folder the bare title.
+      return team && page && page.kind !== 'folder'
+        ? notePath(team, { kind: 'person', teamId: loc.teamId, personId: person.id, group: ref.group }, page.id)
+        : person.name
     }
     case 'stakeholders':
       return t(locale, 'module_stakeholders')

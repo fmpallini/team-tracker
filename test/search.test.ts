@@ -617,7 +617,7 @@ describe('person extra notes and team notes', () => {
   function notesFixture(): Doc {
     const d = fixture()
     const t1 = d.teams[0]!
-    t1.members[0]!.notePages = [{ id: 'pn1', title: 'Career plan', body: 'wants to lead the zebra project', order: 0 }]
+    t1.members[0]!.notePages = [{ id: 'pn1', kind: 'note', title: 'Career plan', parentId: null, body: 'wants to lead the zebra project', order: 0 }]
     t1.noteTree = [
       { id: 'f1', kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' },
       { id: 'tn1', kind: 'note', title: 'Kickoff', parentId: 'f1', order: 0, body: 'agenda for the giraffe launch' },
@@ -704,6 +704,23 @@ describe('person extra notes and team notes', () => {
       { id: 'tn2', title: 'Loose', path: '' },
     ])
     expect(teamRefCandidates(d.teams[0]!, 'pt-BR').teamNotes[0]!.title).toBe('Notas do time')
+  })
+
+  test('person notes in folders: candidates in list order with the folder path, folders never offered or found', () => {
+    const d = notesFixture()
+    const ana = d.teams[0]!.members[0]!
+    ana.notePages!.push(
+      { id: 'pf', kind: 'folder', title: '1:1 prep', parentId: null, body: 'folder body zebra', order: 1 },
+      { id: 'pq', kind: 'note', title: 'Q1', parentId: 'pf', body: 'okapi notes', order: 0 },
+      { id: 'pt', kind: 'note', title: 'Top', parentId: null, body: '', order: 2 },
+    )
+    const c = teamRefCandidates(d.teams[0]!, 'en-US')
+    expect(c.personNotes.map((n) => [n.id, n.path])).toEqual([
+      ['pn1', 'Ana › Career plan'], ['pq', 'Ana › 1:1 prep › Q1'], ['pt', 'Ana › Top'],
+    ])
+    const hit = searchDocument(d, 'okapi', 't1')
+    expect(hit.map((r) => [r.title, r.loc.ref])).toEqual([['Ana › 1:1 prep › Q1', { kind: 'person', personId: 'p1', group: 'members', noteId: 'pq' }]])
+    expect(searchDocument(d, 'zebra', 't1').map((r) => r.loc.ref)).toEqual([{ kind: 'person', personId: 'p1', group: 'members', noteId: 'pn1' }])
   })
 
   test('teamRefCandidates lists team notes in tree display order, not stored order', () => {

@@ -569,19 +569,22 @@ describe('validateDoc', () => {
 
   it('validateDoc rejects a bad person note', () => {
     const d = goodDoc()
-    ;(d.teams as any)[0].members[0].notePages = [{ id: '', title: 'T', body: '', order: 0 }]
+    ;(d.teams as any)[0].members[0].notePages = [{ id: '', kind: 'note', title: 'T', parentId: null, body: '', order: 0 }]
     expect(validateDoc(d)).toBe('teams[0].members[0].notePages[0].id')
   })
 
   it('validateDoc checks the note pages of a stakeholder too', () => {
     const d = goodDoc()
-    ;(d.teams as any)[0].stakeholders[0].notePages = [{ id: 'n', title: 'T', body: 4, order: 0 }]
+    ;(d.teams as any)[0].stakeholders[0].notePages = [{ id: 'n', kind: 'note', title: 'T', parentId: null, body: 4, order: 0 }]
     expect(validateDoc(d)).toBe('teams[0].stakeholders[0].notePages[0].body')
   })
 
-  it('validateDoc accepts person note pages', () => {
+  it('validateDoc accepts person note pages, folders included', () => {
     const d = goodDoc()
-    ;(d.teams as any)[0].members[0].notePages = [{ id: 'n', title: 'T', body: 'b', order: 0 }]
+    ;(d.teams as any)[0].members[0].notePages = [
+      { id: 'f', kind: 'folder', title: 'F', parentId: null, body: '', order: 0 },
+      { id: 'n', kind: 'note', title: 'T', parentId: 'f', body: 'b', order: 0 },
+    ]
     expect(validateDoc(d)).toBeNull()
   })
 
@@ -863,6 +866,51 @@ describe('v20 → v21 migration (person note pages, team note tree)', () => {
 
   it('a new team has an empty noteTree', () => {
     expect(createEmptyTeam('t1', 'A', '', 'en-US').noteTree).toEqual([])
+  })
+})
+
+describe('schema 21 amended: person notes are tree nodes', () => {
+  /** A file a round-1 dev build wrote: schema 21, with person pages that carry no `kind` / `parentId`. */
+  const schema21Doc = (extra: { notePages: unknown[] }) => {
+    const d = createEmptyDocument('en-US') as any
+    const team = createEmptyTeam('t1', 'T', '🙂', 'en-US') as any
+    team.members.push({ id: 'p1', name: 'Ann', role: 'Dev', parentId: null, order: 0, notes: '', notePages: extra.notePages })
+    d.teams.push(team)
+    return JSON.parse(JSON.stringify(d))
+  }
+
+  it('a round-1 schema-21 file with flat notePages opens with every page a top-level note, order kept', () => {
+    const raw = schema21Doc({ notePages: [{ id: 'a', title: 'A', body: 'x', order: 1 }, { id: 'b', title: 'B', body: '', order: 0 }] })
+    const doc = migrate(raw)
+    expect(validateDoc(doc)).toBeNull()
+    expect(doc.teams[0]!.members[0]!.notePages).toEqual([
+      { id: 'a', title: 'A', body: 'x', order: 1, kind: 'note', parentId: null },
+      { id: 'b', title: 'B', body: '', order: 0, kind: 'note', parentId: null },
+    ])
+  })
+
+  it('the normalization keeps a node that already has a kind and a parent, and is idempotent', () => {
+    const pages = [{ id: 'f', kind: 'folder', title: 'F', parentId: null, order: 0, body: '' }, { id: 'n', kind: 'note', title: 'N', parentId: 'f', order: 0, body: '' }]
+    const doc = migrate(schema21Doc({ notePages: pages }))
+    expect(doc.teams[0]!.members[0]!.notePages).toEqual(pages)
+    expect(migrate(JSON.parse(JSON.stringify(doc)))).toEqual(doc)
+  })
+
+  it('leaves a non-object page for validation to reject', () => {
+    const doc = migrate(schema21Doc({ notePages: ['oops'] }))
+    expect(validateDoc(doc)).toBe('teams[0].members[0].notePages[0]')
+  })
+
+  it('tolerates the team-import shim (teams without member lists)', () => {
+    expect(() => migrateTeams<any>([{ id: 't1' }, 'odd', { id: 't2', members: ['x', { id: 'p' }] }], 21)).not.toThrow()
+  })
+
+  it('validateDoc requires kind and parentId on person notes after migrate', () => {
+    const doc = migrate(schema21Doc({ notePages: [{ id: 'a', title: 'A', body: '', order: 0, parentId: 5 }] }))
+    expect(validateDoc(doc)).toBe('teams[0].members[0].notePages[0].parentId')
+    const noKind = schema21Doc({ notePages: [{ id: 'a', title: 'A', body: '', order: 0, kind: 'note', parentId: null }] })
+    delete noKind.teams[0].members[0].notePages[0].kind
+    expect(validateDoc(noKind)).toBe('teams[0].members[0].notePages[0].kind')
   })
 })
 

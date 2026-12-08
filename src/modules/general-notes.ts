@@ -16,7 +16,7 @@ import { withDisposal } from './lifecycle'
 import { BACKLINK_SECTIONS } from '../core/search'
 import { createModuleBacklinksChip } from '../ui/backlinks-panel'
 import {
-  addTeamNode, descendantIds, findTeamNode, nodePath, placeTeamNode, removeTeamNode, resolveNoteLoc, shownParent, teamTree, TEAM_MAIN_NOTE,
+  addNode, ensureOwnerNodes, findTeamNode, placeNode, removeNode, resolveNoteLoc, subtreeIds, teamNodes, teamTree, TEAM_MAIN_NOTE, type NoteOwner,
 } from '../core/notes'
 import { createNotesList, rowsUnchangedBy, type NotesListRow } from '../ui/notes-list'
 import { leavePanesShowing, noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from '../ui/note-menu'
@@ -40,6 +40,8 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
   if (loc.ref.kind !== 'general') return // registered only for 'general'; defensive
   const teamId = loc.teamId
   const lc = ctx.locale
+  /** This team's note tree, as notes.ts names its owner (a team always has one: ensureOwnerNodes never fails for it). */
+  const owner: NoteOwner = { kind: 'team', teamId }
 
   function findTeam(): Team | undefined {
     return docFindTeam(ctx.store.doc, teamId)
@@ -158,7 +160,7 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
   function openAncestors(id: string, self = false): void {
     const tm = findTeam()
     if (!tm) return
-    const above = new Set(nodePath(tm, id).slice(0, self ? undefined : -1).map((n) => n.id))
+    const above = new Set(teamTree(tm).path(id).slice(0, self ? undefined : -1).map((n) => n.id))
     if (!collapsedFolders(ctx.store.doc).some((x) => above.has(x))) return
     ctx.store.updateNav((d) => { d.nav.collapsedNoteFolders = collapsedFolders(d).filter((x) => !above.has(x)) })
   }
@@ -172,7 +174,7 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     const node = selected !== null ? findTeamNode(tm, selected) : undefined
     if (node?.kind === 'folder') return node.id
     const current = findNote(tm)
-    return current ? shownParent(tm, current) : null
+    return current ? teamTree(tm).parentOf(current) : null
   }
 
   /** New note (opened at once) or New folder (revealed and focused, so a New note right after goes inside it). */
@@ -192,7 +194,7 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
           if (!tm) return
           // The folder may have gone while the dialog was open: the top level then.
           const parent = parentId !== null && findTeamNode(tm, parentId)?.kind === 'folder' ? parentId : null
-          created = addTeamNode(tm, kind, name, parent).id
+          created = addNode(ensureOwnerNodes(tm, owner)!, kind, name, parent).id
         }, { teamId })
         // null when the update was blocked (read-only tab) or the team is gone.
         if (created === null) return
@@ -233,7 +235,7 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     const tm = findTeam()
     const target = tm && findTeamNode(tm, id)
     if (!tm || !target) return
-    const doomed = descendantIds(tm, id)
+    const doomed = subtreeIds(teamTree(tm), id)
     leavePanesShowing(ctx, { kind: 'team', teamId, id }, id)
     // Still here on a doomed note: leavePanesShowing skipped this pane (the other one shows Team notes, or the
     // pane's nav did not name this note). Asking again keeps the refusal's own feedback, then the placeholder.
@@ -242,11 +244,11 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
       if (!torn) leave(t(lc, 'notes_note_gone'))
     }
     let removed = 0
-    // { teamId }: removeTeamNode also flattens the removed notes' tnote: mentions across the team (refs.ts), and
+    // { teamId }: removeNode also flattens the removed notes' tnote: mentions across the team (refs.ts), and
     // the deep team copy deleteInTeamWithUndo captures is what lets Undo put those mentions back.
     const offer = deleteInTeamWithUndo(ctx.store, teamId,
       (tm) => !!findTeamNode(tm, id),
-      (tm) => { removed = removeTeamNode(tm, id) },
+      (tm) => { removed = removeNode(tm, owner, id) },
       { teamId })
     const message = target.kind !== 'folder'
       ? t(lc, 'notes_deleted_toast')
@@ -264,7 +266,7 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
   if (noteId !== undefined) openAncestors(noteId)
 
   /** The folders the open note shows under, as ids ('' for Team notes): what the subscription compares to see it moved. */
-  const pathKey = (tm: Team): string => (noteId === undefined ? '' : nodePath(tm, noteId).slice(0, -1).map((n) => n.id).join('/'))
+  const pathKey = (tm: Team): string => (noteId === undefined ? '' : teamTree(tm).path(noteId).slice(0, -1).map((n) => n.id).join('/'))
   let shownPath = team ? pathKey(team) : ''
 
   const list = createNotesList({
@@ -281,11 +283,11 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     onMenu: (id, x, y) => {
       showContextMenu(x, y, noteMenuItems(ctx, { kind: 'team', teamId, id }, { rename: renameItem, delete: deleteItem }))
     },
-    // In-list reorder / re-parent: content, but no Undo (put back by hand). placeTeamNode refuses a cycle.
+    // In-list reorder / re-parent: content, but no Undo (put back by hand). placeNode refuses a cycle.
     onPlace: (id, parentId, index) => {
       ctx.store.update((d) => {
         const tm = docFindTeam(d, teamId)
-        if (tm) placeTeamNode(tm, id, parentId, index)
+        if (tm) placeNode(teamNodes(tm), id, parentId, index)
       }, { teamId })
     },
     onToggleFolder: toggleFolder,

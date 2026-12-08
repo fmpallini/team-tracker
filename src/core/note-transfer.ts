@@ -19,7 +19,7 @@
  *   just flattened, and the folders keep their open/closed state.
  */
 import type { Person, PersonNote, Team, TeamNoteNode } from './types'
-import { childrenOf, descendantIds, findPersonNote, findTeamNode, personNotes, placePersonNote, placeTeamNode, shownParent, teamNodes, TEAM_MAIN_NOTE } from './notes'
+import { findPersonNote, findTeamNode, personTree, placeNode, subtreeIds, teamNodes, teamTree, TEAM_MAIN_NOTE } from './notes'
 import { stripAllRefs, unlinkRefsInTeam } from './refs'
 
 const isFixed = (id: string | null): id is null | typeof TEAM_MAIN_NOTE => id === null || id === TEAM_MAIN_NOTE
@@ -29,6 +29,11 @@ const nextOrder = (items: readonly { order: number }[]): number => Math.max(item
 
 function findPerson(team: Team, personId: string): Person | undefined {
   return team.members.find((p) => p.id === personId) ?? team.stakeholders.find((p) => p.id === personId)
+}
+
+/** A new top-level note with a fresh id, not yet in any list. */
+function topLevelNote(title: string, body: string, order: number): PersonNote {
+  return { id: crypto.randomUUID(), kind: 'note', title, parentId: null, order, body }
 }
 
 // --- person notes -----------------------------------------------------------------------------------------
@@ -42,17 +47,17 @@ function findPerson(team: Team, personId: string): Person | undefined {
 export function duplicatePersonNote(_team: Team, p: Person, noteId: string | null, copySuffix: (t: string) => string, mainTitle: string): PersonNote {
   const pages = (p.notePages ??= [])
   if (isFixed(noteId)) {
-    const copy: PersonNote = { id: crypto.randomUUID(), title: mainTitle, body: p.notes, order: nextOrder(pages) }
+    const copy = topLevelNote(mainTitle, p.notes, nextOrder(pages))
     pages.push(copy)
-    placePersonNote(p, copy.id, 0)
+    placeNode(pages, copy.id, null, 0)
     return copy
   }
   const src = findPersonNote(p, noteId)
   if (!src) throw new Error(`duplicatePersonNote: no note ${noteId}`)
-  const at = personNotes(p).indexOf(src)
-  const copy: PersonNote = { id: crypto.randomUUID(), title: copySuffix(src.title), body: src.body, order: nextOrder(pages) }
+  const at = personTree(p).children(null).indexOf(src)
+  const copy = topLevelNote(copySuffix(src.title), src.body, nextOrder(pages))
   pages.push(copy)
-  placePersonNote(p, copy.id, at + 1)
+  placeNode(pages, copy.id, null, at + 1)
   return copy
 }
 
@@ -79,7 +84,7 @@ export function transferPersonNote(
     // "Copying Main from its own person is the same as Duplicate" (spec).
     if (srcPerson === dstPerson) { duplicatePersonNote(src, srcPerson, null, (t) => t, mainTitle); return }
     const pages = (dstPerson.notePages ??= [])
-    pages.push({ id: crypto.randomUUID(), title: mainTitle, body: sameTeam ? srcPerson.notes : stripAllRefs(srcPerson.notes), order: nextOrder(pages) })
+    pages.push(topLevelNote(mainTitle, sameTeam ? srcPerson.notes : stripAllRefs(srcPerson.notes), nextOrder(pages)))
     return
   }
   const note = findPersonNote(srcPerson, from.noteId)
@@ -87,8 +92,10 @@ export function transferPersonNote(
   if (mode === 'move') {
     if (srcPerson === dstPerson) return
     srcPerson.notePages!.splice(srcPerson.notePages!.indexOf(note), 1)
-    personNotes(srcPerson).forEach((n, i) => { n.order = i })
+    personTree(srcPerson).children(null).forEach((n, i) => { n.order = i })
     const pages = (dstPerson.notePages ??= [])
+    // Lands at the top level of the other person's list: a folder id of its old owner means nothing there.
+    note.parentId = null
     note.order = nextOrder(pages)
     if (!sameTeam) note.body = stripAllRefs(note.body)
     pages.push(note)
@@ -96,7 +103,7 @@ export function transferPersonNote(
     return
   }
   const pages = (dstPerson.notePages ??= [])
-  pages.push({ id: crypto.randomUUID(), title: note.title, body: sameTeam ? note.body : stripAllRefs(note.body), order: nextOrder(pages) })
+  pages.push(topLevelNote(note.title, sameTeam ? note.body : stripAllRefs(note.body), nextOrder(pages)))
 }
 
 // --- team tree --------------------------------------------------------------------------------------------
@@ -106,11 +113,12 @@ export function transferPersonNote(
  * copied parent, and the root's `parentId` is left for the caller to set. `body` passes each body through.
  */
 function cloneSubtree(team: Team, id: string, body: (b: string) => string): TeamNoteNode[] {
-  const ids = descendantIds(team, id)
+  const tree = teamTree(team)
+  const ids = subtreeIds(tree, id)
   const newId = new Map(ids.map((old) => [old, crypto.randomUUID()]))
   return ids.map((old) => {
-    const n = findTeamNode(team, old)!
-    // descendantIds walks childrenOf, so every node below the root sits under its raw parentId, which is in the set.
+    const n = tree.node(old)!
+    // subtreeIds walks the tree's children, so every node below the root sits under its raw parentId, which is in the set.
     const parentId = old === id ? n.parentId : newId.get(n.parentId!) ?? null
     return { ...n, id: newId.get(old)!, parentId, body: body(n.body) }
   })
@@ -120,7 +128,7 @@ function cloneSubtree(team: Team, id: string, body: (b: string) => string): Team
 function appendSubtree(team: Team, nodes: TeamNoteNode[], parentId: string | null): void {
   const root = nodes[0]!
   root.parentId = parentId
-  root.order = nextOrder(childrenOf(team, parentId))
+  root.order = nextOrder(teamTree(team).children(parentId))
   ;(team.noteTree ??= []).push(...nodes)
 }
 
@@ -139,23 +147,24 @@ export function duplicateTeamNode(team: Team, id: string, copySuffix: (t: string
   if (id === TEAM_MAIN_NOTE) {
     const copy = teamMainCopy(team, mainTitle, (b) => b)
     appendSubtree(team, [copy], null)
-    placeTeamNode(team, copy.id, null, 0)
+    placeNode(teamNodes(team), copy.id, null, 0)
     return copy
   }
   const src = findTeamNode(team, id)
   if (!src) throw new Error(`duplicateTeamNode: no node ${id}`)
-  const parent = shownParent(team, src)
-  const at = childrenOf(team, parent).indexOf(src)
+  const tree = teamTree(team)
+  const parent = tree.parentOf(src)
+  const at = tree.children(parent).indexOf(src)
   const nodes = cloneSubtree(team, id, (b) => b)
   nodes[0]!.title = copySuffix(src.title)
   appendSubtree(team, nodes, parent)
-  placeTeamNode(team, nodes[0]!.id, parent, at + 1)
+  placeNode(teamNodes(team), nodes[0]!.id, parent, at + 1)
   return nodes[0]!
 }
 
 /**
  * Copies or moves node `from.id` (TEAM_MAIN_NOTE = Team notes, copy only) to the end of `to.parentId` (null = top
- * level) in any team. A move within the team re-parents in place (placeTeamNode), so it refuses the node's own
+ * level) in any team. A move within the team re-parents in place (placeNode), so it refuses the node's own
  * subtree as a target; a copy or a move into another team carries the whole subtree. Copying Team notes to its
  * own team's top level is a Duplicate. A missing team, node or target folder changes nothing.
  */
@@ -188,18 +197,19 @@ export function transferTeamNode(
     return
   }
   if (sameTeam) {
-    placeTeamNode(src, from.id, to.parentId, Number.MAX_SAFE_INTEGER) // refuses the node's own subtree
+    placeNode(teamNodes(src), from.id, to.parentId, Number.MAX_SAFE_INTEGER) // refuses the node's own subtree
     return
   }
-  const ids = descendantIds(src, from.id)
+  const srcTree = teamTree(src)
+  const ids = subtreeIds(srcTree, from.id)
   const moving = new Set(ids)
-  const nodes = ids.map((id) => findTeamNode(src, id)!)
+  const nodes = ids.map((id) => srcTree.node(id)!)
   const titles = new Map(nodes.filter((n) => n.kind !== 'folder').map((n) => [n.id, n.title]))
-  const parent = shownParent(src, node)
+  const parent = srcTree.parentOf(node)
   // In place: callers may hold the array.
-  const tree = teamNodes(src)
-  for (let i = tree.length - 1; i >= 0; i--) if (moving.has(tree[i]!.id)) tree.splice(i, 1)
-  childrenOf(src, parent).forEach((n, i) => { n.order = i })
+  const all = teamNodes(src)
+  for (let i = all.length - 1; i >= 0; i--) if (moving.has(all[i]!.id)) all.splice(i, 1)
+  teamTree(src).children(parent).forEach((n, i) => { n.order = i })
   for (const n of nodes) n.body = stripAllRefs(n.body)
   appendSubtree(dst, nodes, to.parentId)
   unlinkRefsInTeam(src, 'tnote', titles)

@@ -23,7 +23,9 @@ import { buildOneOnOne } from '../core/one-on-one'
 import { effectiveCadenceDays, isIsoDate, oneOnOneOverdueDays } from '../core/cadence'
 import { diffDays } from '../core/date'
 import { isOneOnOneCandidate } from '../core/templates'
-import { addPersonNote, findPersonNote, personNotes, placePersonNote, removePersonNote, resolveNoteLoc } from '../core/notes'
+import {
+  addNode, ensureOwnerNodes, findNode, findPersonNote, ownerNodes, personTree, placeNode, removeNode, resolveNoteLoc, type NoteOwner,
+} from '../core/notes'
 import { createNotesList, rowsUnchangedBy, type NotesListRow } from '../ui/notes-list'
 import { leavePanesShowing, noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from '../ui/note-menu'
 import { openNoteNameModal } from '../ui/note-name-modal'
@@ -39,6 +41,8 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
   const { personId, group } = loc.ref
   const teamId = loc.teamId
   const lc = ctx.locale
+  /** This person's note tree, as notes.ts names its owner. */
+  const owner: NoteOwner = { kind: 'person', teamId, personId, group }
 
   function findTeam(): Team | undefined {
     return docFindTeam(ctx.store.doc, teamId)
@@ -59,7 +63,9 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
   }
   // undefined = Main (`person.notes`). ui/panes.ts's renderBody resolves a stale noteId before mounting, so a
   // missing note here only comes from a caller that skipped it; Main is what that loc resolves to anyway.
-  const noteId = loc.ref.noteId !== undefined && findPersonNote(person, loc.ref.noteId) ? loc.ref.noteId : undefined
+  // A folder is never open in the editor either (resolveNoteLoc sends it to Main too).
+  const requested = loc.ref.noteId === undefined ? undefined : findPersonNote(person, loc.ref.noteId)
+  const noteId = requested && requested.kind !== 'folder' ? requested.id : undefined
   const isMain = noteId === undefined
   /** This person's note `id` (undefined = Main) as a loc. */
   function locFor(id: string | undefined): Loc {
@@ -286,7 +292,8 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     if (!p) return []
     return [
       { id: MAIN_ROW, kind: 'main', title: t(lc, 'notes_person_main'), depth: 0, badge: t(lc, 'notes_person_main_badge') },
-      ...personNotes(p).map((n): NotesListRow => ({ id: n.id, kind: 'note', title: n.title, depth: 0 })),
+      // Flat for now: the top level of the person's tree (every page a dev build wrote is a top-level note).
+      ...personTree(p).children(null).map((n): NotesListRow => ({ id: n.id, kind: 'note', title: n.title, depth: 0 })),
     ]
   }
 
@@ -309,8 +316,9 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
         if (torn) return
         let created: string | null = null
         ctx.store.update((d) => {
-          const p = docFindTeam(d, teamId)?.[group].find((pp) => pp.id === personId)
-          if (p) created = addPersonNote(p, name).id
+          const tm = docFindTeam(d, teamId)
+          const nodes = tm && ensureOwnerNodes(tm, owner)
+          if (nodes) created = addNode(nodes, 'note', name, null).id
         }, { teamId })
         // null when the update was blocked (read-only tab) or the person is gone.
         if (created !== null) ctx.pm.openInPane(ctx.paneIdx, locFor(created))
@@ -366,17 +374,11 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
       ctx.pm.openInPane(ctx.paneIdx, locFor(undefined))
       if (!torn) leave(t(lc, 'notes_note_gone'))
     }
-    // { teamId }: removePersonNote also flattens this note's pnote: mentions across the team (refs.ts), and
+    // { teamId }: removeNode also flattens this note's pnote: mentions across the team (refs.ts), and
     // the deep team copy deleteInTeamWithUndo captures is what lets Undo put those mentions back.
     const offer = deleteInTeamWithUndo(ctx.store, teamId,
-      (tm) => {
-        const p = tm[group].find((pp) => pp.id === personId)
-        return !!p && !!findPersonNote(p, id)
-      },
-      (tm) => {
-        const p = tm[group].find((pp) => pp.id === personId)
-        if (p) removePersonNote(tm, p, id)
-      },
+      (tm) => !!findNode(ownerNodes(tm, owner), id),
+      (tm) => { removeNode(tm, owner, id) },
       { teamId })
     offerUndoToast(ctx.store, lc, t(lc, 'notes_deleted_toast'), offer)
   }
@@ -398,8 +400,9 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     // In-list reorder: content, but no Undo (an add/reorder is put back by hand).
     onPlace: (id, _parentId, index) => {
       ctx.store.update((d) => {
-        const p = docFindTeam(d, teamId)?.[group].find((pp) => pp.id === personId)
-        if (p) placePersonNote(p, id, index)
+        const tm = docFindTeam(d, teamId)
+        const nodes = tm && ownerNodes(tm, owner)
+        if (nodes) placeNode(nodes, id, null, index)
       }, { teamId })
     },
     onToggleFolder: () => {}, // a person's list is flat: no folders

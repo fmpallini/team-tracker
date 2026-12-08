@@ -8,7 +8,7 @@ import { parseRef, refTooltip, type RefInfo, type LabelResolver } from '../core/
 import { t, todayIso, formatDateWithWeekday, parseLocaleDate, type Locale } from '../core/i18n'
 import { normalize, type RefCandidate, type NoteRefCandidate, type TeamRefCandidates } from '../core/search'
 import { REF_KINDS } from '../core/refs'
-import { TEAM_MAIN_NOTE, personNotePath, teamNotePath, findTeamNode } from '../core/notes'
+import { TEAM_MAIN_NOTE, notePath, findPersonNote, findTeamNode } from '../core/notes'
 import { addDaysIso } from '../core/date'
 import { matchRelativeWeekdays } from '../core/relative-date'
 import type { Store } from '../core/store'
@@ -449,10 +449,14 @@ export function makeRefLabelResolver(store: Store, teamId: string): LabelResolve
         return r ? { label: r.title } : null
       }
       case 'pnote': {
-        // Tooltip path: Person › Note.
-        for (const owner of [...team.stakeholders, ...team.members]) {
-          const page = owner.notePages?.find((n) => n.id === target.id)
-          if (page) return { label: page.title, path: personNotePath(owner, page) }
+        // Tooltip path: Person › the folders above, outermost first › Note. A folder is never a mention target.
+        for (const group of ['stakeholders', 'members'] as const) {
+          for (const owner of team[group]) {
+            const page = findPersonNote(owner, target.id)
+            if (!page) continue
+            if (page.kind === 'folder') return null
+            return { label: page.title, path: notePath(team, { kind: 'person', teamId: team.id, personId: owner.id, group }, page.id) }
+          }
         }
         return null
       }
@@ -461,7 +465,7 @@ export function makeRefLabelResolver(store: Store, teamId: string): LabelResolve
         const node = findTeamNode(team, target.id)
         if (!node || node.kind === 'folder') return null
         // Tooltip path: the folders above, outermost first (cycle-safe: a hand-edited file may loop).
-        return { label: node.title, path: teamNotePath(team, node.id) }
+        return { label: node.title, path: notePath(team, { kind: 'team', teamId: team.id }, node.id) }
       }
     }
   }

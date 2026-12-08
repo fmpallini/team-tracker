@@ -30,19 +30,27 @@ export interface Prefs {
   /** The template the 1:1 flow inserts; null when none is set. */
   oneOnOneTemplateId: string | null
 }
-/** One extra note page of a person (schema 21). `Person.notes` stays the fixed first page, shown as "Main". */
-export interface PersonNote { id: string; title: string; body: string; order: number }
-/** A node of a team's note tree (schema 21): a folder holding nodes, or a note. `Team.generalNotes` stays the fixed "Team notes" note. */
-export interface TeamNoteNode {
+/**
+ * A node of a note tree (schema 21), one shape for both owners: a person's `notePages` and a team's `noteTree`.
+ * A folder holding nodes, or a note. The owner's fixed note (`Person.notes` = "Main", `Team.generalNotes` =
+ * "Team notes") is never a node.
+ */
+export interface NoteNode {
   id: string; kind: 'folder' | 'note'; title: string
-  /** null = top level. A folder only ever holds other nodes; a note's `body` is its text, a folder's stays ''. */
-  parentId: string | null; order: number; body: string
+  /** A folder id in the same owner's list, or null = top level. A folder only ever holds other nodes; a note's `body` is its text, a folder's stays ''. */
+  parentId: string | null
+  /** Among siblings: folders and notes share one manual order. */
+  order: number; body: string
 }
+/** A node of a person's note tree (`Person.notePages`). */
+export type PersonNote = NoteNode
+/** A node of a team's note tree (`Team.noteTree`). */
+export type TeamNoteNode = NoteNode
 export interface Person {
   id: string; name: string; role: string
   parentId: string | null; order: number; notes: string
-  /** Extra note pages beside `notes` (Main), schema 21. Absent means none. */
-  notePages?: PersonNote[]
+  /** Folders and notes beside `notes` (Main), schema 21. Absent means none. */
+  notePages?: NoteNode[]
   /** Date of the last 1:1, ISO `YYYY-MM-DD`. */
   lastOneOnOne?: string
   /** This person's own 1:1 cadence in days: absent means the group default, null means none. */
@@ -78,7 +86,7 @@ export interface Team {
   actionColumns?: ActionColumn[]
   generalNotes?: string
   /** Notes and folders beside `generalNotes` (Team notes), schema 21. Absent means none. */
-  noteTree?: TeamNoteNode[]
+  noteTree?: NoteNode[]
 }
 export interface Template {
   id: string; name: string

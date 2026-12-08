@@ -10,7 +10,7 @@ import { renderDailyNotes } from '../src/modules/daily-notes'
 import type { Loc } from '../src/core/types'
 import { collectDueItems } from '../src/core/due'
 import { NOTE_ACTION_EVENT } from '../src/ui/note-menu'
-import { childrenOf, teamNotePath } from '../src/core/notes'
+import { notePath, teamTree } from '../src/core/notes'
 
 // Passed through unchanged, only wrapped so the due-dot tests can count how often the bar recomputes its due state.
 vi.mock('../src/core/due', async (importOriginal) => {
@@ -756,7 +756,7 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
         const tm = d.teams[0]!
         tm.members.push({
           id: 'p1', name: 'Ana', role: '', parentId: null, order: 0, notes: '',
-          notePages: [{ id: 'pn2', title: 'Feedback', body: '', order: 1 }, { id: 'pn1', title: 'Career plan', body: '', order: 0 }],
+          notePages: [{ id: 'pn2', kind: 'note', title: 'Feedback', parentId: null, body: '', order: 1 }, { id: 'pn1', kind: 'note', title: 'Career plan', parentId: null, body: '', order: 0 }],
         })
         tm.noteTree = [
           { id: 'f1', kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' },
@@ -868,7 +868,7 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       store.update((d) => {
         const copy = structuredClone(d.teams[0]!)
         copy.noteTree!.push({ id: 'back', kind: 'note', title: 'Restored', parentId: null, order: 2, body: '' })
-        copy.members[0]!.notePages!.push({ id: 'pn3', title: 'Restored page', body: '', order: 2 })
+        copy.members[0]!.notePages!.push({ id: 'pn3', kind: 'note', title: 'Restored page', parentId: null, body: '', order: 2 })
         d.teams[0] = copy
       }, { teamId: 'T1' })
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
@@ -877,7 +877,7 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1', noteId: 'pn1' } })
       store.update((d) => {
         const copy = structuredClone(d.teams[0]!)
-        copy.members[0]!.notePages!.push({ id: 'pn4', title: 'Another', body: '', order: 3 })
+        copy.members[0]!.notePages!.push({ id: 'pn4', kind: 'note', title: 'Another', parentId: null, body: '', order: 3 })
         d.teams[0] = copy
       }, { teamId: 'T1' })
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
@@ -956,13 +956,13 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       const tm = store.doc.teams[0]!
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'w' } })
       expect(Array.from(child().querySelectorAll('.tt-pane-crumb-folder')).map((b) => b.textContent)).toEqual(['Z'])
-      expect(teamNotePath(tm, 'w')).toBe('Z › W')
-      expect(childrenOf(tm, 'z').map((n) => n.id)).toEqual(['w'])
-      expect(childrenOf(tm, null).map((n) => n.id)).toContain('z')
+      expect(notePath(tm, { kind: 'team', teamId: tm.id }, 'w')).toBe('Z › W')
+      expect(teamTree(tm).children('z').map((n) => n.id)).toEqual(['w'])
+      expect(teamTree(tm).children(null).map((n) => n.id)).toContain('z')
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'k' } })
       expect(child().querySelectorAll('.tt-pane-crumb-folder')).toHaveLength(0)
-      expect(teamNotePath(tm, 'k')).toBe('K')
-      expect(childrenOf(tm, null).map((n) => n.id)).toContain('k')
+      expect(notePath(tm, { kind: 'team', teamId: tm.id }, 'k')).toBe('K')
+      expect(teamTree(tm).children(null).map((n) => n.id)).toContain('k')
     })
 
     test('folder step menu lists sub-folders before notes and ends with Reveal in list', () => {
@@ -2502,7 +2502,7 @@ describe('stale note locations', () => {
     store.update((d) => {
       d.nav.activeTeamId = 'T1'
       const tm = d.teams[0]!
-      tm.members.push({ id: 'm1', name: 'Mei', role: '', parentId: null, order: 0, notes: '', notePages: [{ id: 'a', title: 'Career plan', body: '', order: 0 }] })
+      tm.members.push({ id: 'm1', name: 'Mei', role: '', parentId: null, order: 0, notes: '', notePages: [{ id: 'a', kind: 'note', title: 'Career plan', parentId: null, body: '', order: 0 }] })
       tm.noteTree = [{ id: 'n1', kind: 'note', title: 'Q1 kickoff', parentId: null, order: 0, body: '' }]
     })
     const seen: Loc[] = []
@@ -2533,7 +2533,7 @@ describe('stale note locations', () => {
 
   test('two different notes of one person may sit in both panes; the same note is refused', () => {
     const { store, pm } = withNotes()
-    store.update((d) => { d.teams[0]!.members[0]!.notePages!.push({ id: 'b', title: 'Goals', body: '', order: 1 }) })
+    store.update((d) => { d.teams[0]!.members[0]!.notePages!.push({ id: 'b', kind: 'note', title: 'Goals', parentId: null, body: '', order: 1 }) })
     pm.toggleSplit()
     const at = (noteId: string): Loc => ({ teamId: 'T1', ref: { kind: 'person', personId: 'm1', group: 'members', noteId } })
     pm.openInPane(0, at('a'))

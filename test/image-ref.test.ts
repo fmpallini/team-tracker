@@ -52,7 +52,7 @@ describe('image refs', () => {
   it('collectImageRefs sees images in person extra notes and team notes', () => {
     const doc = createEmptyDocument('en-US')
     const team = createEmptyTeam('T1', 'Team', '', 'en-US')
-    team.members.push({ id: 'p1', name: 'Ana', role: '', parentId: null, order: 0, notes: '', notePages: [{ id: 'pn1', title: 'Plan', body: ref(A), order: 0 }] })
+    team.members.push({ id: 'p1', name: 'Ana', role: '', parentId: null, order: 0, notes: '', notePages: [{ id: 'pn1', kind: 'note', title: 'Plan', parentId: null, body: ref(A), order: 0 }] })
     team.noteTree = [
       { id: 'f1', kind: 'folder', title: 'Dir', parentId: null, order: 0, body: '' },
       { id: 'n1', kind: 'note', title: 'Kickoff', parentId: 'f1', order: 0, body: ref(B) },

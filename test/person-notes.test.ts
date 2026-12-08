@@ -8,7 +8,7 @@ import { todayIso } from '../src/core/i18n'
 import { addDaysIso } from '../src/core/date'
 import { setEditorsReadOnly } from '../src/ui/editor'
 import { disposeContainer } from '../src/modules/lifecycle'
-import { removePersonNote, resolveNoteLoc } from '../src/core/notes'
+import { removeNode, resolveNoteLoc } from '../src/core/notes'
 import { NOTE_ACTION_EVENT } from '../src/ui/note-menu'
 
 function fakePM(): PaneManager & { calls: { idx: 0 | 1; loc: Loc; secondary?: boolean }[] } {
@@ -715,7 +715,7 @@ describe('several notes per person', () => {
     return makeTeam({
       members: [{
         id: 'mem-1', name: 'Bruno', role: 'Dev', parentId: null, order: 0, notes: '- [ ] a',
-        notePages: [{ id: 'n1', title: 'Career plan', body: 'career body', order: 0 }],
+        notePages: [{ id: 'n1', kind: 'note', title: 'Career plan', parentId: null, body: 'career body', order: 0 }],
       }],
       dailyNotes: { '2026-12-01': 'See @[Career plan](pnote:n1)' },
     })
@@ -834,7 +834,7 @@ describe('several notes per person', () => {
 
     store.update((d) => {
       const tm = d.teams[0]!
-      removePersonNote(tm, tm.members[0]!, 'n1')
+      removeNode(tm, { kind: 'person', teamId: tm.id, personId: tm.members[0]!.id, group: 'members' }, 'n1')
     }, { teamId: 'T1' })
 
     expect(pm.calls.map((c) => c.loc)).toEqual([MAIN_LOC])
@@ -852,7 +852,7 @@ describe('several notes per person', () => {
 
     store.update((d) => {
       const tm = d.teams[0]!
-      removePersonNote(tm, tm.members[0]!, 'n1')
+      removeNode(tm, { kind: 'person', teamId: tm.id, personId: tm.members[0]!.id, group: 'members' }, 'n1')
     }, { teamId: 'T1' })
 
     expect(pm.calls.map((c) => c.loc)).toEqual([MAIN_LOC])

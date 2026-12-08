@@ -243,12 +243,12 @@ describe('buildSwitcher notes', () => {
     const doc = twoTeamDoc()
     const [a, b] = doc.teams as [Doc['teams'][number], Doc['teams'][number]]
     a.stakeholders[0]!.name = 'Mei Chen'
-    a.stakeholders[0]!.notePages = [{ id: 'n-career', title: 'Career plan', body: '', order: 0 }]
+    a.stakeholders[0]!.notePages = [{ id: 'n-career', kind: 'note', title: 'Career plan', parentId: null, body: '', order: 0 }]
     a.noteTree = [
       { id: 'f-plan', kind: 'folder', title: 'Planning', parentId: null, order: 0, body: '' },
       { id: 'n-kick', kind: 'note', title: 'Q1 kickoff', parentId: 'f-plan', order: 0, body: '' },
     ]
-    b.members[0]!.notePages = [{ id: 'n-jcareer', title: 'Career notes', body: '', order: 0 }]
+    b.members[0]!.notePages = [{ id: 'n-jcareer', kind: 'note', title: 'Career notes', parentId: null, body: '', order: 0 }]
     b.noteTree = [{ id: 'n-road', kind: 'note', title: 'Career roadmap', parentId: null, order: 0, body: '' }]
     return doc
   }

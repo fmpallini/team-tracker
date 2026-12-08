@@ -153,7 +153,7 @@ describe('unlinkRefsInTeam', () => {
 
   test('unlinkRefsInTeam sweeps notePages and noteTree bodies', () => {
     const tm = team()
-    tm.members[0]!.notePages = [{ id: 'pn1', title: 'Plan', body: 'see @[X](risk:r1)', order: 0 }]
+    tm.members[0]!.notePages = [{ id: 'pn1', kind: 'note', title: 'Plan', parentId: null, body: 'see @[X](risk:r1)', order: 0 }]
     tm.noteTree = [{ id: 'n1', kind: 'note', title: 'Kickoff', parentId: null, order: 0, body: 'also @[X](risk:r1)' }]
     unlinkRefsInTeam(tm, 'risk', new Map([['r1', 'X']]))
     expect(tm.members[0]!.notePages[0]!.body).toBe('see ~X~')

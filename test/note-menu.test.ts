@@ -7,7 +7,7 @@ import { flushAllEditors } from '../src/ui/editor'
 import { currentLoc } from '../src/core/nav'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
-import { childrenOf, findTeamNode } from '../src/core/notes'
+import { findTeamNode, teamTree } from '../src/core/notes'
 import { showContextMenu } from '../src/ui/context-menu'
 import type { ModuleCtx, PaneManager } from '../src/ui/panes'
 import type { Loc, Person, Team, TeamNoteNode } from '../src/core/types'
@@ -68,7 +68,7 @@ function peopleTeams(): Team[] {
   return [
     team('T1', 'Alpha', {
       members: [
-        person('p1', 'Ana', 'Dev', { notes: 'main', notePages: [{ id: 'n1', title: 'Career', body: 'ask @[Bruno](person:p2)', order: 0 }] }),
+        person('p1', 'Ana', 'Dev', { notes: 'main', notePages: [{ id: 'n1', kind: 'note', title: 'Career', parentId: null, body: 'ask @[Bruno](person:p2)', order: 0 }] }),
         person('p2', 'Bruno', 'QA', { notes: 'see @[Career](pnote:n1)' }),
       ],
       stakeholders: [person('s1', 'Sam', '')],
@@ -229,7 +229,7 @@ describe('team notes', () => {
     modalButton('Move').click()
     const [t1, t2] = store.doc.teams
     expect(findTeamNode(t1!, 'f')).toBeUndefined()
-    expect(childrenOf(t2!, 'h').map((n) => n.title)).toEqual(['Projects'])
+    expect(teamTree(t2!).children('h').map((n) => n.title)).toEqual(['Projects'])
     expect(findTeamNode(t1!, 'other')!.body).toBe('links ~Kickoff~')
     expect(t1!.dailyNotes['2026-12-01']).toBe('kick ~Kickoff~')
     expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Moved to Beta › Inbox')
@@ -261,9 +261,9 @@ describe('team notes', () => {
     const { store, ctx } = setup(...treeTeams())
     open(noteMenuItems(ctx, { kind: 'team', teamId: 'T1', id: 'f' }))
     clickMenu('Duplicate')
-    const top = childrenOf(store.doc.teams[0]!, null)
+    const top = teamTree(store.doc.teams[0]!).children(null)
     expect(top.map((n) => n.title)).toEqual(['Projects', 'Projects (copy)', 'Archive', 'Other'])
-    expect(childrenOf(store.doc.teams[0]!, top[1]!.id).map((n) => n.title)).toEqual(['Ingress'])
+    expect(teamTree(store.doc.teams[0]!).children(top[1]!.id).map((n) => n.title)).toEqual(['Ingress'])
   })
 
   test('copying Team notes to the top level of another team lands an ordinary note titled Team notes', () => {
@@ -273,7 +273,7 @@ describe('team notes', () => {
     clickMenu('Copy to…')
     pick('T2', selects()[1]!.options[0]!.value)
     modalButton('Copy').click()
-    expect(childrenOf(store.doc.teams[1]!, null).map((n) => [n.title, n.body])).toEqual([['Inbox', ''], ['Team notes', 'team text']])
+    expect(teamTree(store.doc.teams[1]!).children(null).map((n) => [n.title, n.body])).toEqual([['Inbox', ''], ['Team notes', 'team text']])
     expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Copied to Beta')
   })
 })
@@ -330,7 +330,7 @@ describe('split view: a pane on a leaving note goes first, so the Undo relinks i
       team('T1', 'Alpha', {
         members: [person('p1', 'Ana', '', {
           notes: 'See @[Career plan](pnote:n1)',
-          notePages: [{ id: 'n1', title: 'Career plan', body: 'grow', order: 0 }, { id: 'n2', title: 'Goals', body: '', order: 1 }],
+          notePages: [{ id: 'n1', kind: 'note', title: 'Career plan', parentId: null, body: 'grow', order: 0 }, { id: 'n2', kind: 'note', title: 'Goals', parentId: null, body: '', order: 1 }],
         })],
       }),
       team('T2', 'Beta', { members: [person('q1', 'Carla')] }),

@@ -1,7 +1,7 @@
 import {
   duplicatePersonNote, duplicateTeamNode, transferPersonNote, transferTeamNode,
 } from '../src/core/note-transfer'
-import { childrenOf, descendantIds, findTeamNode, personNotes, TEAM_MAIN_NOTE } from '../src/core/notes'
+import { findTeamNode, personTree, subtreeIds, teamTree, TEAM_MAIN_NOTE } from '../src/core/notes'
 import type { Person, Team, TeamNoteNode } from '../src/core/types'
 
 const suffix = (title: string): string => `${title} (copy)`
@@ -25,25 +25,25 @@ describe('duplicatePersonNote', () => {
   test('places the copy right after the original, titled with the suffix, with a fresh id', () => {
     const p = person('p1', 'Ana', {
       notePages: [
-        { id: 'a', title: 'Career', body: 'see @[Bruno](person:p2)', order: 0 },
-        { id: 'b', title: 'Goals', body: '', order: 1 },
+        { id: 'a', kind: 'note', title: 'Career', parentId: null, body: 'see @[Bruno](person:p2)', order: 0 },
+        { id: 'b', kind: 'note', title: 'Goals', parentId: null, body: '', order: 1 },
       ],
     })
     const tm = team('T1', { members: [p] })
     const copy = duplicatePersonNote(tm, p, 'a', suffix, 'Main')
     expect(copy.id).not.toBe('a')
-    expect(personNotes(p).map((n) => n.title)).toEqual(['Career', 'Career (copy)', 'Goals'])
+    expect(personTree(p).children(null).map((n) => n.title)).toEqual(['Career', 'Career (copy)', 'Goals'])
     // Same team: mentions inside stay live.
     expect(copy.body).toBe('see @[Bruno](person:p2)')
   })
 
   test('duplicating Main gives an ordinary note titled with the fixed name, first in the list', () => {
-    const p = person('p1', 'Ana', { notes: 'main body', notePages: [{ id: 'a', title: 'Career', body: '', order: 0 }] })
+    const p = person('p1', 'Ana', { notes: 'main body', notePages: [{ id: 'a', kind: 'note', title: 'Career', parentId: null, body: '', order: 0 }] })
     const tm = team('T1', { members: [p] })
     const copy = duplicatePersonNote(tm, p, null, suffix, 'Main')
     expect(copy.title).toBe('Main')
     expect(copy.body).toBe('main body')
-    expect(personNotes(p).map((n) => n.id)).toEqual([copy.id, 'a'])
+    expect(personTree(p).children(null).map((n) => n.id)).toEqual([copy.id, 'a'])
     expect(p.notes).toBe('main body')
   })
 })
@@ -63,25 +63,25 @@ describe('duplicateTeamNode', () => {
     expect(copy.title).toBe('Projects (copy)')
     expect(copy.kind).toBe('folder')
     const oldIds = new Set(['f', 'sub', 'n1', 'n2', 'after'])
-    const newIds = descendantIds(tm, copy.id)
+    const newIds = subtreeIds(teamTree(tm), copy.id)
     expect(newIds).toHaveLength(4)
     for (const id of newIds) expect(oldIds.has(id)).toBe(false)
     // Placed right after the original, before 'after'.
-    expect(childrenOf(tm, null).map((n) => n.title)).toEqual(['Projects', 'Projects (copy)', 'After'])
+    expect(teamTree(tm).children(null).map((n) => n.title)).toEqual(['Projects', 'Projects (copy)', 'After'])
     // Same shape below the copy: only the root carries the suffix.
-    const kids = childrenOf(tm, copy.id)
+    const kids = teamTree(tm).children(copy.id)
     expect(kids.map((n) => [n.kind, n.title])).toEqual([['folder', 'Ingress'], ['note', 'Plan']])
-    expect(childrenOf(tm, kids[0]!.id).map((n) => [n.title, n.body])).toEqual([['Kickoff', 'kick']])
+    expect(teamTree(tm).children(kids[0]!.id).map((n) => [n.title, n.body])).toEqual([['Kickoff', 'kick']])
     // The original is untouched.
-    expect(childrenOf(tm, 'f').map((n) => n.id)).toEqual(['sub', 'n2'])
-    expect(childrenOf(tm, 'sub').map((n) => n.id)).toEqual(['n1'])
+    expect(teamTree(tm).children('f').map((n) => n.id)).toEqual(['sub', 'n2'])
+    expect(teamTree(tm).children('sub').map((n) => n.id)).toEqual(['n1'])
   })
 
   test('duplicating Team notes gives a top-level note titled with the fixed name, first', () => {
     const tm = team('T1', { generalNotes: 'team body', noteTree: [node('a', 'note', 'A', null, 0)] })
     const copy = duplicateTeamNode(tm, TEAM_MAIN_NOTE, suffix, 'Team notes')
     expect([copy.kind, copy.title, copy.body, copy.parentId]).toEqual(['note', 'Team notes', 'team body', null])
-    expect(childrenOf(tm, null).map((n) => n.id)).toEqual([copy.id, 'a'])
+    expect(teamTree(tm).children(null).map((n) => n.id)).toEqual([copy.id, 'a'])
   })
 })
 
@@ -89,7 +89,7 @@ describe('transferPersonNote', () => {
   function twoTeams(): Team[] {
     const t1 = team('T1', {
       members: [
-        person('p1', 'Ana', { notePages: [{ id: 'n1', title: 'Career', body: 'with @[Bruno](person:p2) and @[Risk](risk:r1)', order: 0 }] }),
+        person('p1', 'Ana', { notePages: [{ id: 'n1', kind: 'note', title: 'Career', parentId: null, body: 'with @[Bruno](person:p2) and @[Risk](risk:r1)', order: 0 }] }),
         person('p2', 'Bruno', { notes: 'see @[Career](pnote:n1)' }),
       ],
       dailyNotes: { '2026-12-01': 'about @[Career](pnote:n1)' },
@@ -137,9 +137,9 @@ describe('transferPersonNote', () => {
 
   test('a copy is appended last at the target, with a fresh id even in the same team', () => {
     const teams = twoTeams()
-    teams[0]!.members[1]!.notePages = [{ id: 'x', title: 'X', body: '', order: 0 }]
+    teams[0]!.members[1]!.notePages = [{ id: 'x', kind: 'note', title: 'X', parentId: null, body: '', order: 0 }]
     transferPersonNote(teams, { teamId: 'T1', personId: 'p1', noteId: 'n1' }, { teamId: 'T1', personId: 'p2' }, 'copy', 'Main')
-    const pages = personNotes(teams[0]!.members[1]!)
+    const pages = personTree(teams[0]!.members[1]!).children(null)
     expect(pages.map((n) => n.title)).toEqual(['X', 'Career'])
     expect(pages[1]!.id).not.toBe('n1')
     expect(pages[1]!.body).toBe('with @[Bruno](person:p2) and @[Risk](risk:r1)')
@@ -159,7 +159,7 @@ describe('transferPersonNote', () => {
     const teams = twoTeams()
     teams[0]!.members[0]!.notes = 'main'
     transferPersonNote(teams, { teamId: 'T1', personId: 'p1', noteId: null }, { teamId: 'T1', personId: 'p1' }, 'copy', 'Main')
-    expect(personNotes(teams[0]!.members[0]!).map((n) => [n.title, n.body])).toEqual([['Main', 'main'], ['Career', expect.any(String)]])
+    expect(personTree(teams[0]!.members[0]!).children(null).map((n) => [n.title, n.body])).toEqual([['Main', 'main'], ['Career', expect.any(String)]])
   })
 
   test('moving Main throws', () => {
@@ -188,8 +188,8 @@ describe('transferTeamNode', () => {
     const teams = twoTeams()
     transferTeamNode(teams, { teamId: 'T1', id: 'f' }, { teamId: 'T1', parentId: 'g' }, 'move', 'Team notes')
     const t1 = teams[0]!
-    expect(childrenOf(t1, 'g').map((n) => n.id)).toEqual(['f'])
-    expect(childrenOf(t1, 'f').map((n) => n.id)).toEqual(['n1', 'n2'])
+    expect(teamTree(t1).children('g').map((n) => n.id)).toEqual(['f'])
+    expect(teamTree(t1).children('f').map((n) => n.id)).toEqual(['n1', 'n2'])
     expect(findTeamNode(t1, 'other')!.body).toBe('links @[Kickoff](tnote:n1)')
   })
 
@@ -198,9 +198,9 @@ describe('transferTeamNode', () => {
     transferTeamNode(teams, { teamId: 'T1', id: 'f' }, { teamId: 'T2', parentId: 'h' }, 'move', 'Team notes')
     const [t1, t2] = teams
     expect(t1!.noteTree!.map((n) => n.id)).toEqual(['other', 'g'])
-    const landed = childrenOf(t2!, 'h')
+    const landed = teamTree(t2!).children('h')
     expect(landed.map((n) => n.title)).toEqual(['Projects'])
-    const inside = childrenOf(t2!, landed[0]!.id)
+    const inside = teamTree(t2!).children(landed[0]!.id)
     expect(inside.map((n) => [n.title, n.body])).toEqual([['Kickoff', 'see Plan and Ana'], ['Plan', 'plan']])
     expect(findTeamNode(t1!, 'other')!.body).toBe('links ~Kickoff~')
     expect(t1!.generalNotes).toBe('team ~Plan~')
@@ -211,9 +211,9 @@ describe('transferTeamNode', () => {
     const before = structuredClone(teams[0]!)
     transferTeamNode(teams, { teamId: 'T1', id: 'f' }, { teamId: 'T2', parentId: null }, 'copy', 'Team notes')
     expect(teams[0]).toEqual(before)
-    const top = childrenOf(teams[1]!, null)
+    const top = teamTree(teams[1]!).children(null)
     expect(top.map((n) => n.title)).toEqual(['Inbox', 'Projects'])
-    const inside = childrenOf(teams[1]!, top[1]!.id)
+    const inside = teamTree(teams[1]!).children(top[1]!.id)
     expect(inside.map((n) => n.title)).toEqual(['Kickoff', 'Plan'])
     for (const n of [top[1]!, ...inside]) expect(['f', 'n1', 'n2']).not.toContain(n.id)
     expect(inside[0]!.body).toBe('see Plan and Ana')
@@ -230,7 +230,7 @@ describe('transferTeamNode', () => {
   test('copying Team notes creates a note titled Team notes at the target', () => {
     const teams = twoTeams()
     transferTeamNode(teams, { teamId: 'T1', id: TEAM_MAIN_NOTE }, { teamId: 'T2', parentId: 'h' }, 'copy', 'Team notes')
-    expect(childrenOf(teams[1]!, 'h').map((n) => [n.kind, n.title, n.body])).toEqual([['note', 'Team notes', 'team Plan']])
+    expect(teamTree(teams[1]!).children('h').map((n) => [n.kind, n.title, n.body])).toEqual([['note', 'Team notes', 'team Plan']])
   })
 
   test('moving Team notes throws', () => {

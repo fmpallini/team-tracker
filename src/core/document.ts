@@ -234,9 +234,9 @@ const MIGRATIONS: Record<number, (d: Record<string, unknown>) => void> = {
     prefs.oneOnOneDefaultDays ??= 14
     prefs.oneOnOneTemplateId = (d.templates as Template[]).find(isOneOnOneTemplate)?.id ?? null
   },
-  // Several notes per person and a note tree per team. `Person.notes` and `Team.generalNotes` stay the fixed first
-  // note; the new collections start empty. Guarded per key because `migrateTeams` feeds this a shim with no nav and
-  // teams that may lack their member lists.
+  // A note tree per person and per team, both of `NoteNode`s. `Person.notes` and `Team.generalNotes` stay the fixed
+  // first note; the new collections start empty. Guarded per key because `migrateTeams` feeds this a shim with no nav
+  // and teams that may lack their member lists.
   20: (d) => {
     const nav = d.nav as Record<string, unknown> | undefined
     if (nav) {
@@ -264,7 +264,34 @@ export function migrate(raw: unknown): Doc {
   for (let v = d.schemaVersion; v < SCHEMA_VERSION; v++) {
     MIGRATIONS[v]?.(d); d.schemaVersion = v + 1
   }
+  normalizeUnreleased21(d)
   return d as unknown as Doc
+}
+
+/**
+ * Schema 21 was amended before it was released: person notes became tree nodes, like the team's. Dev builds of
+ * the first round wrote flat pages (`{ id, title, body, order }`, no `kind` / `parentId`), so every person page
+ * gets `kind: 'note'` and `parentId: null` when missing: a top-level note, its `order` kept, nothing moved. Runs on
+ * every load (after the ladder, so a file of any version passes through it) and is idempotent; a non-object entry
+ * is left for `validateDoc` to reject. Guarded per key, like the steps above, for `migrateTeams`'s shim. Delete it
+ * once no such dev-build file can exist.
+ */
+function normalizeUnreleased21(d: Record<string, unknown>): void {
+  for (const team of (Array.isArray(d.teams) ? d.teams : []) as unknown[]) {
+    if (!isPlainObject(team)) continue
+    for (const group of ['stakeholders', 'members']) {
+      const people = team[group]
+      if (!Array.isArray(people)) continue
+      for (const person of people as unknown[]) {
+        if (!isPlainObject(person) || !Array.isArray(person.notePages)) continue
+        for (const page of person.notePages as unknown[]) {
+          if (!isPlainObject(page)) continue
+          page.kind ??= 'note'
+          page.parentId ??= null
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -339,10 +366,8 @@ const RISK_FIELDS: Record<string, FieldType> = {
 const ACTION_COLUMN_FIELDS: Record<string, FieldType> = {
   id: 'id', name: 'string', order: 'number',
 }
-const PERSON_NOTE_FIELDS: Record<string, FieldType> = {
-  id: 'id', title: 'string', body: 'string', order: 'number',
-}
-const TEAM_NOTE_FIELDS: Record<string, FieldType> = {
+/** A node of a person's `notePages` or a team's `noteTree`: one shape for both (types.ts's `NoteNode`). */
+const NOTE_NODE_FIELDS: Record<string, FieldType> = {
   id: 'id', kind: 'string', title: 'string', parentId: 'string|null', order: 'number', body: 'string',
 }
 const TEMPLATE_FIELDS: Record<string, FieldType> = {
@@ -450,12 +475,12 @@ export function validateDoc(raw: unknown): string | null {
       const people = team[group] as Record<string, unknown>[]
       for (let p = 0; p < people.length; p++) {
         if (people[p]!.notePages === undefined) continue
-        const bad = validateEntities(people[p]!.notePages, PERSON_NOTE_FIELDS, `${at}.${group}[${p}].notePages`)
+        const bad = validateEntities(people[p]!.notePages, NOTE_NODE_FIELDS, `${at}.${group}[${p}].notePages`)
         if (bad) return bad
       }
     }
     if (team.noteTree !== undefined) {
-      const bad = validateEntities(team.noteTree, TEAM_NOTE_FIELDS, `${at}.noteTree`)
+      const bad = validateEntities(team.noteTree, NOTE_NODE_FIELDS, `${at}.noteTree`)
       if (bad) return bad
     }
 

@@ -6,7 +6,7 @@ import { NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type PaneManager, type Module
 import { setNotesListSpaceConstrained } from '../src/ui/notes-list'
 import type { Loc, Team } from '../src/core/types'
 import { disposeContainer } from '../src/modules/lifecycle'
-import { placeTeamNode, removeTeamNode, resolveNoteLoc } from '../src/core/notes'
+import { placeNode, removeNode, resolveNoteLoc } from '../src/core/notes'
 import { NOTE_ACTION_EVENT } from '../src/ui/note-menu'
 
 function fakePM(): PaneManager & { calls: { idx: 0 | 1; loc: Loc }[] } {
@@ -362,7 +362,7 @@ describe('team notes tree', () => {
     const outside = document.createElement('button')
     document.body.appendChild(outside)
     outside.focus()
-    store.update((d) => { placeTeamNode(d.teams[0]!, 'n2', 'f2', 0) }, { teamId: 'T1' })
+    store.update((d) => { placeNode(d.teams[0]!.noteTree!, 'n2', 'f2', 0) }, { teamId: 'T1' })
     expect(store.doc.nav.collapsedNoteFolders).toEqual([])
     expect(rowIds(container)).toEqual(['main', 'f1', 'n1', 'f2', 'n2', 'n3'])
     expect(row(container, 'n2').classList.contains('tt-notes-list-current')).toBe(true)
@@ -643,7 +643,7 @@ describe('team notes tree', () => {
     const { container, store } = setup(treeTeam())
     const pm = remountingPM(container, store)
     render(container, noteLoc('n1'), store, pm)
-    store.update((d) => { removeTeamNode(d.teams[0]!, 'f1') }, { teamId: 'T1' })
+    store.update((d) => { removeNode(d.teams[0]!, { kind: 'team', teamId: 'T1' }, 'f1') }, { teamId: 'T1' })
     expect(pm.calls.map((c) => c.loc)).toEqual([TEAM_LOC])
     expect(editorEl(container).textContent).toBe('team body')
   })
@@ -654,7 +654,7 @@ describe('team notes tree', () => {
     render(container, noteLoc('n1'), store, pm)
     setBlockText(editorEl(container), 'typed last')
     fireInput(editorEl(container))
-    store.update((d) => { removeTeamNode(d.teams[0]!, 'n1') }, { teamId: 'T1' })
+    store.update((d) => { removeNode(d.teams[0]!, { kind: 'team', teamId: 'T1' }, 'n1') }, { teamId: 'T1' })
     expect(pm.calls.map((c) => c.loc)).toEqual([TEAM_LOC])
     expect(container.querySelector('.editor')).toBeNull()
     expect(container.textContent).toBe('This note was deleted')

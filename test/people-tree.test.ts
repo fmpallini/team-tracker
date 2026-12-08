@@ -634,7 +634,7 @@ describe('renderPeopleTree', () => {
   test('the menu delete turns mentions of the person\'s extra notes into ~Title~, and Undo restores them', () => {
     const team = makeTeam({
       members: [
-        person({ id: 'a', name: 'Ana', order: 0, notePages: [{ id: 'pn1', title: 'Career plan', body: '', order: 0 }] }),
+        person({ id: 'a', name: 'Ana', order: 0, notePages: [{ id: 'pn1', kind: 'note', title: 'Career plan', parentId: null, body: '', order: 0 }] }),
       ],
       dailyNotes: { '2026-07-01': 'see @[Career plan](pnote:pn1) today' },
     })
