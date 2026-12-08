@@ -15,9 +15,9 @@ The user tested round 1 by hand and returned eleven items. The theme behind them
    - A folder step's menu lists the folder's sub-folders and notes, plus *Show in list* and *New note here*.
    - The last step's ▾ lists only the notes at its level.
    - Duplicate, Copy to…, Move to…, Rename and Delete live only in the side list.
-5. **Collapse state per pane.**
-   - The left and right panes each keep their own side-list state, shared by person notes and team notes.
-   - The default is collapsed. Each pane then remembers the user's last choice.
+5. **Collapse state per side, shared with the calendar.**
+   - The left and right panes each keep one collapsed/open state. It covers the notes side list (person and team notes) and the daily-notes calendar alike. The user's reason: "the idea is to have more room or not, on that side."
+   - The default is open, as the calendar's is today. Each side then remembers the user's last choice.
 6. ***Show in list* selects and highlights the folder itself** in the side list: it gets focus and the tab stop, and it does not open.
 7. **The backlinks chip moves out of the header.**
    - With the list open, it sits on the open note's row, next to its name.
@@ -31,7 +31,6 @@ The user tested round 1 by hand and returned eleven items. The theme behind them
 
 - Converting between person notes and team notes: still never. A person note or folder only ever goes to a person's notes, and a team note or folder only to a team's notes.
 - Mentioning a folder (person or team).
-- Per-pane state for the daily-notes calendar. It stays one global setting, and only its Alt+C pattern is copied.
 - Hiding expand/collapse indicators (the milestone and risk ▸ buttons): they show state, they are not actions.
 - Mobile or responsive work beyond the existing narrow-window fold.
 
@@ -56,6 +55,7 @@ Folders in person notes:
 - Every interpretation below was confirmed item by item ("I agreed with everything").
 - Approach A, for reuse and identical behaviour.
 - *Show in list* always selects and highlights the folder.
+- The calendar and the notes list share one collapsed state per side. The default is open for both (the user: "for daily notes the initial and default should be open, so let's make notes default as open as well").
 - Row actions are hidden until hover, app-wide. Before anything changed, the user asked for the list of affected places (below), and it was agreed.
 
 ## Design
@@ -118,23 +118,24 @@ type TeamNoteNode = NoteNode   // Team.noteTree?: NoteNode[]
 - **Spacing:** a clear gap between the collapse button and the heading (a spacing token, not a literal).
 - **New note icon:** redraw `fileAdd` in `ui/icons.ts` on whole/half-pixel-aligned coordinates so it renders sharp at the button's size. The builder checks the sibling icons used in the list header (`folderAdd`, etc.) for the same problem.
 
-### Collapse: per pane, default collapsed (`nav.notesListCollapsed`)
+### Collapse: one state per side, calendar and notes list (`nav.sideCollapsed`)
 
-- The type becomes `[boolean, boolean]`, indexed by pane.
-  - A missing value reads as `[true, true]`, so the list is collapsed by default.
-  - A round-1 boolean reads as `[b, b]`.
-  - Read defensively (hand-edited plain files).
-- `toggleNotesList(store, paneIdx)` toggles one pane through `updateNav` (never dirty). It applies to whichever notes module is mounted in that pane, person or team.
+- **One nav field replaces two.** `nav.sideCollapsed: [boolean, boolean]`, indexed by pane slot, replaces `nav.calendarCollapsed` (shipped, schema 20) and `nav.notesListCollapsed` (round 1, unshipped). The field name is my call.
+  - Migration 20→21 sets it to `[c, c]` from the file's `calendarCollapsed`, so no file's calendar changes on upgrade, and drops the old field.
+  - A missing or malformed value reads as `[false, false]` (open).
+  - A round-1 dev file carrying `notesListCollapsed: b` and no `sideCollapsed` reads as `[b, b]`.
+  - Read defensively (hand-edited plain files). Update the nav notes in `src/core/CLAUDE.md` and the `NavState` doc comments.
+- **One toggle.** `toggleSideColumn(store, paneIdx)` (name is my call) flips that slot through `updateNav` (never dirty). It replaces `toggleCalendar` and `toggleNotesList`. Whatever is mounted in that pane follows: the calendar column on daily notes, the side list on person or team notes. Collapsing the calendar on the left also leaves the left notes list collapsed later, and the reverse.
 - The state belongs to the pane slot (left = 0, right = 1). It does not travel with the content when the sides swap. In single view, the visible pane's slot applies *(my call)*.
-- The narrow-window fold (`setNotesListSpaceConstrained`) stays on top of the per-pane preference, as today.
+- **The narrow-window fold** (`responsive.ts`: `setDailyCalendarSpaceConstrained`, `setNotesListSpaceConstrained`) stays on top of the per-side preference, never instead of it, as today. Clicking the toggle while folded shows the column anyway, as today. The builder may merge the two constrained flags if that removes a duplicate.
 - Creating while collapsed: the breadcrumb's folder menus offer *New note here*, and Alt+N (`NEW_ITEM_EVENT`) in a notes pane creates a note as the list's *New note* would. If the notes modules don't answer `NEW_ITEM_EVENT` yet, they now do (`ui-consistency`: "a module with items answers NEW_ITEM_EVENT"). So a collapsed list never blocks creation.
 
 ### Alt+C (`ui/app-hotkeys.ts`)
 
-- When the focused pane shows daily notes, Alt+C toggles the calendar, unchanged.
-- When it shows person or team notes, Alt+C toggles that pane's side list.
+- Alt+C toggles the focused pane's side state when that pane shows daily notes (the calendar), person notes or team notes (the side list).
 - Elsewhere it does nothing, as today.
-- The collapse button's tooltip names the shortcut, like `calendar_toggle_title`. Update the help text.
+- The date-picker's own Alt+C handling (`ui/date-picker.ts`, which closes the calendar from inside it) keeps working against the per-side state.
+- The notes list's toggle tooltip names the shortcut, like `calendar_toggle_title`. Update the help text (`help_global_calendar_toggle` covers both).
 
 ### Breadcrumb (`ui/panes.ts`): navigate or create only
 
@@ -203,8 +204,9 @@ Unchanged:
 - Concurrency and lifecycle reasoning stays in comments beside the code.
 - Extend `e2e/multi-notes.spec.ts` to cover:
   - a person folder (create, nest a note, drag a note into it, delete the folder and Undo);
-  - per-pane collapse surviving a module switch and a reload;
-  - Alt+C on a notes pane;
+  - per-side collapse: collapsing the calendar on the left leaves the left notes list collapsed and the right one open, surviving a module switch and a reload;
+  - Alt+C on a notes pane and on a daily pane;
+  - a schema-20 file with `calendarCollapsed: true` opening with both sides collapsed;
   - *Show in list* focusing the folder;
   - the backlinks chip in both list states;
   - a round-1 file (flat `notePages` without `kind`) opening intact.
