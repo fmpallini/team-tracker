@@ -174,10 +174,16 @@ describe('stylesheet: row actions', () => {
   const restingOpacity = (sel: string): string | undefined =>
     rules.filter((r) => parts(r.selector).includes(sel) && r.decls.has('opacity')).map((r) => r.decls.get('opacity')).pop()
 
-  /** A rule that sets opacity: 1 with the selector as its subject, under `:hover` anywhere or `:focus` / `:focus-visible` on the button itself. */
+  /** Hover must sit on a container ahead of the button (an ancestor, or a `:has` sibling), never on the button itself: a button revealed only by its own hover is invisible until the pointer happens to land on it. */
+  const hoveredByContainer = (p: string, sel: string): boolean => {
+    const at = p.lastIndexOf(sel)
+    return at > 0 && /^(:[\w-]+)*$/.test(p.slice(at + sel.length)) && !p.slice(at + sel.length).includes(':hover') && p.slice(0, at).includes(':hover')
+  }
+
+  /** A rule that sets opacity: 1 with the selector as its subject, under a container's `:hover` or `:focus` / `:focus-visible` on the button itself. */
   const hasRevealRule = (sel: string, kind: ':hover' | ':focus'): boolean =>
     rules.some((r) => r.decls.get('opacity') === '1' && parts(r.selector).some((p) =>
-      kind === ':hover' ? p.includes(':hover') && new RegExp(`${esc(sel)}(:[\\w-]+)*$`).test(p) : new RegExp(`${esc(sel)}:focus(-visible)?$`).test(p)))
+      kind === ':hover' ? hoveredByContainer(p, sel) : new RegExp(`${esc(sel)}:focus(-visible)?$`).test(p)))
 
   test.each(HIDDEN_ROW_ACTIONS)('%s rests hidden and has a hover and a focus reveal', (sel) => {
     expect(restingOpacity(sel)).toBe('0')
