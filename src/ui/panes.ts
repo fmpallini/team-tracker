@@ -2,11 +2,11 @@
 import type { Store } from '../core/store'
 import { findTeam as docFindTeam } from '../core/document'
 import type { Shell, SaveStatusInfo } from './shell'
-import type { Doc, Loc, ModuleRef, NoteNode, Person } from '../core/types'
+import type { Doc, Loc, ModuleRef, NoteNode, Person, Team } from '../core/types'
 import { currentLoc, lastLocForTeam, latestReachableIndex, locsConflict, navigateHistory, openLoc, pruneEmptyDailies, reachableHistory, sameLoc } from '../core/nav'
 import { isFavorite, toggleFavorite } from '../core/favorites'
 import { FIXED_MODULE_KEYS, titleFor } from '../core/module-items'
-import { ownerTree, resolveNoteLoc, type NoteOwner, type NoteTree } from '../core/notes'
+import { TEAM_MAIN_NOTE, ownerTree, resolveNoteLoc, type NoteOwner, type NoteTree } from '../core/notes'
 import { createPaneLayout, type PaneLayout } from '../core/pane-layout'
 import { t, todayIso, type Locale, type MsgKey } from '../core/i18n'
 import { createSearchIndex, type SearchIndex } from '../core/search'
@@ -391,14 +391,15 @@ export interface NewNoteDetail { parentId: string | null }
 const PANE_DEFAULT_FOCUS = '.editor, [data-item-id][tabindex="0"]'
 
 /**
- * What the module bar's breadcrumb shows after its trail tab (buildTabs): a person, on Main (`note` undefined) or
- * on one of their notes; or a team note other than Team notes, below General notes. Either owner's note carries the
- * folders above it (`folders`, outermost first; [] on Main), so both get the same folder steps, and `tree`, the
- * owner's tree as crumbsFor read it (a snapshot: the menus call crumbsFor again when they open).
+ * What the module bar's breadcrumb shows after its trail tab (buildTabs), for either owner alike: a person (below
+ * Stakeholders or Members) or the team's notes (below General notes), on the fixed note (`note` undefined: Main,
+ * Team notes) or on one of the tree's notes, which carries the folders above it (`folders`, outermost first; []
+ * on the fixed note), so both get the same folder steps and the same ▾. `tree` is the owner's tree as crumbsFor
+ * read it (a snapshot: the menus call crumbsFor again when they open).
  */
-type Crumbs = { teamId: string; owner: NoteOwner; tree: NoteTree; folders: NoteNode[] } & (
-  | { kind: 'person'; group: 'stakeholders' | 'members'; person: Person; note: NoteNode | undefined }
-  | { kind: 'general'; node: NoteNode }
+type Crumbs = { teamId: string; owner: NoteOwner; tree: NoteTree; note: NoteNode | undefined; folders: NoteNode[] } & (
+  | { kind: 'person'; group: 'stakeholders' | 'members'; person: Person }
+  | { kind: 'general' }
 )
 
 function crumbsFor(doc: Doc, cur: Loc | null): Crumbs | null {
@@ -410,18 +411,21 @@ function crumbsFor(doc: Doc, cur: Loc | null): Crumbs | null {
     const person = team[ref.group].find((p) => p.id === ref.personId)
     if (!person) return null
     const owner: NoteOwner = { kind: 'person', teamId: cur.teamId, personId: person.id, group: ref.group }
-    const tree = ownerTree(team, owner)
-    const found = ref.noteId === undefined ? undefined : tree.node(ref.noteId)
-    // A folder is never open in a pane (resolveNoteLoc sends it to Main): the crumbs read Main, as the pane does.
-    const note = found?.kind === 'folder' ? undefined : found
-    return { kind: 'person', teamId: cur.teamId, owner, tree, group: ref.group, person, note, folders: note ? folderChain(tree, note) : [] }
+    return { kind: 'person', group: ref.group, person, ...ownerCrumbs(team, owner, ref.noteId) }
   }
-  if (ref.kind !== 'general' || ref.noteId === undefined) return null
-  const owner: NoteOwner = { kind: 'team', teamId: cur.teamId }
+  if (ref.kind !== 'general') return null
+  return { kind: 'general', ...ownerCrumbs(team, { kind: 'team', teamId: cur.teamId }, ref.noteId) }
+}
+
+/**
+ * The owner-neutral part of the crumbs. A folder, a dangling id or the reserved TEAM_MAIN_NOTE is never open in a
+ * pane (resolveNoteLoc sends it to Main / Team notes): the crumbs read the fixed note, as the pane does.
+ */
+function ownerCrumbs(team: Team, owner: NoteOwner, noteId: string | undefined): Omit<Crumbs, 'kind' | 'group' | 'person'> {
   const tree = ownerTree(team, owner)
-  const node = tree.node(ref.noteId)
-  if (!node || node.kind === 'folder') return null
-  return { kind: 'general', teamId: cur.teamId, owner, tree, node, folders: folderChain(tree, node) }
+  const found = noteId === undefined || (owner.kind === 'team' && noteId === TEAM_MAIN_NOTE) ? undefined : tree.node(noteId)
+  const note = found?.kind === 'folder' ? undefined : found
+  return { teamId: owner.teamId, owner, tree, note, folders: note ? folderChain(tree, note) : [] }
 }
 
 /**
@@ -1271,8 +1275,8 @@ ${t(lc, 'pane_history_hint')}`
    * the title flash also draws attention to). A pane on a person has no tab of
    * its own: the person gets a non-clickable current tab right after the
    * module its group came from (Stakeholders or Members), which stays marked
-   * as the trail leading to it. So does General notes for a team note other
-   * than Team notes. That current tab is a breadcrumb (buildCrumbs).
+   * as the trail leading to it. So does General notes for the team's notes,
+   * Team notes included. That current tab is a breadcrumb (buildCrumbs).
    * Roving tabindex: one Tab stop per strip, arrows move within it, the
    * breadcrumb's step buttons included.
    * A module with something due wears a dot on its icon, the current tab too.
@@ -1282,8 +1286,8 @@ ${t(lc, 'pane_history_hint')}`
     const rows = paneMenuItems()
     const curKind = cur?.ref.kind
     const crumbs = teamId === null ? null : crumbsFor(store.doc, cur)
-    // A person belongs to the module its group came from, a team note to General notes: that tab stays lit (as
-    // the trail) and the breadcrumb sits right after it.
+    // A person belongs to the module its group came from, the team's notes (Team notes too) to General notes: that
+    // tab stays lit (as the trail) and the breadcrumb sits right after it.
     const parentKind = cur?.ref.kind === 'person' ? cur.ref.group : crumbs?.kind === 'general' ? 'general' : null
     const activeKind = parentKind === null ? curKind : null
     const focusKind = parentKind ?? curKind
@@ -1294,6 +1298,8 @@ ${t(lc, 'pane_history_hint')}`
 
     const tabs: HTMLElement[] = rows.map((row, i) => {
       const active = row.kind === activeKind
+      // Already showing what the tab opens: the active tab, or General notes' trail tab on Team notes.
+      const here = active || (cur !== null && teamId !== null && sameLoc({ teamId, ref: row.ref }, cur))
       const label = t(lc, row.labelKey)
       const text = active ? currentTitle : label
       const counts = due.get(row.kind)
@@ -1312,10 +1318,11 @@ ${t(lc, 'pane_history_hint')}`
           onclick: (e: Event) => {
             if (!teamId) return
             // The way back in after an editor's Escape. A remount would lose its caret and undo.
-            if (active && (e as MouseEvent).detail === 0) { focusPaneContent(idx); return }
+            if (here && (e as MouseEvent).detail === 0) { focusPaneContent(idx); return }
             openInPane(idx, { teamId, ref: row.ref })
-            // The bar is rebuilt by the navigation; a keyboard activation keeps its place.
-            if ((e as MouseEvent).detail === 0) barEls[idx].querySelector<HTMLElement>('.tt-pane-tab.active')?.focus()
+            // The bar is rebuilt by the navigation; a keyboard activation keeps its place: the strip's one Tab stop,
+            // the new active tab, or the trail tab when it leads to a breadcrumb (General notes on Team notes).
+            if ((e as MouseEvent).detail === 0) barEls[idx].querySelector<HTMLElement>('.tt-pane-tab[tabindex="0"]')?.focus()
           },
         },
         kindIconWithDue(row.kind, counts),
@@ -1445,23 +1452,23 @@ ${t(lc, 'pane_history_hint')}`
       ]
     }
 
+    // One path for both owners: a person's own step (their name, opening Main) when on another note, then the
+    // folder steps, then the last step — the open note, or the fixed note: the person's name, or Team notes.
+    const { note } = crumbs
     const parts: (HTMLElement | null)[] = [crumbSep()]
     if (crumbs.kind === 'person') {
-      const { person, note } = crumbs
+      const { person } = crumbs
       parts.push(kindIcon('person'))
       if (note) {
         parts.push(step('tt-pane-crumb-person', person.name, `${person.name} · ${t(lc, 'notes_person_main')}`, (_btn, e) => {
           openFromCrumb(idx, ownerNoteLoc(owner))
           // The bar is rebuilt by the navigation; a keyboard activation stays in the strip, on the new last step.
           if (e.detail === 0) barEls[idx].querySelector<HTMLElement>('.tt-pane-crumb-menu')?.focus()
-        }), crumbSep(), ...folderParts(), last(note.title))
-      } else {
-        parts.push(last(person.name))
+        }), crumbSep())
       }
-    } else {
-      parts.push(...folderParts(), last(crumbs.node.title))
     }
-    parts.push(menuBtn)
+    const fixedTitle = crumbs.kind === 'person' ? crumbs.person.name : t(lc, 'notes_team_main')
+    parts.push(...folderParts(), last(note ? note.title : fixedTitle), menuBtn)
     return el('div', { class: 'tt-pane-tab active child tt-pane-crumbs', 'aria-current': 'true', title: currentTitle }, ...parts)
   }
 
@@ -1502,12 +1509,12 @@ ${t(lc, 'pane_history_hint')}`
    * owner's top-level notes after Main / Team notes, never a folder), the current one checked. Nothing else: the
    * breadcrumb navigates or creates only, so a note's own actions (Duplicate, Copy to…, Move to…, Rename, Delete)
    * live in the side list alone, and creating goes through a folder step's "New note here" (or the list, Alt+N).
-   * Team notes has no ▾.
+   * On Main / Team notes it is the top level's list, the fixed note checked.
    */
   function lastStepMenu(idx: 0 | 1, crumbs: Crumbs): ContextMenuItem[] {
     const lc = localeNow()
     const { owner, tree } = crumbs
-    const openId = crumbs.kind === 'person' ? crumbs.note?.id : crumbs.node.id
+    const openId = crumbs.note?.id
     const parentId = crumbs.folders.at(-1)?.id ?? null
     const noteItem = (label: string, checked: boolean, loc: Loc): ContextMenuItem =>
       ({ label, icon: icon('note'), checked, onClick: () => openFromCrumb(idx, loc) })

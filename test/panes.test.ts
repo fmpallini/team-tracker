@@ -878,10 +878,42 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       store.update((d) => { d.teams[0]!.noteTree!.find((n) => n.id === 'f2')!.title = 'Ingress v2' }, { teamId: 'T1' })
       expect(fullFolderSteps()).toEqual(['Projects', 'Ingress v2', 'Q1'])
 
-      tabs(0)[0]!.click() // the trail tab leads back to Team notes
+      tabs(0)[0]!.click() // the trail tab leads back to Team notes, which reads as the trail's last step, as a person's Main does
       expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'general' })
-      expect(child()).toBeNull()
-      expect(tabs(0)[0]!.getAttribute('aria-current')).toBe('true')
+      expect(child().querySelector('.tt-pane-crumb-current')!.textContent).toBe(t('en-US', 'notes_team_main'))
+      expect(tabs(0)[0]!.classList.contains('trail')).toBe(true)
+      expect(tabs(0)[0]!.getAttribute('aria-current')).toBeNull()
+    })
+
+    test('Team notes shows a last step whose ▾ lists the top-level notes, Team notes checked, no folders', () => {
+      const { store, pm } = withNotes()
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general' } })
+      expect(child().getAttribute('aria-current')).toBe('true')
+      expect(child().querySelectorAll('.tt-pane-crumb-folder')).toHaveLength(0)
+      expect(child().querySelector('.tt-pane-crumb-current')!.textContent).toBe(t('en-US', 'notes_team_main'))
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
+      expect(menuLabels()).toEqual([t('en-US', 'notes_team_main'), 'Loose'])
+      expect(checkedLabels()).toEqual([t('en-US', 'notes_team_main')])
+      pickMenu('Loose')
+      expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'general', noteId: 'top' })
+
+      // The reserved id reads as Team notes too, as the pane shows it.
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'main' } })
+      expect(child().querySelector('.tt-pane-crumb-current')!.textContent).toBe(t('en-US', 'notes_team_main'))
+
+      // The trail tab, pressed from the keyboard while it already leads here, focuses the content instead of remounting it.
+      let mounts = 0
+      pm.registerModule('general', () => { mounts++ })
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general' } })
+      expect(mounts).toBe(1)
+      tabs(0)[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+      expect(mounts).toBe(1)
+
+      // Reached from another module by the keyboard, the trail tab keeps the focus (the strip's one Tab stop).
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'actions' } })
+      tabs(0)[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+      expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'general' })
+      expect(document.activeElement).toBe(tabs(0)[0])
     })
 
     test('team note ▾ menu lists its sibling notes, Team notes first at the top level', () => {
