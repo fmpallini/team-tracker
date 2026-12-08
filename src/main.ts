@@ -24,8 +24,8 @@ import { t, todayIso } from './core/i18n'
 import { currentLoc } from './core/nav'
 import { addDaysIso } from './core/date'
 import { findTeam, nearestDatedNote } from './core/document'
-import { renderDailyNotes, setDailyCalendarSpaceConstrained, toggleDailyCalendar } from './modules/daily-notes'
-import { setNotesListSpaceConstrained } from './ui/notes-list'
+import { renderDailyNotes } from './modules/daily-notes'
+import { toggleSideColumn } from './ui/side-column'
 import { renderGeneralNotes } from './modules/general-notes'
 import { renderPeopleTree } from './modules/people-tree'
 import { renderPersonNotes } from './modules/person-notes'
@@ -583,11 +583,8 @@ async function onDocumentOpened(opened: OpenedDocument): Promise<boolean> {
       setSidebarSpaceHidden: (hidden) => sidebarHandle.setSpaceConstrained(hidden),
       setHeaderCompactSpaceHidden: (hidden) => shell.setHeaderCompactSpaceHidden(hidden),
       setHeaderTeamSpaceHidden: (hidden) => shell.setHeaderTeamSpaceHidden(hidden),
-      // The notes side list folds at the calendar's threshold: both are a column beside a note editor.
-      setCalendarSpaceHidden: (hidden) => {
-        setDailyCalendarSpaceConstrained(hidden)
-        setNotesListSpaceConstrained(hidden)
-      },
+      // The side column beside a note editor (calendar, notes list) is not here: each pane folds it at its own
+      // width (ui/side-column.ts).
     }, { reservedWidth: wcoReservedWidth })
   )
 
@@ -613,6 +610,7 @@ async function onDocumentOpened(opened: OpenedDocument): Promise<boolean> {
     const action = resolveAppHotkey(e, {
       teamCount: store.doc.teams.length,
       focusedPaneShowsDailyNote: !!focusedLoc && focusedLoc.ref.kind === 'daily',
+      focusedPaneHasSideColumn: !!focusedLoc && (focusedLoc.ref.kind === 'daily' || focusedLoc.ref.kind === 'person' || focusedLoc.ref.kind === 'general'),
       focusedPaneShowsPerson: !!focusedLoc && focusedLoc.ref.kind === 'person',
       undoOfferLive: isUndoOfferLive(),
     })
@@ -679,8 +677,8 @@ async function onDocumentOpened(opened: OpenedDocument): Promise<boolean> {
         pm.openInPane(idx, { teamId: loc.teamId, ref: { kind: 'daily', date } }, { flashTitle })
         return
       }
-      case 'toggleCalendar':
-        toggleDailyCalendar(store)
+      case 'toggleSideColumn':
+        toggleSideColumn(store, store.doc.nav.focusedPane)
         return
       case 'selectPane':
         if (navPastModelessCard()) pm.switchPane(action.index)

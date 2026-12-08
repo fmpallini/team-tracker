@@ -113,10 +113,13 @@ export interface NavState {
   teamSplit: Record<string, boolean>
   /** Manual sidebar collapse — a global layout choice (not per-team), toggled from the sidebar's own collapse button. */
   sidebarCollapsed: boolean
-  /** Manual daily-notes calendar collapse — a global layout choice (not per-team), toggled from the calendar's own toggle button. */
-  calendarCollapsed: boolean
-  /** The notes side list is collapsed — a global layout choice, like the sidebar's. Schema 21. */
-  notesListCollapsed: boolean
+  /**
+   * The side column beside a note editor is collapsed, per pane slot (left = 0, right = 1; indexed by
+   * `ModuleCtx.paneIdx`, so swapping sides does not move it): the daily-notes calendar and the person/team notes
+   * list share their side's state. A global layout choice (not per team), toggled through ui/side-column.ts.
+   * Schema 21; replaced `calendarCollapsed` (schema 12–20) and round 1's unreleased `notesListCollapsed`.
+   */
+  sideCollapsed: [boolean, boolean]
   /** Ids of the team-note folders the user closed (open is the default). Schema 21. */
   collapsedNoteFolders: string[]
 }

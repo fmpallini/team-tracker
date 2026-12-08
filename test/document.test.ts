@@ -12,8 +12,12 @@ test('createEmptyDocument shape', () => {
   expect(d.teams).toEqual([])
   expect(d.favorites).toEqual([])
   expect(d.nav).toEqual({ activeTeamId: null, split: false, focusedPane: 0,
-    panes: [{ history: [], index: -1 }, { history: [], index: -1 }], teamSplit: {}, sidebarCollapsed: false, calendarCollapsed: false,
-    notesListCollapsed: false, collapsedNoteFolders: [] })
+    panes: [{ history: [], index: -1 }, { history: [], index: -1 }], teamSplit: {}, sidebarCollapsed: false,
+    sideCollapsed: [false, false], collapsedNoteFolders: [] })
+})
+
+test('a new document starts open on both sides', () => {
+  expect(createEmptyDocument('en-US').nav.sideCollapsed).toEqual([false, false])
 })
 
 test('new document points oneOnOneTemplateId at the seeded 1:1', () => {
@@ -210,20 +214,22 @@ describe("v10 → v11 migration ('muster' palette dropped)", () => {
 })
 
 describe('v11 → v12 migration (daily calendar collapse)', () => {
-  it('defaults nav.calendarCollapsed to false when missing', () => {
+  // Schema 21 folds calendarCollapsed into nav.sideCollapsed, so the ladder's end state is checked there.
+  it('defaults the calendar to shown when calendarCollapsed is missing', () => {
     const d = createEmptyDocument('en-US') as any
     d.schemaVersion = 11
-    delete d.nav.calendarCollapsed
+    delete d.nav.sideCollapsed
     const doc = migrate(d)
     expect(doc.schemaVersion).toBe(SCHEMA_VERSION)
-    expect(doc.nav.calendarCollapsed).toBe(false)
+    expect(doc.nav.sideCollapsed).toEqual([false, false])
   })
-  it('leaves an existing calendarCollapsed untouched', () => {
+  it('carries an existing calendarCollapsed through', () => {
     const d = createEmptyDocument('en-US') as any
     d.schemaVersion = 11
+    delete d.nav.sideCollapsed
     d.nav.calendarCollapsed = true
     const doc = migrate(d)
-    expect(doc.nav.calendarCollapsed).toBe(true)
+    expect(doc.nav.sideCollapsed).toEqual([true, true])
   })
 })
 
@@ -819,7 +825,8 @@ describe('v20 → v21 migration (person note pages, team note tree)', () => {
   const at20 = () => {
     const d = createEmptyDocument('en-US') as any
     d.schemaVersion = 20
-    delete d.nav.notesListCollapsed
+    delete d.nav.sideCollapsed
+    d.nav.calendarCollapsed = false
     delete d.nav.collapsedNoteFolders
     const team = createEmptyTeam('t1', 'T', '🙂', 'en-US') as any
     delete team.noteTree
@@ -837,10 +844,20 @@ describe('v20 → v21 migration (person note pages, team note tree)', () => {
     expect(team.members[0]!.notePages).toEqual([])
     expect(team.stakeholders[0]!.notePages).toEqual([])
     expect(team.noteTree).toEqual([])
-    expect(doc.nav.notesListCollapsed).toBe(false)
+    expect(doc.nav.sideCollapsed).toEqual([false, false])
+    expect('calendarCollapsed' in doc.nav).toBe(false)
+    expect('notesListCollapsed' in doc.nav).toBe(false)
     expect(doc.nav.collapsedNoteFolders).toEqual([])
     expect(team.members[0]!.notes).toBe('x')
     expect(team.generalNotes).toBe('g')
+  })
+
+  it('a schema-20 file with calendarCollapsed: true opens with both sides collapsed', () => {
+    const d = at20()
+    d.nav.calendarCollapsed = true
+    const doc = migrate(d)
+    expect(doc.nav.sideCollapsed).toEqual([true, true])
+    expect('calendarCollapsed' in doc.nav).toBe(false)
   })
 
   it('keeps notePages and noteTree a damaged file already carries', () => {
@@ -866,6 +883,34 @@ describe('v20 → v21 migration (person note pages, team note tree)', () => {
 
   it('a new team has an empty noteTree', () => {
     expect(createEmptyTeam('t1', 'A', '', 'en-US').noteTree).toEqual([])
+  })
+})
+
+describe('schema 21 amended: one collapse state per side', () => {
+  /** A file a round-1 dev build wrote: schema 21 with the notes list's own flag, the calendar's and no sideCollapsed. */
+  const round1 = (nav: Record<string, unknown>) => {
+    const d = JSON.parse(JSON.stringify(createEmptyDocument('en-US')))
+    delete d.nav.sideCollapsed
+    Object.assign(d.nav, nav)
+    return d
+  }
+
+  it('a round-1 schema-21 file with notesListCollapsed: true opens with sideCollapsed [true, true]', () => {
+    const doc = migrate(round1({ notesListCollapsed: true, calendarCollapsed: false }))
+    expect(doc.nav.sideCollapsed).toEqual([true, true])
+    expect('notesListCollapsed' in doc.nav).toBe(false)
+    expect('calendarCollapsed' in doc.nav).toBe(false)
+  })
+
+  it('a round-1 file with the list shown opens with both sides open', () => {
+    expect(migrate(round1({ notesListCollapsed: false, calendarCollapsed: true })).nav.sideCollapsed).toEqual([false, false])
+    expect(migrate(round1({})).nav.sideCollapsed).toEqual([false, false])
+  })
+
+  it('keeps a sideCollapsed already there, dropping any old key beside it', () => {
+    const doc = migrate(round1({ sideCollapsed: [false, true], notesListCollapsed: true }))
+    expect(doc.nav.sideCollapsed).toEqual([false, true])
+    expect('notesListCollapsed' in doc.nav).toBe(false)
   })
 })
 

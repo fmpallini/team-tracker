@@ -1,6 +1,8 @@
 // src/ui/responsive.ts — auto-hides split-view, the sidebar, and the
 // header's non-essential chrome on narrow windows (split view: a narrow
 // panes area), on top of (never instead of) their own persisted/manual state.
+// The column beside a note editor (the calendar, the notes list) is not here:
+// each pane folds it at its own width (ui/side-column.ts).
 // Edge-triggered: only fires when a threshold is actually crossed, so it
 // never fights a manual toggle click made while the window happens to
 // already be narrow/wide.
@@ -11,7 +13,7 @@ import type { Prefs } from '../core/types'
 // share is the window less the sidebar, so collapsing the sidebar can make
 // room for the split again and opening it can take that room away. Below two
 // of these minimum pane widths each pane is too narrow for its module (a
-// three-column board, a note beside the calendar); in rem because the panes'
+// three-column board, a note beside its side column); in rem because the panes'
 // content grows with the text size. Can't oscillate with the sidebar's own
 // auto-hide: that fires at a window of SIDEBAR_HIDE_BELOW_PX, which leaves a
 // panes area far under this threshold either way.
@@ -58,15 +60,6 @@ const TEAM_SLOT_FIXED_PX = 220
 const TEAM_SLOT_REM = 47 + 7
 /** The root font size at the M text size; the rem thresholds scale from it. */
 const ROOT_PX_AT_M = 15
-// Below this, a single daily-notes pane no longer has room for both the
-// ~240px calendar column and a usable note width, so the calendar is folded
-// away on top of (never instead of) the user's own nav.calendarCollapsed —
-// it springs back to whatever they last chose once the window widens again.
-// The notes side list (ui/notes-list.ts) folds at the same width, on top of
-// nav.notesListCollapsed, through the same hook (main.ts).
-// Under the sidebar threshold: the sidebar is the bigger space win and
-// should go first.
-const CALENDAR_HIDE_BELOW_PX = 560
 
 /**
  * Width the installed PWA's window-controls overlay (min/max/close) takes out
@@ -90,18 +83,16 @@ export interface ResponsiveHooks {
   setHeaderCompactSpaceHidden(hidden: boolean): void
   /** Optional: the team-indicator slot has shrunk below a usable width. */
   setHeaderTeamSpaceHidden?(hidden: boolean): void
-  setCalendarSpaceHidden(hidden: boolean): void
 }
 
 /** Returns a disposer. No-ops (and returns a no-op disposer) where ResizeObserver isn't available — e.g. jsdom in tests — same graceful-degradation the app already applies to Web Locks/BroadcastChannel. */
-/** `target` is the window-wide shell root (sidebar, header and calendar thresholds); `panes` the area the panes share (split view). */
+/** `target` is the window-wide shell root (sidebar and header thresholds); `panes` the area the panes share (split view). */
 export function setupResponsiveLayout(target: HTMLElement, panes: HTMLElement, hooks: ResponsiveHooks, opts: ResponsiveOpts = {}): () => void {
   if (typeof ResizeObserver === 'undefined') return () => {}
 
   let splitHidden = false
   let sidebarHidden = false
   let headerCompactHidden = false
-  let calendarHidden = false
   let teamHidden = false
 
   let lastWidth: number | null = null
@@ -130,7 +121,6 @@ export function setupResponsiveLayout(target: HTMLElement, panes: HTMLElement, h
     const nextHeaderCompactHidden = headerWidth < HEADER_COMPACT_BELOW_PX * textScale
     const rootPx = currentRootPx()
     const nextTeamHidden = headerWidth < TEAM_SLOT_FIXED_PX + TEAM_SLOT_REM * rootPx
-    const nextCalendarHidden = width < CALENDAR_HIDE_BELOW_PX
     if (nextSidebarHidden !== sidebarHidden) {
       sidebarHidden = nextSidebarHidden
       hooks.setSidebarSpaceHidden(sidebarHidden)
@@ -142,10 +132,6 @@ export function setupResponsiveLayout(target: HTMLElement, panes: HTMLElement, h
     if (nextTeamHidden !== teamHidden) {
       teamHidden = nextTeamHidden
       hooks.setHeaderTeamSpaceHidden?.(teamHidden)
-    }
-    if (nextCalendarHidden !== calendarHidden) {
-      calendarHidden = nextCalendarHidden
-      hooks.setCalendarSpaceHidden(calendarHidden)
     }
   }
 

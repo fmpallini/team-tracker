@@ -271,6 +271,7 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
 
   const list = createNotesList({
     store: ctx.store,
+    paneIdx: ctx.paneIdx,
     locale: lc,
     heading: spec.heading,
     rows: listRows,

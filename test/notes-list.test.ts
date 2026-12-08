@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { createNotesList, rowsUnchangedBy, setNotesListSpaceConstrained, toggleNotesList, type NotesListOpts, type NotesListRow } from '../src/ui/notes-list'
+import { createNotesList, rowsUnchangedBy, type NotesListOpts, type NotesListRow } from '../src/ui/notes-list'
+import { setSideColumnSpaceConstrained, toggleSideColumn } from '../src/ui/side-column'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 
@@ -20,13 +21,13 @@ const FLAT: NotesListRow[] = [
 
 type Spies = { [K in 'onOpen' | 'onNew' | 'onRename' | 'onDelete' | 'onMenu' | 'onPlace' | 'onToggleFolder']: ReturnType<typeof vi.fn> }
 
-function mount(rows: NotesListRow[], opts: { store?: Store; current?: string | null } = {}) {
+function mount(rows: NotesListRow[], opts: { store?: Store; current?: string | null; paneIdx?: 0 | 1 } = {}) {
   const store = opts.store ?? createStore(createEmptyDocument('en-US'))
   const spies: Spies = {
     onOpen: vi.fn(), onNew: vi.fn(), onRename: vi.fn(), onDelete: vi.fn(), onMenu: vi.fn(), onPlace: vi.fn(), onToggleFolder: vi.fn(),
   }
   const listOpts: NotesListOpts = {
-    store, locale: 'en-US', heading: 'Team notes',
+    store, paneIdx: opts.paneIdx ?? 0, locale: 'en-US', heading: 'Team notes',
     rows: () => rows, currentId: () => opts.current ?? null,
     ...(spies as unknown as Pick<NotesListOpts, keyof Spies>),
   }
@@ -63,7 +64,7 @@ function key(target: HTMLElement, k: string, init: KeyboardEventInit = {}): void
 }
 
 afterEach(() => {
-  setNotesListSpaceConstrained(false)
+  setSideColumnSpaceConstrained(false)
   document.body.innerHTML = ''
 })
 
@@ -201,39 +202,45 @@ describe('createNotesList', () => {
     expect(spies.onPlace).toHaveBeenCalledTimes(3)
   })
 
-  test('toggleNotesList flips nav.notesListCollapsed without marking the store dirty', () => {
-    const { list, store } = mount(TREE)
+  test('its toggle flips its own side of nav.sideCollapsed without marking the store dirty', () => {
+    const { list, store } = mount(TREE, { paneIdx: 1 })
+    const toggle = list.root.querySelector<HTMLButtonElement>('.tt-notes-list-toggle')!
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(false)
-    toggleNotesList(store)
-    expect(store.doc.nav.notesListCollapsed).toBe(true)
+    expect(toggle.title).toBe('Hide notes list (Alt+C)')
+    toggle.click()
+    expect(store.doc.nav.sideCollapsed).toEqual([false, true])
     expect(store.dirty).toBe(false)
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(true)
-    toggleNotesList(store)
-    expect(store.doc.nav.notesListCollapsed).toBe(false)
+    expect(toggle.title).toBe('Show notes list (Alt+C)')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    toggleSideColumn(store, 0) // the other side: this list stays folded
+    expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(true)
+    toggleSideColumn(store, 1)
+    expect(store.doc.nav.sideCollapsed).toEqual([true, false])
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(false)
     expect(list.root.classList.contains('tt-notes-list-reveal')).toBe(true) // only an unfold fades in
   })
 
   test('a constrained window folds the list whatever the pref says, and a toggle click lifts it', () => {
     const { list, store } = mount(TREE)
-    setNotesListSpaceConstrained(true)
+    setSideColumnSpaceConstrained(true)
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(true)
-    expect(store.doc.nav.notesListCollapsed).toBe(false) // transient only
+    expect(store.doc.nav.sideCollapsed).toEqual([false, false]) // transient only
 
     list.root.querySelector<HTMLButtonElement>('.tt-notes-list-toggle')!.click()
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(false)
-    expect(store.doc.nav.notesListCollapsed).toBe(false)
+    expect(store.doc.nav.sideCollapsed).toEqual([false, false])
 
     // A manual collapse survives the constraint coming and going.
-    toggleNotesList(store)
-    setNotesListSpaceConstrained(true)
-    setNotesListSpaceConstrained(false)
+    toggleSideColumn(store, 0)
+    setSideColumnSpaceConstrained(true)
+    setSideColumnSpaceConstrained(false)
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(true)
   })
 
-  test('a junk notesListCollapsed reads as shown', () => {
+  test('a junk sideCollapsed reads as shown', () => {
     const store = createStore(createEmptyDocument('en-US'))
-    ;(store.doc.nav as unknown as Record<string, unknown>).notesListCollapsed = 'yes'
+    ;(store.doc.nav as unknown as Record<string, unknown>).sideCollapsed = 'yes'
     const { list } = mount(TREE, { store })
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(false)
   })
@@ -242,7 +249,7 @@ describe('createNotesList', () => {
     let rows = TREE
     const store = createStore(createEmptyDocument('en-US'))
     const list = createNotesList({
-      store, locale: 'en-US', heading: 'Team notes', rows: () => rows, currentId: () => null,
+      store, paneIdx: 0, locale: 'en-US', heading: 'Team notes', rows: () => rows, currentId: () => null,
       onOpen() {}, onNew() {}, onRename() {}, onDelete() {}, onMenu() {}, onPlace() {}, onToggleFolder() {},
     })
     document.body.appendChild(list.root)
@@ -254,11 +261,11 @@ describe('createNotesList', () => {
   })
 
   test('reveal unfolds a folded list', () => {
-    const { list, store } = mount(TREE)
-    toggleNotesList(store)
+    const { list, store } = mount(TREE, { paneIdx: 1 })
+    toggleSideColumn(store, 1)
     list.reveal('n1')
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(false)
-    expect(store.doc.nav.notesListCollapsed).toBe(false)
+    expect(store.doc.nav.sideCollapsed).toEqual([false, false])
   })
 
   test('reveal with focus moves the focus and the Tab stop to the row', () => {
@@ -378,7 +385,7 @@ describe('createNotesList', () => {
     expect(spies.onPlace).not.toHaveBeenCalled()
     expect(spies.onNew).not.toHaveBeenCalled()
     // Unregistered from the narrow-window fold too.
-    setNotesListSpaceConstrained(true)
+    setSideColumnSpaceConstrained(true)
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(false)
   })
 })

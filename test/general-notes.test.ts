@@ -4,7 +4,7 @@ import { createEmptyDocument } from '../src/core/document'
 import { createSearchIndex } from '../src/core/search'
 import { NEW_ITEM_EVENT, NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type PaneManager, type ModuleCtx } from '../src/ui/panes'
 import { t } from '../src/core/i18n'
-import { setNotesListSpaceConstrained } from '../src/ui/notes-list'
+import { setSideColumnSpaceConstrained } from '../src/ui/side-column'
 import type { Loc, Team } from '../src/core/types'
 import { disposeContainer } from '../src/modules/lifecycle'
 import { placeNode, removeNode, resolveNoteLoc } from '../src/core/notes'
@@ -575,7 +575,7 @@ describe('team notes tree', () => {
   test('REVEAL_NOTE_FOLDER_EVENT unfolds the list, opens the folder and those above it, and scrolls to it; nothing else moves', () => {
     const { container, store, pm } = setup(treeTeam())
     store.updateNav((d) => {
-      d.nav.notesListCollapsed = true
+      d.nav.sideCollapsed = [true, false]
       d.nav.collapsedNoteFolders = ['f1', 'f2']
     })
     render(container, noteLoc('n2'), store, pm)
@@ -587,7 +587,7 @@ describe('team notes tree', () => {
 
     container.dispatchEvent(new CustomEvent(REVEAL_NOTE_FOLDER_EVENT, { detail: { folderId: 'f2' } }))
 
-    expect(store.doc.nav.notesListCollapsed).toBe(false)
+    expect(store.doc.nav.sideCollapsed).toEqual([false, false])
     expect(list.classList.contains('tt-notes-list-collapsed')).toBe(false)
     expect(store.doc.nav.collapsedNoteFolders).toEqual([])
     expect(rowIds(container)).toEqual(['main', 'f1', 'n1', 'f2', 'n3', 'n2'])
@@ -601,14 +601,14 @@ describe('team notes tree', () => {
   test('REVEAL_NOTE_FOLDER_EVENT also lifts the narrow-window fold', () => {
     const { container, store, pm } = setup(treeTeam())
     render(container, noteLoc('n2'), store, pm)
-    setNotesListSpaceConstrained(true)
+    setSideColumnSpaceConstrained(true)
     try {
       const list = container.querySelector<HTMLElement>('.tt-notes-list')!
       expect(list.classList.contains('tt-notes-list-collapsed')).toBe(true)
       container.dispatchEvent(new CustomEvent(REVEAL_NOTE_FOLDER_EVENT, { detail: { folderId: 'f1' } }))
       expect(list.classList.contains('tt-notes-list-collapsed')).toBe(false)
     } finally {
-      setNotesListSpaceConstrained(false)
+      setSideColumnSpaceConstrained(false)
     }
   })
 

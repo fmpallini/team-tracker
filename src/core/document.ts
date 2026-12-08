@@ -17,8 +17,8 @@ export function createEmptyDocument(locale: Locale): Doc {
       oneOnOneDefaultDays: 14, oneOnOneTemplateId: templates.find(isOneOnOneTemplate)?.id ?? null },
     templates,
     nav: { activeTeamId: null, split: false, focusedPane: 0,
-      panes: [{ history: [], index: -1 }, { history: [], index: -1 }], teamSplit: {}, sidebarCollapsed: false, calendarCollapsed: false,
-      notesListCollapsed: false, collapsedNoteFolders: [] },
+      panes: [{ history: [], index: -1 }, { history: [], index: -1 }], teamSplit: {}, sidebarCollapsed: false,
+      sideCollapsed: [false, false], collapsedNoteFolders: [] },
     teams: [],
     favorites: [],
     images: {},
@@ -236,11 +236,14 @@ const MIGRATIONS: Record<number, (d: Record<string, unknown>) => void> = {
   },
   // A note tree per person and per team, both of `NoteNode`s. `Person.notes` and `Team.generalNotes` stay the fixed
   // first note; the new collections start empty. Guarded per key because `migrateTeams` feeds this a shim with no nav
-  // and teams that may lack their member lists.
+  // and teams that may lack their member lists. The calendar's collapse becomes one state per pane side, shared with
+  // the notes list: both sides take the file's calendar choice, so no calendar changes on upgrade.
   20: (d) => {
     const nav = d.nav as Record<string, unknown> | undefined
     if (nav) {
-      nav.notesListCollapsed ??= false
+      const c = nav.calendarCollapsed === true
+      nav.sideCollapsed = [c, c]
+      delete nav.calendarCollapsed
       nav.collapsedNoteFolders = Array.isArray(nav.collapsedNoteFolders) ? nav.collapsedNoteFolders : []
     }
     for (const team of (Array.isArray(d.teams) ? d.teams : []) as Record<string, unknown>[]) {
@@ -275,8 +278,21 @@ export function migrate(raw: unknown): Doc {
  * every load (after the ladder, so a file of any version passes through it) and is idempotent; a non-object entry
  * is left for `validateDoc` to reject. Guarded per key, like the steps above, for `migrateTeams`'s shim. Delete it
  * once no such dev-build file can exist.
+ *
+ * Those builds also kept the notes list's collapse in its own `nav.notesListCollapsed` (beside the schema-20
+ * `calendarCollapsed`); both became `nav.sideCollapsed`. A file without it takes the list's choice for both sides,
+ * else both open, and the old keys go either way.
  */
 function normalizeUnreleased21(d: Record<string, unknown>): void {
+  const nav = d.nav
+  if (isPlainObject(nav)) {
+    if (nav.sideCollapsed === undefined) {
+      const b = nav.notesListCollapsed === true
+      nav.sideCollapsed = [b, b]
+    }
+    delete nav.notesListCollapsed
+    delete nav.calendarCollapsed
+  }
   for (const team of (Array.isArray(d.teams) ? d.teams : []) as unknown[]) {
     if (!isPlainObject(team)) continue
     for (const group of ['stakeholders', 'members']) {

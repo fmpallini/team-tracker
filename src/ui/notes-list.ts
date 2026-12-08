@@ -16,11 +16,14 @@ import { icon, iconButton, setIconButtonTitle } from './icons'
 import { isMoveChord, isPlainKey } from './hotkeys'
 import { jumpIndex } from './select-list'
 import { dragAutoscroll } from './drag-autoscroll'
+import { registerSideColumn, toggleSideColumn } from './side-column'
 
 export interface NotesListRow { id: string; kind: 'main' | 'note' | 'folder'; title: string; depth: number; open?: boolean; badge?: string }
 
 export interface NotesListOpts {
   store: Store; locale: Locale; heading: string
+  /** The pane slot the list sits in: its collapse is that side's, shared with the calendar (ui/side-column.ts). */
+  paneIdx: 0 | 1
   rows(): NotesListRow[]; currentId(): string | null // null = the main row
   onOpen(id: string | null): void; onNew(kind: 'note' | 'folder'): void
   onRename(id: string): void; onDelete(id: string): void; onMenu(id: string | null, x: number, y: number): void
@@ -38,59 +41,6 @@ const END_DROP = 'tt-notes-list-end-drop'
 const DROP_CLASSES = ['tt-notes-list-drop-before', 'tt-notes-list-drop-after', 'tt-notes-list-drop-into']
 /** "Last" for a folder whose children the list cannot see (it is closed); the place functions clamp it. */
 const LAST = Number.MAX_SAFE_INTEGER
-
-/**
- * Transient "the window is too narrow for the notes list" flag, set by main.ts's responsive layout at the
- * calendar's threshold (ui/responsive.ts's CALENDAR_HIDE_BELOW_PX). It folds the list on top of — never
- * instead of — the user's own `nav.notesListCollapsed`: while it's on the list is collapsed regardless of the
- * pref, and when it clears each mounted list reverts to whatever the pref says. Its toggle stays, as the
- * sidebar's and the split view's do: a click while folded lifts the flag (see toggleNotesList). Module-level
- * (window width is global) with one entry per mounted list so each can read its own store's pref; entries
- * are dropped by the list's dispose().
- */
-let notesListSpaceConstrained = false
-/** `collapsed` is what the list last showed, so an unfold can be told apart from a (re-)mount. */
-interface MountedList { root: HTMLElement; store: Store; locale: Locale; toggleBtn: HTMLButtonElement; collapsed?: boolean }
-const mountedLists = new Set<MountedList>()
-
-/** The pref, read defensively: a hand-edited plain file may hold anything there, and only `true` folds. */
-function prefCollapsed(store: Store): boolean {
-  return store.doc.nav.notesListCollapsed === true
-}
-
-function applyCollapsed(entry: MountedList): void {
-  const collapsed = notesListSpaceConstrained || prefCollapsed(entry.store)
-  entry.root.classList.toggle('tt-notes-list-collapsed', collapsed)
-  // Fade the rows in only when the list unfolds in place (styles.css .tt-notes-list-reveal), not when a
-  // module re-mounts it already open — that would blink the list on every note switch.
-  if (entry.collapsed === true && !collapsed) entry.root.classList.add('tt-notes-list-reveal')
-  setIconButtonTitle(entry.toggleBtn, t(entry.locale, collapsed ? 'notes_list_show' : 'notes_list_hide'))
-  entry.toggleBtn.setAttribute('aria-expanded', String(!collapsed))
-  entry.collapsed = collapsed
-}
-
-/**
- * Shows/hides every mounted notes list (nav.notesListCollapsed is per document and shared by the person and
- * team panes, so they all follow). While the window is too narrow for the list it is folded whatever the
- * pref says, so a click there means "show it anyway": it lifts the narrow-window flag (responsive.ts is
- * edge-triggered, so the flag only returns on the next crossing below the threshold) and makes the pref
- * "shown", as the sidebar toggle and the split button do for theirs. updateNav: never marks the file dirty.
- */
-export function toggleNotesList(store: Store): void {
-  if (notesListSpaceConstrained) {
-    notesListSpaceConstrained = false
-    if (prefCollapsed(store)) store.updateNav((d) => { d.nav.notesListCollapsed = false })
-    for (const entry of mountedLists) applyCollapsed(entry)
-    return
-  }
-  store.updateNav((d) => { d.nav.notesListCollapsed = d.nav.notesListCollapsed !== true })
-  for (const entry of mountedLists) if (entry.store === store) applyCollapsed(entry)
-}
-
-export function setNotesListSpaceConstrained(constrained: boolean): void {
-  notesListSpaceConstrained = constrained
-  for (const entry of mountedLists) applyCollapsed(entry)
-}
 
 /**
  * Whether a store change leaves the list's rows as they were, so the module can skip `refresh()`: rows show
@@ -167,7 +117,7 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
   const { signal } = lifetime
   const live = (fn: () => void) => (): void => { if (!signal.aborted) fn() }
 
-  const toggleBtn = iconButton({ class: 'tt-notes-list-toggle', title: t(lc, 'notes_list_hide'), icon: 'list', onclick: live(() => toggleNotesList(opts.store)) })
+  const toggleBtn = iconButton({ class: 'tt-notes-list-toggle', title: t(lc, 'notes_list_hide'), icon: 'list', onclick: live(() => toggleSideColumn(opts.store, opts.paneIdx)) })
   const newFolderBtn = iconButton({ class: 'tt-notes-list-new-folder', title: t(lc, 'notes_new_folder'), icon: 'folderAdd', onclick: live(() => opts.onNew('folder')) })
   const newNoteBtn = iconButton({ class: 'tt-notes-list-new-note', title: t(lc, 'notes_new_note'), icon: 'fileAdd', onclick: live(() => opts.onNew('note')) })
   const headingEl = el('span', { class: 'tt-notes-list-heading' }, opts.heading)
@@ -455,11 +405,21 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
   // A row held at the list's edge scrolls it (the wheel is silent during a native drag).
   const unbindDragScroll = dragAutoscroll(body)
 
-  // Registered for the lifetime of this list so setNotesListSpaceConstrained() can fold/unfold it as the
-  // window crosses the narrow threshold; unregistered in dispose().
-  const entry: MountedList = { root, store: opts.store, locale: lc, toggleBtn }
-  mountedLists.add(entry)
-  applyCollapsed(entry)
+  // This pane side's collapse, shared with the calendar (ui/side-column.ts), for the lifetime of this list;
+  // unregistered in dispose().
+  let collapsed = false
+  const unregisterSideColumn = registerSideColumn({
+    store: opts.store, paneIdx: opts.paneIdx, el: root,
+    apply(isCollapsed, unfoldedInPlace) {
+      collapsed = isCollapsed
+      root.classList.toggle('tt-notes-list-collapsed', isCollapsed)
+      // Fade the rows in only when the list unfolds in place (styles.css .tt-notes-list-reveal), not when a
+      // module re-mounts it already open — that would blink the list on every note switch.
+      if (unfoldedInPlace) root.classList.add('tt-notes-list-reveal')
+      setIconButtonTitle(toggleBtn, t(lc, isCollapsed ? 'notes_list_show' : 'notes_list_hide'))
+      toggleBtn.setAttribute('aria-expanded', String(!isCollapsed))
+    },
+  })
   refresh()
 
   return {
@@ -476,7 +436,7 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
     reveal(id: string, revealOpts: { focus?: boolean } = {}): void {
       if (signal.aborted) return
       // "Reveal in list": a folded list unfolds, as a click on its toggle would.
-      if (entry.collapsed === true) toggleNotesList(opts.store)
+      if (collapsed) toggleSideColumn(opts.store, opts.paneIdx)
       refresh()
       const rowEl = rowEls().find((r) => r.dataset.itemId === id)
       rowEl?.scrollIntoView?.({ block: 'nearest' })
@@ -485,7 +445,7 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
     dispose(): void {
       lifetime.abort()
       unbindDragScroll()
-      mountedLists.delete(entry)
+      unregisterSideColumn()
     },
   }
 }

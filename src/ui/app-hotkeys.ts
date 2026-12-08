@@ -40,8 +40,11 @@ export type AppHotkeyAction =
    * stable `e.code` on every layout.
    */
   | { type: 'dayNav'; to: 'prev' | 'next' | 'today' | 'prevWithContent' | 'nextWithContent' }
-  /** Alt+C → show/hide the daily-notes calendar (only while the focused pane shows a daily note). */
-  | { type: 'toggleCalendar' }
+  /**
+   * Alt+C → show/hide the focused pane's side column: the calendar on daily notes, the notes list on person or team
+   * notes (only while the focused pane shows one of them; see ui/side-column.ts).
+   */
+  | { type: 'toggleSideColumn' }
   /** Alt+Left / Alt+Right → focus pane 0 / pane 1. */
   | { type: 'selectPane'; index: 0 | 1 }
   /** Alt+Up → toggle single/dual pane. */
@@ -64,6 +67,8 @@ export interface AppHotkeyContext {
   teamCount: number
   /** Whether the currently focused pane is showing a daily note — gates Alt+[ / Alt+] / Alt+T. */
   focusedPaneShowsDailyNote: boolean
+  /** Whether the focused pane shows a module with a side column (daily, person or team notes) — gates Alt+C. */
+  focusedPaneHasSideColumn: boolean
   /** Whether the currently focused pane is showing a person's notes — gates Alt+O. */
   focusedPaneShowsPerson: boolean
   /** ui/undo-toast.ts's isUndoOfferLive() — gates Ctrl+Z, which otherwise stays the browser's. */
@@ -178,7 +183,7 @@ export function resolveAppHotkey(e: KeyboardEvent, ctx: AppHotkeyContext): AppHo
     return { type: 'dayNav', to: dayPrevContent ? 'prevWithContent' : 'nextWithContent' }
   }
 
-  if (matchKey(e, 'c')) return ctx.focusedPaneShowsDailyNote ? { type: 'toggleCalendar' } : null
+  if (matchKey(e, 'c')) return ctx.focusedPaneHasSideColumn ? { type: 'toggleSideColumn' } : null
 
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     return { type: 'selectPane', index: e.key === 'ArrowLeft' ? 0 : 1 }

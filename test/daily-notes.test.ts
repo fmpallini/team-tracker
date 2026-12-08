@@ -1,4 +1,5 @@
-import { renderDailyNotes, setDailyCalendarSpaceConstrained, toggleDailyCalendar } from '../src/modules/daily-notes'
+import { renderDailyNotes } from '../src/modules/daily-notes'
+import { setSideColumnSpaceConstrained, toggleSideColumn } from '../src/ui/side-column'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 import { createSearchIndex } from '../src/core/search'
@@ -648,7 +649,7 @@ describe('overscroll: push past an edge to jump to the nearest day with a note',
 })
 
 describe('calendar auto-collapse when the window is space-constrained', () => {
-  afterEach(() => setDailyCalendarSpaceConstrained(false))
+  afterEach(() => setSideColumnSpaceConstrained(false))
 
   function calCol(container: HTMLElement): HTMLElement {
     const el = container.querySelector<HTMLElement>('.tt-daily-calendar-col')
@@ -661,50 +662,59 @@ describe('calendar auto-collapse when the window is space-constrained', () => {
     return el
   }
 
-  test('folds the calendar while constrained, keeping its toggle and without touching nav.calendarCollapsed', () => {
+  test('folds the calendar while constrained, keeping its toggle and without touching nav.sideCollapsed', () => {
     const { container, store, pm, loc } = setup(makeTeam())
     render(container, loc, store, pm)
     expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(false)
 
-    setDailyCalendarSpaceConstrained(true)
+    setSideColumnSpaceConstrained(true)
 
     expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(true)
     expect(calToggle(container).hidden).toBe(false)
-    expect(store.doc.nav.calendarCollapsed).toBe(false) // transient only
+    expect(store.doc.nav.sideCollapsed).toEqual([false, false]) // transient only
 
-    setDailyCalendarSpaceConstrained(false)
+    setSideColumnSpaceConstrained(false)
 
     expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(false)
     expect(calToggle(container).hidden).toBe(false)
   })
 
-  test('toggleDailyCalendar flips the preference and the mounted column', () => {
+  test('toggleSideColumn flips this side\'s preference and the mounted column', () => {
     const { container, store, pm, loc } = setup(makeTeam())
     render(container, loc, store, pm)
 
-    toggleDailyCalendar(store)
-    expect(store.doc.nav.calendarCollapsed).toBe(true)
+    toggleSideColumn(store, 0)
+    expect(store.doc.nav.sideCollapsed).toEqual([true, false])
     expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(true)
-    toggleDailyCalendar(store)
-    expect(store.doc.nav.calendarCollapsed).toBe(false)
+    toggleSideColumn(store, 0)
+    expect(store.doc.nav.sideCollapsed).toEqual([false, false])
     expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(false)
+  })
 
+  test('the calendar\'s toggle button flips its own side only', () => {
+    const { container, store, pm, loc } = setup(makeTeam())
+    render(container, loc, store, pm, 1)
+    calToggle(container).click()
+    expect(store.doc.nav.sideCollapsed).toEqual([false, true])
+    expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(true)
+    toggleSideColumn(store, 0) // the other side leaves this calendar alone
+    expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(true)
   })
 
   test('toggling while constrained shows the calendar anyway, clearing a manual collapse too', () => {
     const { container, store, pm, loc } = setup(makeTeam())
-    store.doc.nav.calendarCollapsed = true
+    store.doc.nav.sideCollapsed = [true, false]
     render(container, loc, store, pm)
-    setDailyCalendarSpaceConstrained(true)
+    setSideColumnSpaceConstrained(true)
     expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(true)
 
-    toggleDailyCalendar(store)
+    toggleSideColumn(store, 0)
 
     expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(false)
-    expect(store.doc.nav.calendarCollapsed).toBe(false)
+    expect(store.doc.nav.sideCollapsed).toEqual([false, false])
     // An ordinary toggle again from here: the next click folds it as the user's own choice.
-    toggleDailyCalendar(store)
-    expect(store.doc.nav.calendarCollapsed).toBe(true)
+    toggleSideColumn(store, 0)
+    expect(store.doc.nav.sideCollapsed).toEqual([true, false])
     expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(true)
   })
 
@@ -712,14 +722,14 @@ describe('calendar auto-collapse when the window is space-constrained', () => {
     const { container, store, pm, loc } = setup(makeTeam())
     render(container, loc, store, pm)
     expect(calCol(container).classList.contains('tt-daily-reveal')).toBe(false) // mounted open: no fade
-    toggleDailyCalendar(store)
+    toggleSideColumn(store, 0)
     expect(calCol(container).classList.contains('tt-daily-reveal')).toBe(false) // folding: nothing to reveal
-    toggleDailyCalendar(store)
+    toggleSideColumn(store, 0)
     expect(calCol(container).classList.contains('tt-daily-reveal')).toBe(true)
   })
 
   test('a pane mounted while already constrained comes up folded', () => {
-    setDailyCalendarSpaceConstrained(true)
+    setSideColumnSpaceConstrained(true)
     const { container, store, pm, loc } = setup(makeTeam())
     render(container, loc, store, pm)
     expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(true)
@@ -727,12 +737,12 @@ describe('calendar auto-collapse when the window is space-constrained', () => {
 
   test('a manual collapse survives the constraint being lifted', () => {
     const { container, store, pm, loc } = setup(makeTeam())
-    store.doc.nav.calendarCollapsed = true
+    store.doc.nav.sideCollapsed = [true, false]
     render(container, loc, store, pm)
     expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(true)
 
-    setDailyCalendarSpaceConstrained(true)
-    setDailyCalendarSpaceConstrained(false)
+    setSideColumnSpaceConstrained(true)
+    setSideColumnSpaceConstrained(false)
 
     expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(true)
   })
@@ -746,7 +756,7 @@ describe('calendar auto-collapse when the window is space-constrained', () => {
     const cols = container.querySelectorAll<HTMLElement>('.tt-daily-calendar-col')
     expect(cols).toHaveLength(2)
 
-    setDailyCalendarSpaceConstrained(true)
+    setSideColumnSpaceConstrained(true)
 
     expect(cols[0]!.classList.contains('tt-daily-collapsed')).toBe(false) // disposed — not toggled
     expect(cols[1]!.classList.contains('tt-daily-collapsed')).toBe(true) // live — folds
