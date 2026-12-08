@@ -342,13 +342,18 @@ describe('renderPersonNotes', () => {
     expect(pm.calls).toEqual([{ idx: 1, loc: { teamId: 'T1', ref: { kind: 'person', personId: 'stk-1', group: 'stakeholders' } } }])
   })
 
-  test('a backlink chip renders in the header when another field mentions this person', () => {
+  test('a backlink chip renders on the Main row when another field mentions this person; the header carries no backlinks chip', () => {
     const team = makeTeam()
     team.actionItems.push({ id: 'a1', summary: 'Ship it', status: 'todo', color: 'ledger', dueDate: null, assignee: '', order: 0, notes: 'Blocked on @[Carla](person:stk-1)' })
     const { container, store, pm } = setup(team)
     const loc: Loc = { teamId: 'T1', ref: { kind: 'person', personId: 'stk-1', group: 'stakeholders' } }
     render(container, loc, store, pm)
-    expect(container.querySelector('.tt-backlinks-chip')?.textContent).toBe('↩ 1')
+    expect(container.querySelector('.tt-notes-list-main .tt-backlinks-chip')?.textContent).toBe('↩ 1')
+    expect(container.querySelector('.tt-person-header .tt-backlinks-chip')).toBeNull()
+    expect(container.querySelectorAll('.tt-backlinks-chip')).toHaveLength(1)
+    // A mention going away (an action edit) refreshes it, as the person-mention rule always did.
+    store.update((d) => { d.teams[0]!.actionItems[0]!.notes = 'Unblocked' }, { teamId: 'T1', sections: ['actions'] })
+    expect(container.querySelector('.tt-backlinks-chip')).toBeNull()
   })
 
   test('a backlink chip renders when an action item\'s (reference-linked) assignee mentions this person', () => {
@@ -1007,7 +1012,8 @@ describe('several notes per person', () => {
   test('the backlinks chip counts mentions of the open note on an extra note', () => {
     const { container, store, pm } = setup(withPages())
     render(container, NOTE_LOC, store, pm)
-    expect(container.querySelector('.tt-backlinks-chip')?.textContent).toBe('↩ 1')
+    expect(row(container, 'n1').querySelector('.tt-backlinks-chip')?.textContent).toBe('↩ 1')
+    expect(container.querySelector('.tt-person-header .tt-backlinks-chip')).toBeNull()
   })
 
   function saveName(name: string): void {

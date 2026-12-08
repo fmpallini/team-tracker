@@ -3,7 +3,8 @@
 // controller, so a person's folders behave exactly as the team's do: the rows (the fixed note pinned first, then
 // the tree depth-first, folders open or closed through nav), New note / New folder and where they go, Rename,
 // Delete with Undo, drag and Ctrl+Arrow placing, the folder row's New note here / New subfolder here, and the
-// pane-body events the module bar and the hotkeys send (Alt+N, the breadcrumb's ▾ and folder steps).
+// pane-body events the module bar and the hotkeys send (Alt+N, the breadcrumb's ▾ and folder steps), and the open
+// note's backlinks chip, which the list shows on that note's row (or under its toggle when folded).
 //
 // The module keeps its header, its editor and its own store subscription, which forwards each change here
 // (onStoreChange) after its own checks; the panel never subscribes to the store itself. It only listens to
@@ -14,7 +15,7 @@ import { t } from '../core/i18n'
 import { findTeam as docFindTeam } from '../core/document'
 import type { ChangeScope } from '../core/scope'
 import {
-  addNode, ensureOwnerNodes, findNode, ownerNodes, ownerTree, placeNode, removeNode, subtreeIds, type NoteOwner,
+  TEAM_MAIN_NOTE, addNode, ensureOwnerNodes, findNode, ownerNodes, ownerTree, placeNode, removeNode, subtreeIds, type NoteOwner,
 } from '../core/notes'
 import { deleteInTeamWithUndo } from '../core/undo-delete'
 import { NEW_ITEM_EVENT, NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type ModuleCtx, type NewNoteDetail } from './panes'
@@ -24,6 +25,7 @@ import { openNoteNameModal } from './note-name-modal'
 import { showContextMenu, type ContextMenuItem } from './context-menu'
 import { offerUndoToast } from './undo-toast'
 import { icon } from './icons'
+import { createModuleBacklinksChip } from './backlinks-panel'
 
 export interface NoteTreePanelSpec {
   owner: NoteOwner
@@ -44,7 +46,10 @@ export interface NoteTreePanel {
   /** The list's root, for the module to place. */
   root: HTMLElement
   list: NotesListHandle
-  /** The module's store subscription forwards each change; the panel skips body-only scopes (rowsUnchangedBy). */
+  /**
+   * The module's store subscription forwards each change it watches (BACKLINK_SECTIONS and its own): the backlinks
+   * chip follows every one; the rows skip body-only scopes (rowsUnchangedBy).
+   */
   onStoreChange(scope: ChangeScope | null): void
   setHeading(text: string): void
   /** Idempotent; removes every listener it added. */
@@ -143,11 +148,11 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
     })
   }
 
-  /** Opens every folder above node `id` (and `id` itself with `self`, when it is a folder), so its row is in the list. */
-  function openAncestors(id: string, self = false): void {
+  /** Opens every folder above node `id` (never `id` itself), so its row is in the list. */
+  function openAncestors(id: string): void {
     const tm = findTeam()
     if (!tm) return
-    const above = new Set(ownerTree(tm, owner).path(id).slice(0, self ? undefined : -1).map((n) => n.id))
+    const above = new Set(ownerTree(tm, owner).path(id).slice(0, -1).map((n) => n.id))
     if (!collapsedFolders(ctx.store.doc).some((x) => above.has(x))) return
     ctx.store.updateNav((d) => { d.nav.collapsedNoteFolders = collapsedFolders(d).filter((x) => !above.has(x)) })
   }
@@ -269,6 +274,17 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
   const team = findTeam()
   let shownPath = team ? pathKey(team) : ''
 
+  /**
+   * Mentions of the open note: on a person's Main the person's own chip (mentions of them, as the person header
+   * showed before), on another of their notes `pnote:<id>`; on Team notes `tnote:main`, on a team note `tnote:<id>`.
+   */
+  function backlinksChip(): HTMLElement | null {
+    if (owner.kind === 'team') return createModuleBacklinksChip(ctx, teamId, 'tnote', noteId ?? TEAM_MAIN_NOTE)
+    return noteId === undefined
+      ? createModuleBacklinksChip(ctx, teamId, 'person', owner.personId)
+      : createModuleBacklinksChip(ctx, teamId, 'pnote', noteId)
+  }
+
   const list = createNotesList({
     store: ctx.store,
     paneIdx: ctx.paneIdx,
@@ -276,6 +292,7 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
     heading: spec.heading,
     rows: listRows,
     currentId: () => noteId ?? null,
+    backlinks: backlinksChip,
     onOpen: (id) => openNote(id ?? undefined),
     onNew: (kind) => newItem(kind),
     onRename: renameItem,
@@ -295,9 +312,10 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
   // - "+ New note" in the breadcrumb's last-step ▾ menu (NEW_NOTE_EVENT) runs newItem('note'), the list's own New
   //   note flow, beside the open note when the detail says `parent: 'current'` (the ▾ lists that note's siblings);
   // - Alt+N (NEW_ITEM_EVENT) runs the list's New note as its button does, so a folded list never blocks creating;
-  // - "Reveal in list" in a folder step's menu opens the folder and every folder above it, then reveal()
-  //   unfolds a folded list (lifting the narrow-window fold too, as a toggle click does) and scrolls the row
-  //   into view, focused. Only the list changes: the pane stays on its note, the editor is untouched.
+  // - "Show in list" in a folder step's menu opens every folder above the folder (not the folder itself), then
+  //   reveal() unfolds a folded list (lifting the narrow-pane fold too, as a toggle click does) and scrolls the
+  //   row into view, focused (the Tab stop) and picked (the keyboard-selected highlight). Only the list changes:
+  //   the pane stays on its note, the open note keeps its current-row styling, the editor is untouched.
   // - Rename and Delete in the ▾ (ui/note-menu.ts, built without this instance's functions) run renameItem and
   //   deleteItem, the flows the row menu runs (NOTE_ACTION_EVENT).
   // All are removed by release(), and check `released` for an event dispatched mid-teardown.
@@ -310,8 +328,8 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
   const onRevealEvent = (e: Event): void => {
     const folderId = (e as CustomEvent<{ folderId?: unknown }>).detail?.folderId
     if (released || typeof folderId !== 'string') return
-    openAncestors(folderId, true)
-    list.reveal(folderId, { focus: true })
+    openAncestors(folderId)
+    list.reveal(folderId, { focus: true, highlight: true })
   }
   const onNoteActionEvent = (e: Event): void => {
     const detail = (e as CustomEvent<NoteActionDetail | null>).detail
@@ -339,9 +357,14 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
     root: list.root,
     list,
     onStoreChange(scope) {
+      if (released) return
       // Titles, order, nesting, a node added or deleted elsewhere; a note body typed anywhere changes no row, so
-      // that, the most frequent update by far, skips the rebuild.
-      if (released || rowsUnchangedBy(scope)) return
+      // that, the most frequent update by far, skips the rebuild. It can still add or drop a mention of the open
+      // note, so the chip alone follows it (a rebuild renders the chip too).
+      if (rowsUnchangedBy(scope)) {
+        list.refreshBacklinks()
+        return
+      }
       const tm = findTeam()
       // The open note moved within its owner's tree (a drag, Ctrl+Arrow, Move to… here or in the other pane):
       // open the folders above it, as at mount, so its row is not left hidden inside a closed one. Only when its

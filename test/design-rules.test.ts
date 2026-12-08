@@ -1,5 +1,6 @@
 import css from '../styles.css?raw'
 import { readdirSync, readFileSync } from 'node:fs'
+import { REF_KIND_LIST } from '../src/core/refs'
 
 // The design rules the app's screens agree on, as failing tests, so a new rule
 // or screen that drifts is caught in pre-push and CI instead of in a review.
@@ -138,6 +139,13 @@ describe('stylesheet: surfaces', () => {
       const rule = rules.find((r) => r.selector === sel)
       expect(rule?.decls.get('padding'), sel).toBe('var(--sp-2)')
     }
+  })
+})
+
+describe('stylesheet: mention chips', () => {
+  // A ref kind without a glyph rule paints its ::before as a plain block (round 1's pnote:/tnote: did).
+  test('every ref kind has a mention-chip glyph', () => {
+    for (const kind of REF_KIND_LIST) expect(css).toContain(`.editor a.ref[data-ref^="${kind}:"] { --ref-glyph:`)
   })
 })
 

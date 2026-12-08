@@ -14,7 +14,6 @@ import { findTeam as docFindTeam } from '../core/document'
 import { el } from '../ui/dom'
 import { withDisposal } from './lifecycle'
 import { BACKLINK_SECTIONS } from '../core/search'
-import { createModuleBacklinksChip } from '../ui/backlinks-panel'
 import { findTeamNode, resolveNoteLoc, TEAM_MAIN_NOTE } from '../core/notes'
 import { mountNoteTreePanel } from '../ui/note-tree-panel'
 
@@ -50,14 +49,6 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     container.appendChild(el('div', { class: 'tt-pane-placeholder' }, text))
   }
 
-  const badgeSlot = el('div', { class: 'tt-general-notes-badge-slot' })
-  // Mentions of the open note: `tnote:main` on Team notes, `tnote:<id>` on any other.
-  function renderBacklinks(): void {
-    const chip = createModuleBacklinksChip(ctx, teamId, 'tnote', noteId ?? TEAM_MAIN_NOTE)
-    badgeSlot.replaceChildren(...(chip ? [chip] : []))
-  }
-  renderBacklinks()
-
   const bundle = createModuleEditor(ctx, teamId, {
     initialMd: (isMain ? team?.generalNotes : findNote(team)?.body) ?? '',
     templateScopes: ['any'],
@@ -79,12 +70,13 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
   const editor = bundle.editor
 
   // As in person-notes.ts: the editor's *content* is never rebuilt from a store subscription (that would clobber
-  // the caret on every unrelated change); only the side list and the backlinks chip re-render. Switching notes
+  // the caret on every unrelated change); only the side list (and its backlinks chip) re-renders. Switching notes
   // is a navigation (openInPane), which remounts this module with a fresh editor and its own undo stack.
   // `torn` is declared ahead of the store subscription that reads it.
   let torn = false
 
-  // The side list: this team's tree, its New / Rename / Delete / drag flows and the pane-body events.
+  // The side list: this team's tree, its New / Rename / Delete / drag flows, the pane-body events and the open
+  // note's backlinks chip (`tnote:main` on Team notes, `tnote:<id>` on any other), on its row.
   const panel = mountNoteTreePanel(container, ctx, {
     owner: { kind: 'team', teamId },
     noteId,
@@ -118,8 +110,8 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
   // point at is renamed (a note title included: those updates are { teamId }). Not on 'notes' alone: a note
   // body typed anywhere, this one's own keystrokes above all, renames nothing.
   const LABEL_SOURCES: readonly Section[] = ['teams', 'people', 'actions', 'milestones', 'risks']
-  // The backlinks chip must follow a mention of the open note appearing or going anywhere BACKLINK_SECTIONS
-  // covers, so that whole set is watched (plus 'teams').
+  // The backlinks chip (in the side list, refreshed by panel.onStoreChange below) must follow a mention of the
+  // open note appearing or going anywhere BACKLINK_SECTIONS covers, so that whole set is watched (plus 'teams').
   const WATCHED: readonly Section[] = ['teams', ...BACKLINK_SECTIONS]
   const unsubscribe = ctx.store.subscribe((scope) => {
     if (!scopeAffects(scope, teamId, WATCHED) || torn) return
@@ -137,15 +129,15 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
       if (!torn) leave(t(lc, 'notes_note_gone'))
       return
     }
-    renderBacklinks()
-    // The side list rebuilds unless only a note body changed, following the open note if it moved (the panel).
+    // The side list rebuilds unless only a note body changed, following the open note if it moved, and its
+    // backlinks chip follows every change (the panel).
     panel.onStoreChange(scope)
     if (scopeAffects(scope, teamId, LABEL_SOURCES)) editor.refreshRefLabels()
   })
 
   container.appendChild(el('div', { class: 'tt-general-notes' },
     panel.root,
-    el('div', { class: 'tt-general-notes-editor-col' }, badgeSlot, editor.root)))
+    el('div', { class: 'tt-general-notes-editor-col' }, editor.root)))
   // Only for the pane the user is actually in — a team switch remounts both panes together, and without this
   // guard whichever pane mounts second would silently steal focus from the other (same guard action-items.ts's
   // kanban-card mount focus uses).

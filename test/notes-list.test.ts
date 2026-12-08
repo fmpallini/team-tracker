@@ -22,14 +22,14 @@ const FLAT: NotesListRow[] = [
 
 type Spies = { [K in 'onOpen' | 'onNew' | 'onRename' | 'onDelete' | 'onMenu' | 'onPlace' | 'onToggleFolder']: ReturnType<typeof vi.fn> }
 
-function mount(rows: NotesListRow[], opts: { store?: Store; current?: string | null; paneIdx?: 0 | 1; parent?: HTMLElement } = {}) {
+function mount(rows: NotesListRow[], opts: { store?: Store; current?: string | null; paneIdx?: 0 | 1; parent?: HTMLElement; backlinks?: () => HTMLElement | null } = {}) {
   const store = opts.store ?? createStore(createEmptyDocument('en-US'))
   const spies: Spies = {
     onOpen: vi.fn(), onNew: vi.fn(), onRename: vi.fn(), onDelete: vi.fn(), onMenu: vi.fn(), onPlace: vi.fn(), onToggleFolder: vi.fn(),
   }
   const listOpts: NotesListOpts = {
     store, paneIdx: opts.paneIdx ?? 0, locale: 'en-US', heading: 'Team notes',
-    rows: () => rows, currentId: () => opts.current ?? null,
+    rows: () => rows, currentId: () => opts.current ?? null, backlinks: opts.backlinks ?? (() => null),
     ...(spies as unknown as Pick<NotesListOpts, keyof Spies>),
   }
   const list = createNotesList(listOpts)
@@ -255,7 +255,7 @@ describe('createNotesList', () => {
     let rows = TREE
     const store = createStore(createEmptyDocument('en-US'))
     const list = createNotesList({
-      store, paneIdx: 0, locale: 'en-US', heading: 'Team notes', rows: () => rows, currentId: () => null,
+      store, paneIdx: 0, locale: 'en-US', heading: 'Team notes', rows: () => rows, currentId: () => null, backlinks: () => null,
       onOpen() {}, onNew() {}, onRename() {}, onDelete() {}, onMenu() {}, onPlace() {}, onToggleFolder() {},
     })
     document.body.appendChild(list.root)
@@ -379,6 +379,154 @@ describe('createNotesList', () => {
     expect(rowsUnchangedBy(null)).toBe(false)
   })
 
+  describe('backlinks chip', () => {
+    const chip = (): HTMLElement => {
+      const b = document.createElement('button')
+      b.className = 'tt-backlinks-chip'
+      b.textContent = '↩ 2'
+      return b
+    }
+
+    test('the backlinks chip sits on the open row when the list is open, before its ⋯', () => {
+      const { list } = mount(TREE, { current: 'n1', backlinks: chip })
+      const cur = row(list.root, 'n1')
+      const found = cur.querySelector('.tt-backlinks-chip')
+      expect(found).not.toBeNull()
+      const kids = Array.from(cur.querySelectorAll('.tt-backlinks-chip, .tt-notes-list-more-btn'))
+      expect(kids.map((k) => k.className.includes('tt-backlinks-chip'))).toEqual([true, false])
+      expect(list.root.querySelectorAll('.tt-backlinks-chip')).toHaveLength(1)
+      expect(list.root.querySelector('.tt-notes-list-badge-slot .tt-backlinks-chip')).toBeNull()
+    })
+
+    test('on Main the chip sits on the Main row', () => {
+      const { list } = mount(FLAT, { current: null, backlinks: chip })
+      expect(row(list.root, 'main').querySelector('.tt-backlinks-chip')).not.toBeNull()
+    })
+
+    test('the backlinks chip sits under the toggle when the list is collapsed', () => {
+      const { list, store } = mount(TREE, { current: 'n1', backlinks: chip })
+      toggleSideColumn(store, 0)
+      const slot = list.root.querySelector('.tt-notes-list-header > .tt-notes-list-badge-slot')!
+      expect(slot.querySelector('.tt-backlinks-chip')).not.toBeNull()
+      expect(slot.previousElementSibling?.classList.contains('tt-notes-list-toggle')).toBe(true)
+      expect(list.root.querySelector('.tt-notes-list-body .tt-backlinks-chip')).toBeNull()
+      // Unfolded again: back on the row.
+      toggleSideColumn(store, 0)
+      expect(slot.querySelector('.tt-backlinks-chip')).toBeNull()
+      expect(row(list.root, 'n1').querySelector('.tt-backlinks-chip')).not.toBeNull()
+    })
+
+    test('the open note hidden in a closed folder keeps its chip, under the toggle', () => {
+      const { list } = mount(TREE.filter((r) => r.id !== 'n1'), { current: 'n1', backlinks: chip })
+      expect(list.root.querySelector('.tt-notes-list-badge-slot .tt-backlinks-chip')).not.toBeNull()
+    })
+
+    test('no chip (nothing mentions it) leaves both slots empty', () => {
+      const { list } = mount(TREE, { current: 'n1' })
+      expect(list.root.querySelector('.tt-backlinks-chip')).toBeNull()
+    })
+
+    test('refreshBacklinks keeps every row element identical', () => {
+      let count = 1
+      const { list } = mount(TREE, {
+        current: 'n1',
+        backlinks: () => {
+          if (count === 0) return null
+          const b = chip()
+          b.textContent = `↩ ${count}`
+          return b
+        },
+      })
+      const before = Array.from(list.root.querySelectorAll('.tt-notes-list-row'))
+      row(list.root, 'n2').focus()
+      count = 3
+      list.refreshBacklinks()
+      const after = Array.from(list.root.querySelectorAll('.tt-notes-list-row'))
+      after.forEach((r, i) => expect(r).toBe(before[i]))
+      expect(row(list.root, 'n1').querySelector('.tt-backlinks-chip')?.textContent).toBe('↩ 3')
+      expect(document.activeElement).toBe(row(list.root, 'n2'))
+      count = 0
+      list.refreshBacklinks()
+      expect(list.root.querySelector('.tt-backlinks-chip')).toBeNull()
+    })
+  })
+
+  describe('click-to-keyboard', () => {
+    const pointerdown = (target: Element): MouseEvent => {
+      const ev = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 })
+      target.dispatchEvent(ev)
+      return ev
+    }
+    const mousedown = (target: Element): MouseEvent => {
+      const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })
+      target.dispatchEvent(ev)
+      return ev
+    }
+
+    test('a pointerdown on the list header or empty space focuses the Tab-stop row, so arrows work at once', () => {
+      const { list, spies } = mount(TREE, { current: 'n1' })
+      const body = list.root.querySelector<HTMLElement>('.tt-notes-list-body')!
+      pointerdown(body)
+      expect(document.activeElement).toBe(row(list.root, 'n1'))
+      expect(row(list.root, 'n1').getAttribute('tabindex')).toBe('0')
+      // The mousedown after it must not take the focus back to the page (a click on a non-focusable spot would).
+      expect(mousedown(body).defaultPrevented).toBe(true)
+
+      ;(document.activeElement as HTMLElement).blur()
+      pointerdown(list.root.querySelector('.tt-notes-list-end-drop')!)
+      expect(document.activeElement).toBe(row(list.root, 'n1'))
+
+      // The last row the user moved to is the Tab stop, so a click on empty space returns there.
+      key(row(list.root, 'n1'), 'ArrowDown')
+      ;(document.activeElement as HTMLElement).blur()
+      pointerdown(list.root.querySelector('.tt-notes-list-heading')!)
+      expect(document.activeElement).toBe(row(list.root, 'n2'))
+      key(document.activeElement as HTMLElement, 'Enter')
+      expect(spies.onOpen).toHaveBeenCalledWith('n2')
+    })
+
+    test('a pointerdown on a header button, a row or its ⋯ leaves the focus to them', () => {
+      const { list } = mount(TREE, { current: 'n1' })
+      const newNote = list.root.querySelector<HTMLButtonElement>('.tt-notes-list-new-note')!
+      newNote.focus()
+      expect(pointerdown(newNote).defaultPrevented).toBe(false)
+      expect(mousedown(newNote).defaultPrevented).toBe(false)
+      expect(document.activeElement).toBe(newNote)
+      // A row: the browser focuses the row itself (it is focusable); the list does not redirect it to the stop.
+      const r = row(list.root, 'n3')
+      pointerdown(r)
+      expect(mousedown(r).defaultPrevented).toBe(false)
+      expect(document.activeElement).toBe(newNote)
+      const more = r.querySelector('.tt-notes-list-more-btn')!
+      pointerdown(more)
+      expect(mousedown(more).defaultPrevented).toBe(false)
+      expect(document.activeElement).toBe(newNote)
+    })
+
+    test('a folded list does not reach for its hidden rows', () => {
+      const { list, store } = mount(TREE, { current: 'n1' })
+      toggleSideColumn(store, 0)
+      pointerdown(list.root.querySelector('.tt-notes-list-header')!)
+      expect(document.activeElement).toBe(document.body)
+    })
+  })
+
+  test('reveal with highlight focuses the row and marks it picked until it loses focus', () => {
+    const { list } = mount(TREE, { current: 'n1' })
+    list.reveal('f2', { focus: true, highlight: true })
+    const f2 = row(list.root, 'f2')
+    expect(document.activeElement).toBe(f2)
+    expect(f2.getAttribute('tabindex')).toBe('0')
+    expect(f2.classList.contains('tt-notes-list-picked')).toBe(true)
+    // The open note keeps its own current styling.
+    expect(row(list.root, 'n1').classList.contains('tt-notes-list-current')).toBe(true)
+    key(f2, 'ArrowDown')
+    expect(f2.classList.contains('tt-notes-list-picked')).toBe(false)
+    // Without highlight nothing is picked.
+    list.reveal('f1', { focus: true })
+    expect(list.root.querySelector('.tt-notes-list-picked')).toBeNull()
+  })
+
   test('dispose removes listeners', async () => {
     const ro = stubResizeObserver()
     const body = paneBody()
@@ -407,4 +555,18 @@ test("the badge on the current row reads in full text color, not --muted", () =>
   const at = css.indexOf('.tt-notes-list-current .tt-notes-list-badge {')
   expect(at).toBeGreaterThan(-1)
   expect(css.slice(at, css.indexOf('}', at))).toMatch(/color: var\(--fg\)/)
+})
+
+test('styles: Show in list picks with --selected, the folded strip stacks toggle and chip, the toggle stands --sp-2 off the heading', () => {
+  const css = readFileSync('styles.css', 'utf-8')
+  const rule = (sel: string): string => {
+    const at = css.indexOf(`${sel} {`)
+    expect(at, sel).toBeGreaterThan(-1)
+    return css.slice(at, css.indexOf('}', at))
+  }
+  expect(rule('.tt-notes-list-row.tt-notes-list-picked')).toContain('background: var(--selected)')
+  expect(rule('.tt-notes-list-collapsed .tt-notes-list-header')).toContain('flex-direction: column')
+  // The header's --sp-1 gap plus the toggle's --sp-1 margin.
+  expect(rule('.tt-notes-list-header')).toContain('gap: var(--sp-1)')
+  expect(rule('.tt-notes-list-toggle')).toContain('margin-right: var(--sp-1)')
 })

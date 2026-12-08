@@ -572,7 +572,7 @@ describe('team notes tree', () => {
     expect(team(store).noteTree!.find((n) => n.title === 'Inside')!.parentId).toBe('f2')
   })
 
-  test('REVEAL_NOTE_FOLDER_EVENT unfolds the list, opens the folder and those above it, and scrolls to it; nothing else moves', () => {
+  test('REVEAL_NOTE_FOLDER_EVENT unfolds the list, opens the folders above it (not it), and scrolls to it, focused and picked; nothing else moves', () => {
     const { container, store, pm } = setup(treeTeam())
     store.updateNav((d) => {
       d.nav.sideCollapsed = [true, false]
@@ -589,10 +589,11 @@ describe('team notes tree', () => {
 
     expect(store.doc.nav.sideCollapsed).toEqual([false, false])
     expect(list.classList.contains('tt-notes-list-collapsed')).toBe(false)
-    expect(store.doc.nav.collapsedNoteFolders).toEqual([])
-    expect(rowIds(container)).toEqual(['main', 'f1', 'n1', 'f2', 'n3', 'n2'])
+    expect(store.doc.nav.collapsedNoteFolders).toEqual(['f2'])
+    expect(rowIds(container)).toEqual(['main', 'f1', 'n1', 'f2', 'n2'])
     expect(scrolled).toContain('f2')
     expect(document.activeElement).toBe(row(container, 'f2'))
+    expect(row(container, 'f2').classList.contains('tt-notes-list-picked')).toBe(true)
     expect(store.dirty).toBe(false)
     expect(pm.calls).toEqual([])
     expect(editorEl(container)).toBe(editor)
@@ -675,7 +676,10 @@ describe('team notes tree', () => {
   test('backlinks chip on Team notes counts tnote:main mentions', () => {
     const { container, store, pm } = setup(treeTeam())
     render(container, TEAM_LOC, store, pm)
-    expect(container.querySelector('.tt-backlinks-chip')?.textContent).toBe('↩ 1')
+    expect(row(container, 'main').querySelector('.tt-backlinks-chip')?.textContent).toBe('↩ 1')
+    // The header carries no backlinks chip: it lives in the side list now.
+    expect(container.querySelector('.tt-general-notes-badge-slot')).toBeNull()
+    expect(container.querySelectorAll('.tt-backlinks-chip')).toHaveLength(1)
     // A new mention elsewhere (a daily note: 'notes') refreshes it.
     store.update((d) => { d.teams[0]!.dailyNotes['2026-12-02'] = '@[Team notes](tnote:main)' }, { teamId: 'T1', sections: ['notes'] })
     expect(container.querySelector('.tt-backlinks-chip')?.textContent).toBe('↩ 2')
@@ -684,7 +688,7 @@ describe('team notes tree', () => {
   test('backlinks chip on a team note counts tnote:<id> mentions', () => {
     const { container, store, pm } = setup(treeTeam())
     render(container, noteLoc('n1'), store, pm)
-    expect(container.querySelector('.tt-backlinks-chip')?.textContent).toBe('↩ 1')
+    expect(row(container, 'n1').querySelector('.tt-backlinks-chip')?.textContent).toBe('↩ 1')
   })
 
   test('the team folder menu offers New note here and New subfolder here first', () => {

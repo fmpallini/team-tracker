@@ -7,7 +7,11 @@
 // and notes, their contents indented by `depth`. Keyboard per the ui-consistency
 // rules: one Tab stop, ↑/↓ and Home/End/PageUp/PageDown walk, Enter opens (a folder: opens or closes it),
 // Space opens the row menu, F2 renames, Delete deletes, Ctrl+↑/↓ reorder among siblings, Ctrl+← moves out to
-// the parent's level and Ctrl+→ into the folder just above.
+// the parent's level and Ctrl+→ into the folder just above. A pointer-down on the list's header or empty space
+// (not a button or a row) puts the focus on the Tab-stop row, so the arrows work at once after a click.
+//
+// The open note's backlinks chip (the panel builds it) sits on its row, between the title and the ⋯; with the
+// list folded, or the open note's row hidden in a closed folder, it sits in the header under the toggle instead.
 import type { Store } from '../core/store'
 import type { ChangeScope } from '../core/scope'
 import { t, type Locale } from '../core/i18n'
@@ -25,6 +29,8 @@ export interface NotesListOpts {
   /** The pane slot the list sits in: its collapse is that side's, shared with the calendar (ui/side-column.ts). */
   paneIdx: 0 | 1
   rows(): NotesListRow[]; currentId(): string | null // null = the main row
+  /** The open note's backlinks chip, or null when nothing mentions it; built afresh on each call. */
+  backlinks(): HTMLElement | null
   onOpen(id: string | null): void; onNew(kind: 'note' | 'folder'): void
   onRename(id: string): void; onDelete(id: string): void; onMenu(id: string | null, x: number, y: number): void
   /**
@@ -38,6 +44,8 @@ export interface NotesListOpts {
 
 const ROW = '.tt-notes-list-row'
 const END_DROP = 'tt-notes-list-end-drop'
+const CHIP_SLOT = 'tt-notes-list-chip-slot'
+const PICKED = 'tt-notes-list-picked'
 const DROP_CLASSES = ['tt-notes-list-drop-before', 'tt-notes-list-drop-after', 'tt-notes-list-drop-into']
 /** "Last" for a folder whose children the list cannot see (it is closed); the place functions clamp it. */
 const LAST = Number.MAX_SAFE_INTEGER
@@ -99,9 +107,12 @@ export interface NotesListHandle {
    * Unfolds a folded list, refreshes it and scrolls row `id` into view. Precondition: the row is in `rows()`,
    * i.e. the caller has already opened every folder above it (nav.collapsedNoteFolders); a row hidden in a
    * closed folder is not there to scroll to, and the call then only unfolds the list. `focus` also moves the
-   * focus (and so the Tab stop, `selectedId()`) to it, as after New folder.
+   * focus (and so the Tab stop, `selectedId()`) to it, as after New folder. `highlight` (with `focus`) also
+   * marks the row picked (`tt-notes-list-picked`, the keyboard-selected fill) until it loses focus: Show in list.
    */
-  reveal(id: string, opts?: { focus?: boolean }): void
+  reveal(id: string, opts?: { focus?: boolean; highlight?: boolean }): void
+  /** Re-renders only the backlinks chip (on the open row, or under the toggle); every row element stays. */
+  refreshBacklinks(): void
   /** The Tab-stop row's id: the row the user last moved to in the list, else the open note; null for Main. */
   selectedId(): string | null
   /** Re-titles the list (heading and its accessible name), e.g. after the person is renamed. */
@@ -121,7 +132,10 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
   const newFolderBtn = iconButton({ class: 'tt-notes-list-new-folder', title: t(lc, 'notes_new_folder'), icon: 'folderAdd', onclick: live(() => opts.onNew('folder')) })
   const newNoteBtn = iconButton({ class: 'tt-notes-list-new-note', title: t(lc, 'notes_new_note'), icon: 'fileAdd', onclick: live(() => opts.onNew('note')) })
   const headingEl = el('span', { class: 'tt-notes-list-heading' }, opts.heading)
-  const header = el('div', { class: 'tt-notes-list-header' }, toggleBtn, headingEl, newFolderBtn, newNoteBtn)
+  // The chip's place when it is not on a row: under the toggle in the folded strip (as the calendar's
+  // tt-daily-calendar-header), or beside it when the open note's row is hidden in a closed folder.
+  const badgeSlot = el('span', { class: 'tt-notes-list-badge-slot' })
+  const header = el('div', { class: 'tt-notes-list-header' }, toggleBtn, badgeSlot, headingEl, newFolderBtn, newNoteBtn)
   // A tree: a single-select widget whose rows are
   // focusable and say which one is open (aria-selected), walked by the arrow keys rovingRows gives it. A plain
   // list of focusable listitems announced neither. Not a listbox: an option's children are presentational, so
@@ -174,6 +188,8 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
       icon(isFolder ? 'folder' : 'note'),
       el('span', { class: 'tt-notes-list-title' }, r.title),
       r.badge ? el('span', { class: 'tt-notes-list-badge' }, r.badge) : null,
+      // The open row's backlinks chip goes here (renderBacklinks), between the title and the ⋯.
+      current ? el('span', { class: CHIP_SLOT }) : null,
       more)
     // Through the CSSOM rather than a style attribute: the indent is the one per-row value styles.css reads.
     row.style.setProperty('--depth', String(Math.max(0, Math.floor(r.depth) || 0)))
@@ -191,6 +207,22 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
     ;({ places, counts } = computePlaces(shown))
     const cur = opts.currentId()
     body.replaceChildren(...shown.map((r) => buildRow(r, r.kind === 'main' ? cur === null : r.id === cur)), endDrop)
+    renderBacklinks()
+  }
+
+  let collapsed = false
+  /**
+   * Puts the open note's backlinks chip in its one place: the open row's slot while the list is open and that row
+   * is shown, else the header's slot (folded strip, or the row hidden in a closed folder, so the chip never
+   * vanishes). Only the two slots' contents change, never a row, so focus and the rows' identity stay.
+   */
+  function renderBacklinks(): void {
+    if (signal.aborted) return
+    const rowSlot = collapsed ? null : body.querySelector<HTMLElement>(`.${CHIP_SLOT}`)
+    const chip = opts.backlinks()
+    for (const slot of body.querySelectorAll<HTMLElement>(`.${CHIP_SLOT}`)) slot.replaceChildren()
+    badgeSlot.replaceChildren()
+    if (chip) (rowSlot ?? badgeSlot).appendChild(chip)
   }
 
   const stops = rovingRows(body, ROW)
@@ -295,6 +327,21 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
     if (!r) return
     if (r.kind === 'folder') opts.onToggleFolder(r.id)
     else opts.onOpen(idOf(r))
+  }, { signal })
+
+  // Click-to-keyboard: a pointer-down on the header or the list's empty space (not on a button, which keeps its
+  // own focus, nor on a row, which the browser focuses itself) moves the focus to the Tab-stop row, the open
+  // note's or the one last moved to, so the arrow keys work at once. The mousedown that follows is cancelled on
+  // the same spots, or the browser would take that focus back to the page (a click on a non-focusable spot
+  // blurs). A folded list's rows are hidden: nothing to focus.
+  const isEmptySpot = (target: EventTarget | null): boolean =>
+    target instanceof Element && !collapsed && !target.closest(`button, ${ROW}`)
+  root.addEventListener('pointerdown', (e) => {
+    if (!isEmptySpot(e.target)) return
+    body.querySelector<HTMLElement>(`${ROW}[tabindex="0"]`)?.focus()
+  }, { signal })
+  root.addEventListener('mousedown', (e) => {
+    if (isEmptySpot(e.target)) e.preventDefault()
   }, { signal })
 
   // Right-click, or the keyboard's menu key / Shift+F10 on the focused row.
@@ -407,7 +454,6 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
 
   // This pane side's collapse, shared with the calendar (ui/side-column.ts), for the lifetime of this list;
   // unregistered in dispose().
-  let collapsed = false
   const unregisterSideColumn = registerSideColumn({
     store: opts.store, paneIdx: opts.paneIdx, el: root,
     apply(isCollapsed, unfoldedInPlace) {
@@ -418,6 +464,8 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
       if (unfoldedInPlace) root.classList.add('tt-notes-list-reveal')
       setIconButtonTitle(toggleBtn, t(lc, isCollapsed ? 'notes_list_show' : 'notes_list_hide'))
       toggleBtn.setAttribute('aria-expanded', String(!isCollapsed))
+      // The chip moves between the open row and the folded strip.
+      renderBacklinks()
     },
   })
   refresh()
@@ -433,14 +481,21 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
       headingEl.textContent = text
       body.setAttribute('aria-label', text)
     },
-    reveal(id: string, revealOpts: { focus?: boolean } = {}): void {
+    refreshBacklinks: renderBacklinks,
+    reveal(id: string, revealOpts: { focus?: boolean; highlight?: boolean } = {}): void {
       if (signal.aborted) return
       // "Reveal in list": a folded list unfolds, as a click on its toggle would.
       if (collapsed) toggleSideColumn(opts.store, opts.paneIdx)
       refresh()
       const rowEl = rowEls().find((r) => r.dataset.itemId === id)
       rowEl?.scrollIntoView?.({ block: 'nearest' })
-      if (revealOpts.focus === true) rowEl?.focus()
+      if (revealOpts.focus !== true || !rowEl) return
+      rowEl.focus()
+      if (revealOpts.highlight !== true) return
+      // Picked until the focus leaves this row (an arrow key, a click elsewhere). A rebuild replaces the element,
+      // and with it the mark: the highlight is a pointer to where Show in list went, not a state to keep.
+      rowEl.classList.add(PICKED)
+      rowEl.addEventListener('focusout', () => rowEl.classList.remove(PICKED), { signal, once: true })
     },
     dispose(): void {
       lifetime.abort()

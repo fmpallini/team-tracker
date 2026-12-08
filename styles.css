@@ -1285,6 +1285,11 @@ body { background: var(--bg); color: var(--fg); }
 .editor a.ref[data-ref^="milestone:"]::before { background-color: var(--brass-icon); }
 .editor a.ref[data-ref^="risk:"] { --ref-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5l6 10.5H2z'/%3E%3Cpath d='M8 6.75v3'/%3E%3Ccircle cx='8' cy='11.4' r='.8' fill='black'/%3E%3C/svg%3E"); }
 .editor a.ref[data-ref^="risk:"]::before { background-color: var(--danger); }
+/* A note mention wears the note glyph, tinted by its owner: a person's note as a person, a team note as the team notes module. */
+.editor a.ref[data-ref^="pnote:"] { --ref-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.5h5.5l3 3v8H4zM9.5 2.5v3h3M6 8.5h4M6 11h4'/%3E%3C/svg%3E"); }
+.editor a.ref[data-ref^="pnote:"]::before { background-color: var(--card-plum); }
+.editor a.ref[data-ref^="tnote:"] { --ref-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.5h5.5l3 3v8H4zM9.5 2.5v3h3M6 8.5h4M6 11h4'/%3E%3C/svg%3E"); }
+.editor a.ref[data-ref^="tnote:"]::before { background-color: var(--muted); }
 
 /* Former @-mention left behind by refs.ts's unlink-on-delete (core/markdown.ts's
    single-tilde ~Label~ rule) — a visual trace that this text used to be a
@@ -1395,7 +1400,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-daily-calendar-today-btn { flex: 1; }
 
 /* Notes side list (ui/notes-list.ts): a person's notes, or the team's note tree, left of the notes editor.
-   Folded, only its toggle stays, as the calendar column's does. */
+   Folded, only its toggle stays, with the open note's backlinks chip under it, as the calendar column's header does. */
 .tt-notes-list {
   flex: none; width: 240px; border-right: 1px solid var(--border);
   display: flex; flex-direction: column; min-height: 0;
@@ -1403,6 +1408,12 @@ body { background: var(--bg); color: var(--fg); }
 .tt-notes-list.tt-notes-list-collapsed { width: auto; }
 .tt-notes-list-collapsed :is(.tt-notes-list-heading, .tt-notes-list-new-folder, .tt-notes-list-new-note, .tt-notes-list-body) { display: none; }
 .tt-notes-list-header { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-2); }
+/* With the header's gap, a clear --sp-2 between the collapse button and what follows it. */
+.tt-notes-list-toggle { margin-right: var(--sp-1); }
+.tt-notes-list-collapsed .tt-notes-list-header { flex-direction: column; align-self: flex-start; }
+.tt-notes-list-collapsed .tt-notes-list-toggle { margin-right: 0; }
+/* The chip's slots add no box of their own: an empty one leaves no gap, a filled one lays the chip out in its row. */
+.tt-notes-list-badge-slot, .tt-notes-list-chip-slot { display: contents; }
 .tt-notes-list-heading {
   flex: 1; min-width: 0; font-size: .85rem; font-weight: 700; color: var(--muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1419,6 +1430,8 @@ body { background: var(--bg); color: var(--fg); }
 }
 .tt-notes-list-row:hover { background: var(--hover-soft); }
 .tt-notes-list-row.tt-notes-list-current { border-left-color: var(--accent); background: var(--selected); }
+/* Show in list: the folder it went to, keyboard-selected until the focus leaves it (no bar: the bar is the open note's). */
+.tt-notes-list-row.tt-notes-list-picked { background: var(--selected); }
 .tt-notes-list-main { margin-bottom: var(--sp-1); }
 .tt-notes-list-twisty { flex: none; display: inline-flex; width: 12px; color: var(--muted); }
 .tt-notes-list-row > .tt-icon { color: var(--muted); }
@@ -2247,12 +2260,10 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-person-notes-editor-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tt-person-notes .tt-editor { flex: 1; }
 
-/* Team notes module: the note tree (ui/notes-list.ts) left of the editor, the open note's backlinks above it. */
+/* Team notes module: the note tree (ui/notes-list.ts, which also carries the open note's backlinks) left of the editor. */
 .tt-general-notes { display: flex; height: 100%; min-height: 0; }
 .tt-general-notes-editor-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tt-general-notes .tt-editor { flex: 1; }
-.tt-general-notes-badge-slot { flex: none; display: flex; justify-content: flex-end; padding: var(--sp-1) var(--sp-2) 0; }
-.tt-general-notes-badge-slot:empty { display: none; }
 
 /* Preferences modal */
 /* Fixed (not min/max-) width: .tt-modal-dialog itself only had min/max-width,

@@ -15,7 +15,6 @@ import { scopeAffects, type Section } from '../core/scope'
 import { el } from '../ui/dom'
 import { withDisposal } from './lifecycle'
 import { BACKLINK_SECTIONS } from '../core/search'
-import { createModuleBacklinksChip } from '../ui/backlinks-panel'
 import { navigateToLoc } from '../ui/atref'
 import { applyCadence, openPersonModal, personOneOnOne } from '../ui/person-modal'
 import { iconButton } from '../ui/icons'
@@ -84,16 +83,6 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     headerTitleEl.textContent = p.role.trim() ? `${p.role} · ${groupLabel}` : groupLabel
   }
   renderIdentity(person)
-
-  const headerBadgeSlot = el('div', {})
-  // Main keeps the person's chip (mentions of them); another note shows mentions of that note.
-  function renderBacklinks(): void {
-    const chip = noteId === undefined
-      ? createModuleBacklinksChip(ctx, teamId, 'person', personId)
-      : createModuleBacklinksChip(ctx, teamId, 'pnote', noteId)
-    headerBadgeSlot.replaceChildren(...(chip ? [chip] : []))
-  }
-  renderBacklinks()
 
   // The header's edit button and the 1:1 status line both open this.
   function openEdit(): void {
@@ -177,7 +166,7 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     { class: 'tt-person-header' },
     el('div', { class: 'tt-person-header-id' }, headerTitleEl),
     // The 1:1 status and its button read as one group on the right.
-    el('div', { class: 'tt-person-header-right' }, headerBadgeSlot, cadenceEl, oneOnOneBtn, editBtn, gotoOrgBtn)
+    el('div', { class: 'tt-person-header-right' }, cadenceEl, oneOnOneBtn, editBtn, gotoOrgBtn)
   )
 
   const bundle = createModuleEditor(ctx, teamId, {
@@ -278,7 +267,8 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
   const headingFor = (p: Person): string => t(lc, 'notes_list_heading_person', { name: p.name })
 
   // The side list: this person's tree, its New / Rename / Delete / drag flows and the pane-body events
-  // (NEW_NOTE_EVENT, NEW_ITEM_EVENT, NOTE_ACTION_EVENT, REVEAL_NOTE_FOLDER_EVENT), exactly as a team's.
+  // (NEW_NOTE_EVENT, NEW_ITEM_EVENT, NOTE_ACTION_EVENT, REVEAL_NOTE_FOLDER_EVENT), exactly as a team's, and the open
+  // note's backlinks chip (on Main the person's: mentions of them), on its row.
   const panel = mountNoteTreePanel(container, ctx, {
     owner: { kind: 'person', teamId, personId, group },
     noteId,
@@ -312,8 +302,8 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     showPlaceholder(text)
   }
 
-  // This person's backlinks chip must react to a mention of them
-  // appearing/disappearing anywhere BACKLINK_SECTIONS covers — a daily
+  // This person's backlinks chip (in the side list, refreshed by panel.onStoreChange below) must react to a
+  // mention of them appearing/disappearing anywhere BACKLINK_SECTIONS covers — a daily
   // note, another person's notes, an action item, milestone or risk
   // follow-up — not just edits to people themselves, so the watch list is
   // that full set (plus 'teams', for the person-deleted-out-from-under-us
@@ -354,10 +344,10 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     renderIdentity(currentPerson)
     // 'people' also carries lastOneOnOne / oneOnOneEveryDays.
     renderCadence(currentPerson)
-    renderBacklinks()
     // The list re-renders (titles, order, nesting, a note added or deleted elsewhere, following the open note
-    // if it moved); the editor does not. A note body typed anywhere in the team cannot change a row, so that, the
-    // most frequent update by far, skips it (the panel checks the same rowsUnchangedBy).
+    // if it moved), and its backlinks chip on every change forwarded here; the editor does not. A note body typed
+    // anywhere in the team cannot change a row, so that, the most frequent update by far, skips the rows (the
+    // panel checks the same rowsUnchangedBy).
     if (!rowsUnchangedBy(scope)) panel.setHeading(headingFor(currentPerson))
     panel.onStoreChange(scope)
     // Patches this note's own @mention chips in place — safe even mid-typing
