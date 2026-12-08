@@ -174,7 +174,12 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
   const newNoteBtn = iconButton({ class: 'tt-notes-list-new-note', title: t(lc, 'notes_new_note'), icon: 'fileAdd', onclick: live(() => opts.onNew('note')) })
   const headingEl = el('span', { class: 'tt-notes-list-heading' }, opts.heading)
   const header = el('div', { class: 'tt-notes-list-header' }, toggleBtn, headingEl, newFolderBtn, newNoteBtn)
-  const body = el('div', { class: 'tt-notes-list-body', role: opts.tree ? 'tree' : 'list', 'aria-label': opts.heading })
+  // A tree for both lists, the flat person list being a tree of one level: a single-select widget whose rows are
+  // focusable and say which one is open (aria-selected), walked by the arrow keys rovingRows gives it. A plain
+  // list of focusable listitems announced neither. Not a listbox: an option's children are presentational, so
+  // the row's "more" button inside one is a control assistive tech cannot reach (axe's nested-interactive,
+  // WCAG 4.1.2); a treeitem may hold it.
+  const body = el('div', { class: 'tt-notes-list-body', role: 'tree', 'aria-label': opts.heading })
   const root = el('aside', { class: opts.tree ? 'tt-notes-list tt-notes-list-tree' : 'tt-notes-list' }, header, body)
 
   let shown: NotesListRow[] = []
@@ -199,9 +204,9 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
     const classes = ['tt-notes-list-row']
     if (isMain) classes.push('tt-notes-list-main')
     if (current) classes.push('tt-notes-list-current')
-    const attrs: Record<string, string> = { class: classes.join(' '), 'data-item-id': r.id, 'data-kind': r.kind, role: opts.tree ? 'treeitem' : 'listitem', tabindex: '-1', title: r.title }
+    const attrs: Record<string, string> = { class: classes.join(' '), 'data-item-id': r.id, 'data-kind': r.kind, role: 'treeitem', 'aria-selected': String(current), tabindex: '-1', title: r.title }
     if (!isMain) attrs.draggable = 'true'
-    if (opts.tree) attrs['aria-level'] = String(r.depth + 1)
+    attrs['aria-level'] = String(r.depth + 1)
     if (isFolder) attrs['aria-expanded'] = String(r.open === true)
     if (current) attrs['aria-current'] = 'page'
     const twisty = opts.tree

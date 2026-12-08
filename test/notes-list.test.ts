@@ -93,6 +93,19 @@ describe('createNotesList', () => {
     expect(row(other.list.root, 'main').classList.contains('tt-notes-list-current')).toBe(true)
   })
 
+  test('roles: both lists are trees of treeitems (the flat one a single level), aria-selected on the open note only', () => {
+    const tree = mount(TREE, { tree: true, current: 'n2' })
+    expect(tree.list.root.querySelector('.tt-notes-list-body')!.getAttribute('role')).toBe('tree')
+    const treeRows = Array.from(tree.list.root.querySelectorAll<HTMLElement>('.tt-notes-list-row'))
+    expect(treeRows.every((r) => r.getAttribute('role') === 'treeitem')).toBe(true)
+    expect(treeRows.map((r) => r.getAttribute('aria-selected'))).toEqual(['false', 'false', 'false', 'true', 'false', 'false'])
+    const flat = mount(FLAT, { tree: false, current: null })
+    expect(flat.list.root.querySelector('.tt-notes-list-body')!.getAttribute('role')).toBe('tree')
+    const flatRows = Array.from(flat.list.root.querySelectorAll<HTMLElement>('.tt-notes-list-row'))
+    expect(flatRows.every((r) => r.getAttribute('role') === 'treeitem' && r.getAttribute('aria-level') === '1')).toBe(true)
+    expect(flatRows.map((r) => r.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false'])
+  })
+
   test('Enter opens (Main as null), Space opens the menu, F2 renames, Delete deletes', () => {
     const { list, spies } = mount(TREE)
     key(row(list.root, 'n1'), 'Enter')
