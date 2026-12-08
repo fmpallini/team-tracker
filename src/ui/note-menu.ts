@@ -238,7 +238,11 @@ export function leavePanesShowing(ctx: ModuleCtx, target: NoteMenuTarget, id: st
       : ref.kind === 'general' && ref.noteId !== undefined && leaving.has(ref.noteId)
     if (!shows) continue
     if (split && locsConflict(fallback, currentLoc(store.doc.nav.panes[idx === 0 ? 1 : 0]))) continue
-    ctx.pm.openInPane(idx, fallback)
+    // keepFocus: the focused pane stays the one it was before this leave, not the pane sent away. A plain
+    // openInPane focuses the pane it navigates (and the module mounted there takes the keyboard), so a Delete
+    // pressed in pane 0's list for the note pane 1 showed used to throw the keyboard into pane 1's editor; the
+    // next Delete or arrow would then act there. The pane the user acted in keeps it, as if nothing moved.
+    ctx.pm.openInPane(idx, fallback, { keepFocus: true })
   }
 }
 

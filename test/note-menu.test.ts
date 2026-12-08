@@ -395,6 +395,19 @@ describe('split view: a pane on a leaving note goes first, so the Undo relinks i
     expect(ana(store).notes).toContain('@[Career plan](pnote:n1)')
   })
 
+  test('a Delete-key delete in pane 0\'s list keeps the keyboard in pane 0 while pane 1 leaves the note', () => {
+    const { store, pm } = app(...personTeams())
+    pm.openInPane(1, personLoc('n1'))
+    pm.openInPane(0, personLoc('n2'))
+    const row = document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-notes-list-row[data-item-id="n1"]')!
+    row.focus()
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }))
+    expect(currentLoc(store.doc.nav.panes[1])).toEqual(personLoc())
+    expect(store.doc.nav.focusedPane).toBe(0)
+    expect(paneBody(0).contains(document.activeElement)).toBe(true)
+    expect(document.querySelector('[data-pane-idx="0"]')!.classList.contains('focused')).toBe(true)
+  })
+
   test('a read-only tab moves no pane', () => {
     const { store, ctx } = setup(...personTeams())
     const calls: unknown[] = []

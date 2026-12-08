@@ -61,7 +61,12 @@ export type AppPaneManager = PaneManager & {
 }
 
 export interface PaneManager {
-  openInPane(paneIdx: 0 | 1, loc: Loc, opts?: { force?: boolean; flashTitle?: boolean }): void
+  /**
+   * `keepFocus`: the navigation is a side effect of an action taken in another pane (a note deleted from pane 0's
+   * list that pane 1 was showing), so `nav.focusedPane` stays where it was — and with it the keyboard, since a
+   * module takes DOM focus on mount only in the focused pane.
+   */
+  openInPane(paneIdx: 0 | 1, loc: Loc, opts?: { force?: boolean; flashTitle?: boolean; keepFocus?: boolean }): void
   /**
    * Writes both panes' targets in one store update and renders once —
    * for programmatic full-layout writes (team switch, first-visit default
@@ -880,7 +885,7 @@ ${t(lc, 'pane_history_hint')}`
     )
   }
 
-  function openInPane(idx: 0 | 1, rawTarget: Loc, opts?: { force?: boolean; flashTitle?: boolean }): void {
+  function openInPane(idx: 0 | 1, rawTarget: Loc, opts?: { force?: boolean; flashTitle?: boolean; keepFocus?: boolean }): void {
     clearSearchHighlight()
     // Resolve a stale note ref (deleted note, folder) up front, so every check below judges the loc that will
     // actually be shown: a stale ref to Mei's page next to a pane already on Mei's Main must hit the same-note
@@ -941,7 +946,7 @@ ${t(lc, 'pane_history_hint')}`
     }
     store.updateNav((d) => {
       d.nav.panes[idx] = result.pane
-      d.nav.focusedPane = idx
+      if (!opts?.keepFocus) d.nav.focusedPane = idx
     })
     // Real navigation into pane 0 — see core/pane-layout.ts.
     if (idx === 0) layout$.noteRealNavigation(0)
