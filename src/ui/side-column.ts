@@ -8,15 +8,18 @@
 //   read-only tab);
 // - a transient narrow fold on top of it (never instead of it): a pane too narrow for a column beside its editor
 //   folds it. A toggle click while folded means "show it anyway": it lifts the fold and makes the choice "shown".
+//   The width is read with ResizeObserver, which every supported browser has; without one (jsdom) nothing folds by
+//   width and only the user's choice applies.
 import type { Doc } from '../core/types'
 import type { Store } from '../core/store'
 
 /**
- * A pane body narrower than this folds its side column: a ~240px column leaves too little for the editor. It was the
- * calendar's window threshold, and in single view without the sidebar the window was the pane, so single view folds
- * where it did; split view now folds each pane at its own width.
+ * A pane body narrower than this folds its side column. 480 still leaves ~240px of note beside the ~240px column.
+ * Measured on the pane, not the window: the old window rule (fold below a 560px window) let a pane keep its column
+ * down to ~430px while the sidebar showed, and a split view at a 1280px window (~530px panes) must keep both sides
+ * open. Split view folds each pane at its own width.
  */
-export const SIDE_COLUMN_FOLD_BELOW_PX = 560
+export const SIDE_COLUMN_FOLD_BELOW_PX = 480
 
 /** The element panes.ts mounts a module into; a side column measures the one it sits in. */
 const PANE_BODY = '.tt-pane-body'
@@ -39,7 +42,7 @@ interface Entry {
   apply(collapsed: boolean, unfoldedInPlace: boolean): void
   /** What `apply` was last given, so an unfold in place can be told apart from a (re-)mount. */
   collapsed?: boolean
-  /** The pane body this entry measures, once it sits in one (and ResizeObserver exists). */
+  /** The pane body this entry measures, once it sits in one (and ResizeObserver exists). Unset: never folded by width. */
   body?: HTMLElement
   observer?: ResizeObserver
   gone: boolean
@@ -56,18 +59,11 @@ const entries = new Set<Entry>()
 interface BodyFold { narrow: boolean | null; folded: boolean }
 const bodyFolds = new WeakMap<HTMLElement, BodyFold>()
 
-/**
- * The window-width fallback, for where a pane cannot be measured (no ResizeObserver, e.g. jsdom): set through
- * setSideColumnSpaceConstrained, it folds both sides, and a toggle while folded lifts it for both (the rule before the
- * per-pane fold). ui/responsive.ts no longer sets it: it needs ResizeObserver itself, and with one each pane is measured.
- */
-let spaceConstrained = false
-
+/** No ResizeObserver (jsdom): no entry gets a body, so nothing folds by width. */
 const canMeasure = (): boolean => typeof ResizeObserver !== 'undefined'
 
 /** Whether slot `paneIdx` is folded by width now. */
 function foldedByWidth(paneIdx: 0 | 1): boolean {
-  if (!canMeasure()) return spaceConstrained
   for (const e of entries) {
     if (e.paneIdx === paneIdx && e.body && bodyFolds.get(e.body)?.folded === true) return true
   }
@@ -102,32 +98,21 @@ function setPref(store: Store, paneIdx: 0 | 1, collapsed: boolean): void {
 
 /**
  * Flips slot `paneIdx` through updateNav (never dirty); whatever that side shows follows. While the side is folded by
- * width it is collapsed whatever the pref says, so a click there means "show it anyway": it lifts the fold (for that
- * pane; for both under the window fallback, as before) and makes the pref "shown", as the sidebar toggle and the
- * split button do for theirs.
+ * width it is collapsed whatever the pref says, so a click there means "show it anyway": it lifts that pane's fold
+ * and makes the pref "shown", as the sidebar toggle and the split button do for theirs.
  */
 export function toggleSideColumn(store: Store, paneIdx: 0 | 1): void {
   if (foldedByWidth(paneIdx)) {
-    if (canMeasure()) {
-      for (const e of entries) {
-        const fold = e.paneIdx === paneIdx && e.body ? bodyFolds.get(e.body) : undefined
-        if (fold) fold.folded = false
-      }
-    } else {
-      spaceConstrained = false
+    for (const e of entries) {
+      const fold = e.paneIdx === paneIdx && e.body ? bodyFolds.get(e.body) : undefined
+      if (fold) fold.folded = false
     }
     if (sideCollapsedPref(store.doc, paneIdx)) setPref(store, paneIdx, false)
-    applyWhere((e) => !canMeasure() || e.paneIdx === paneIdx)
+    applyWhere((e) => e.paneIdx === paneIdx)
     return
   }
   setPref(store, paneIdx, !sideCollapsedPref(store.doc, paneIdx))
   applyWhere((e) => e.store === store && e.paneIdx === paneIdx)
-}
-
-/** The window fallback's narrow flag (see `spaceConstrained`). */
-export function setSideColumnSpaceConstrained(constrained: boolean): void {
-  spaceConstrained = constrained
-  applyWhere(() => true)
 }
 
 function measure(body: HTMLElement, width: number): void {

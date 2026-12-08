@@ -163,8 +163,6 @@ test.describe('split view — an edit in one pane leaves the other pane mounted'
   })
 
   test('a daily-note keystroke keeps the calendar mounted and refreshes the has-note tint in place', async ({ page }) => {
-    // Wide enough that each split pane keeps its calendar open: a pane under 560px folds it (ui/side-column.ts).
-    await page.setViewportSize({ width: 1600, height: 800 })
     await openDoc(page, buildSplitDoc({ kind: 'daily', date: DAILY_DATE }, { kind: 'risks' }))
     const p0 = page.locator('.tt-pane[data-pane-idx="0"]')
     await expect(p0.locator('.tt-calendar').first()).toBeVisible()

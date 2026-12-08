@@ -16,8 +16,6 @@ import { createEmptyDocument, createEmptyTeam } from '../src/core/document'
 import type { Doc, ModuleRef, Person, PersonNote, TeamNoteNode } from '../src/core/types'
 
 const FILE = 'notes.tmv'
-/** Wide enough that each pane keeps its side list open in split view: a pane under 560px folds it (ui/side-column.ts). */
-const WIDE_FOR_SPLIT = { width: 1600, height: 900 }
 const ALPHA = 'team-alpha'
 const BETA = 'team-beta'
 
@@ -383,7 +381,7 @@ test('move a person note to another person, then a folder to another team; menti
     alpha.members[0]!.notePages = [{ id: 'pn-career', title: 'Career plan', body: 'Talk to @[Bruno](person:p-bruno)', order: 0 }]
     alpha.generalNotes = 'Links: @[Career plan](pnote:pn-career) and @[Ingress](tnote:n-ingress)'
     alpha.noteTree = [folder('f-projects', 'Projects', null, 0), note('n-ingress', 'Ingress', 'f-projects', 0, 'Owner @[Ana](person:p-ana)')]
-  }), WIDE_FOR_SPLIT)
+  }))
   const pane = pane0(page)
   const dialog = page.getByRole('dialog')
   const personStep = pane.locator('.tt-pane-crumb-person')

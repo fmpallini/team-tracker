@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createNotesList, rowsUnchangedBy, type NotesListOpts, type NotesListRow } from '../src/ui/notes-list'
-import { setSideColumnSpaceConstrained, toggleSideColumn } from '../src/ui/side-column'
+import { toggleSideColumn } from '../src/ui/side-column'
+import { paneBody, placed, stubResizeObserver } from './resize-observer-stub'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 
@@ -21,7 +22,7 @@ const FLAT: NotesListRow[] = [
 
 type Spies = { [K in 'onOpen' | 'onNew' | 'onRename' | 'onDelete' | 'onMenu' | 'onPlace' | 'onToggleFolder']: ReturnType<typeof vi.fn> }
 
-function mount(rows: NotesListRow[], opts: { store?: Store; current?: string | null; paneIdx?: 0 | 1 } = {}) {
+function mount(rows: NotesListRow[], opts: { store?: Store; current?: string | null; paneIdx?: 0 | 1; parent?: HTMLElement } = {}) {
   const store = opts.store ?? createStore(createEmptyDocument('en-US'))
   const spies: Spies = {
     onOpen: vi.fn(), onNew: vi.fn(), onRename: vi.fn(), onDelete: vi.fn(), onMenu: vi.fn(), onPlace: vi.fn(), onToggleFolder: vi.fn(),
@@ -32,7 +33,7 @@ function mount(rows: NotesListRow[], opts: { store?: Store; current?: string | n
     ...(spies as unknown as Pick<NotesListOpts, keyof Spies>),
   }
   const list = createNotesList(listOpts)
-  document.body.appendChild(list.root)
+  ;(opts.parent ?? document.body).appendChild(list.root)
   return { store, spies, list }
 }
 
@@ -64,7 +65,7 @@ function key(target: HTMLElement, k: string, init: KeyboardEventInit = {}): void
 }
 
 afterEach(() => {
-  setSideColumnSpaceConstrained(false)
+  vi.unstubAllGlobals()
   document.body.innerHTML = ''
 })
 
@@ -221,9 +222,12 @@ describe('createNotesList', () => {
     expect(list.root.classList.contains('tt-notes-list-reveal')).toBe(true) // only an unfold fades in
   })
 
-  test('a constrained window folds the list whatever the pref says, and a toggle click lifts it', () => {
-    const { list, store } = mount(TREE)
-    setSideColumnSpaceConstrained(true)
+  test('a narrow pane folds the list whatever the pref says, and a toggle click lifts it', async () => {
+    const ro = stubResizeObserver()
+    const body = paneBody()
+    const { list, store } = mount(TREE, { parent: body })
+    await placed()
+    ro.report(body, 400)
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(true)
     expect(store.doc.nav.sideCollapsed).toEqual([false, false]) // transient only
 
@@ -231,11 +235,13 @@ describe('createNotesList', () => {
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(false)
     expect(store.doc.nav.sideCollapsed).toEqual([false, false])
 
-    // A manual collapse survives the constraint coming and going.
+    // A manual collapse survives the fold coming and going.
     toggleSideColumn(store, 0)
-    setSideColumnSpaceConstrained(true)
-    setSideColumnSpaceConstrained(false)
+    ro.report(body, 900)
+    ro.report(body, 400)
+    ro.report(body, 900)
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(true)
+    list.dispose()
   })
 
   test('a junk sideCollapsed reads as shown', () => {
@@ -373,8 +379,12 @@ describe('createNotesList', () => {
     expect(rowsUnchangedBy(null)).toBe(false)
   })
 
-  test('dispose removes listeners', () => {
-    const { list, spies } = mount(TREE)
+  test('dispose removes listeners', async () => {
+    const ro = stubResizeObserver()
+    const body = paneBody()
+    const { list, spies } = mount(TREE, { parent: body })
+    await placed()
+    expect(ro.liveCount()).toBe(1)
     list.dispose()
     key(row(list.root, 'n1'), 'Enter')
     key(row(list.root, 'n1'), 'ArrowDown', { ctrlKey: true })
@@ -384,8 +394,9 @@ describe('createNotesList', () => {
     expect(spies.onOpen).not.toHaveBeenCalled()
     expect(spies.onPlace).not.toHaveBeenCalled()
     expect(spies.onNew).not.toHaveBeenCalled()
-    // Unregistered from the narrow-window fold too.
-    setSideColumnSpaceConstrained(true)
+    // Unregistered from the narrow fold too.
+    expect(ro.liveCount()).toBe(0)
+    ro.report(body, 400)
     expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(false)
   })
 })

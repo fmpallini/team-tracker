@@ -4,7 +4,7 @@ import { createEmptyDocument } from '../src/core/document'
 import { createSearchIndex } from '../src/core/search'
 import { NEW_ITEM_EVENT, NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type PaneManager, type ModuleCtx } from '../src/ui/panes'
 import { t } from '../src/core/i18n'
-import { setSideColumnSpaceConstrained } from '../src/ui/side-column'
+import { placed, stubResizeObserver } from './resize-observer-stub'
 import type { Loc, Team } from '../src/core/types'
 import { disposeContainer } from '../src/modules/lifecycle'
 import { placeNode, removeNode, resolveNoteLoc } from '../src/core/notes'
@@ -598,17 +598,20 @@ describe('team notes tree', () => {
     expect(editorEl(container)).toBe(editor)
   })
 
-  test('REVEAL_NOTE_FOLDER_EVENT also lifts the narrow-window fold', () => {
-    const { container, store, pm } = setup(treeTeam())
-    render(container, noteLoc('n2'), store, pm)
-    setSideColumnSpaceConstrained(true)
+  test('REVEAL_NOTE_FOLDER_EVENT also lifts the narrow-pane fold', async () => {
+    const ro = stubResizeObserver()
     try {
+      const { container, store, pm } = setup(treeTeam())
+      container.classList.add('tt-pane-body') // as panes.ts mounts it: the list measures this pane
+      render(container, noteLoc('n2'), store, pm)
+      await placed()
+      ro.report(container, 400)
       const list = container.querySelector<HTMLElement>('.tt-notes-list')!
       expect(list.classList.contains('tt-notes-list-collapsed')).toBe(true)
       container.dispatchEvent(new CustomEvent(REVEAL_NOTE_FOLDER_EVENT, { detail: { folderId: 'f1' } }))
       expect(list.classList.contains('tt-notes-list-collapsed')).toBe(false)
     } finally {
-      setSideColumnSpaceConstrained(false)
+      vi.unstubAllGlobals()
     }
   })
 
