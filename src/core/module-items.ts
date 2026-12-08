@@ -57,8 +57,10 @@ export function titleFor(doc: Doc, loc: Loc, locale: Locale): string {
       const noteId = loc.ref.noteId
       const team = noteId === undefined ? undefined : findTeam(doc, loc.teamId)
       const node = team && noteId !== undefined ? findTeamNode(team, noteId) : undefined
-      // Team notes itself, the reserved id, a folder or a dangling id: the bare title (panes.ts rewrites the entry).
-      return node && node.kind !== 'folder' ? `${base} › ${node.title}` : base
+      // The note's folder path (notePath), so two same-named notes in different folders read apart in the fast
+      // switch and the pane title. Team notes itself, the reserved id, a folder or a dangling id: the bare title
+      // (panes.ts rewrites the entry).
+      return team && node && node.kind !== 'folder' ? `${base} › ${notePath(team, { kind: 'team', teamId: team.id }, node.id)}` : base
     }
     case 'person': {
       // `loc.ref` is narrowed to the 'person' variant here by the switch, but

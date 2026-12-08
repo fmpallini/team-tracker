@@ -1,14 +1,13 @@
 // src/ui/note-menu.ts — the actions menu of one note or folder, a person's or the team's alike (core/notes.ts's
-// NoteOwner): Duplicate, Copy to…, Move to…, Rename, Delete. One builder for the places it shows: a side-list row
-// of either owner (ui/note-tree-panel.ts, which a folder's row prefixes with its New note here / New subfolder here)
-// and the breadcrumb's last-step ▾ menu (ui/panes.ts). Built like the cards' context menu (ui/card-context-menu.ts): the transfers are
-// core/note-transfer.ts's, the picker is the cards' team + column picker, and a move gets the cards' two-team Undo.
+// NoteOwner): Duplicate, Copy to…, Move to…, Rename, Delete. It shows in one place only, a side-list row of either
+// owner (ui/note-tree-panel.ts, which a folder's row prefixes with its New note here / New subfolder here): the
+// breadcrumb (ui/panes.ts) navigates or creates, never edits. Built like the cards' context menu
+// (ui/card-context-menu.ts): the transfers are core/note-transfer.ts's, the picker is the cards' team + column
+// picker, and a move gets the cards' two-team Undo.
 //
 // Rename and Delete stay the side list's own flows (ui/note-tree-panel.ts: its name dialog; its delete with Undo,
 // which first sends every pane showing a leaving note away through leavePanesShowing, below) — this file never keeps
-// a second copy of them. The list passes its two functions as `actions`; the breadcrumb, which has no hold on the
-// module, passes `askPaneBody(its pane body)`, whose items ask through NOTE_ACTION_EVENT, and the panel mounted
-// there answers by calling those same two functions (the NEW_NOTE_EVENT pattern of ui/panes.ts).
+// a second copy of them: the list passes its two functions as `actions`.
 import type { Doc, Loc, Team } from '../core/types'
 import { findTeam as docFindTeam } from '../core/document'
 import { currentLoc, locsConflict } from '../core/nav'
@@ -30,27 +29,11 @@ export interface NoteMenuTarget { owner: NoteOwner; id: string | null }
 /** The mounted module's own Rename and Delete flows, by note (or folder) id. */
 export interface NoteMenuActions { rename(id: string): void; delete(id: string): void }
 
-/**
- * Dispatched on a pane's body by Rename / Delete when the menu was built without `actions` (the breadcrumb's
- * ▾). The notes module mounted there runs its own flow for `detail.id`; nothing else listens.
- */
-export const NOTE_ACTION_EVENT = 'tt-note-action'
-export interface NoteActionDetail { action: 'rename' | 'delete'; id: string }
-
 /** The `getColumns` id of a team tree's top level (node ids are UUIDs, so no clash; the picker needs a non-empty id). */
 const TOP_LEVEL = '@top'
 
 /** Indents a folder label by its depth: a <select> option is plain text, so the tree shape is drawn with spaces. */
 const INDENT = '\u00a0\u00a0'
-
-/** The NOTE_ACTION_EVENT route: ask the notes module mounted in pane body `body` (looked up at click time when a function). */
-export function askPaneBody(body: HTMLElement | (() => HTMLElement | undefined)): NoteMenuActions {
-  const ask = (action: NoteActionDetail['action'], id: string): void => {
-    const target = typeof body === 'function' ? body() : body
-    target?.dispatchEvent(new CustomEvent<NoteActionDetail>(NOTE_ACTION_EVENT, { detail: { action, id } }))
-  }
-  return { rename: (id) => ask('rename', id), delete: (id) => ask('delete', id) }
-}
 
 interface Option { id: string; label: string }
 
@@ -113,14 +96,9 @@ function destination(doc: Doc, kind: NoteOwner['kind'], toTeamId: string, option
 /**
  * The menu items for `target`, in the order Duplicate, Copy to…, Move to…, Rename, Delete (the danger item last).
  * The fixed notes (Main, Team notes) get Duplicate and Copy to… only. Copy to… / Move to… are left out when no
- * team has anywhere to put the note. `actions` defaults to asking the module in pane `ctx.paneIdx` through
- * NOTE_ACTION_EVENT, finding its body as requestNewOneOnOne (ui/panes.ts) does.
+ * team has anywhere to put the note. Rename and Delete run `actions`, the side list's own flows.
  */
-export function noteMenuItems(
-  ctx: ModuleCtx,
-  target: NoteMenuTarget,
-  actions: NoteMenuActions = askPaneBody(() => document.querySelectorAll<HTMLElement>('.tt-pane-body')[ctx.paneIdx]),
-): ContextMenuItem[] {
+export function noteMenuItems(ctx: ModuleCtx, target: NoteMenuTarget, actions: NoteMenuActions): ContextMenuItem[] {
   const lc = ctx.locale
   const id = target.owner.kind === 'team' && target.id === TEAM_MAIN_NOTE ? null : target.id
   const fixed = id === null
@@ -227,8 +205,8 @@ function targetName(doc: Doc, fromTeamId: string, to: { owner: NoteOwner; parent
 /**
  * Before notes leave their owner — a delete (the note, or a folder with everything in it) or a move to another team —
  * every visible pane showing one of them goes to the owner's Main / Team notes first. Shared by the side lists'
- * deletes (ui/note-tree-panel.ts, for either owner, whichever route asked: row menu, the breadcrumb's ▾ through
- * NOTE_ACTION_EVENT, the Delete key) and Move to… below.
+ * deletes (ui/note-tree-panel.ts, for either owner, whichever route asked: row menu or the Delete key) and Move to…
+ * below.
  *
  * Why first: the change flattens every mention of the leaving notes to `~Title~`. A pane that goes to Main / Team
  * notes *after* it (its module's store subscription finding its note gone) mounts a fresh editor on that flattened

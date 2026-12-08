@@ -9,7 +9,6 @@ import { currentLoc } from '../src/core/nav'
 import { renderDailyNotes } from '../src/modules/daily-notes'
 import type { Loc } from '../src/core/types'
 import { collectDueItems } from '../src/core/due'
-import { NOTE_ACTION_EVENT } from '../src/ui/note-menu'
 import { notePath, teamTree } from '../src/core/notes'
 
 // Passed through unchanged, only wrapped so the due-dot tests can count how often the bar recomputes its due state.
@@ -749,7 +748,10 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
   })
 
   describe('breadcrumb steps', () => {
-    /** Ana (members) with two extra notes; a team tree Projects › Ingress › Q1 › Kickoff, with siblings. */
+    /**
+     * Ana (members) with two extra notes; Mei Chen (members) with a folder 1:1 prep › Archive and a top-level note;
+     * a team tree Projects › Ingress › Q1 › Kickoff, with siblings.
+     */
     const withNotes = (): { store: Store; pm: PaneManager } => {
       const { store, pm } = withTeam()
       store.update((d) => {
@@ -757,6 +759,16 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
         tm.members.push({
           id: 'p1', name: 'Ana', role: '', parentId: null, order: 0, notes: '',
           notePages: [{ id: 'pn2', kind: 'note', title: 'Feedback', parentId: null, body: '', order: 1 }, { id: 'pn1', kind: 'note', title: 'Career plan', parentId: null, body: '', order: 0 }],
+        }, {
+          id: 'p2', name: 'Mei Chen', role: '', parentId: null, order: 1, notes: '',
+          notePages: [
+            { id: 'pf1', kind: 'folder', title: '1:1 prep', parentId: null, body: '', order: 0 },
+            { id: 'ploose', kind: 'note', title: 'Loose page', parentId: null, body: '', order: 1 },
+            { id: 'pq1', kind: 'note', title: 'Q1', parentId: 'pf1', body: '', order: 0 },
+            { id: 'pf2', kind: 'folder', title: 'Archive', parentId: 'pf1', body: '', order: 1 },
+            { id: 'pq2', kind: 'note', title: 'Q2', parentId: 'pf1', body: '', order: 2 },
+            { id: 'pold', kind: 'note', title: 'Old', parentId: 'pf2', body: '', order: 0 },
+          ],
         })
         tm.noteTree = [
           { id: 'f1', kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' },
@@ -771,11 +783,12 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       return { store, pm }
     }
     const child = (): HTMLElement => document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-tab.child')!
-    // The open note's own actions (ui/note-menu.ts) close the ▾. A person note, like a team note, always has
-    // somewhere to move to: its own person's top level, as a team note has the team's.
-    const NOTE_ACTIONS = ['Duplicate', 'Copy to…', 'Move to…', 'Rename', 'Delete']
-    const PERSON_NOTE_ACTIONS = NOTE_ACTIONS
-    const TEAM_NOTE_ACTIONS = NOTE_ACTIONS
+    // The breadcrumb navigates or creates only: none of a note's own actions (they live in the side list), and no
+    // New note in the ▾ (a folder step's New note here is the breadcrumb's one way to create).
+    const NOTE_ACTIONS = ['Duplicate', 'Copy to…', 'Move to…', 'Rename', 'Delete', t('en-US', 'notes_new_note'), t('en-US', 'notes_new_note_here')]
+    const meiLoc = (noteId?: string): Loc =>
+      ({ teamId: 'T1', ref: noteId === undefined ? { kind: 'person', group: 'members', personId: 'p2' } : { kind: 'person', group: 'members', personId: 'p2', noteId } })
+    const paneBody0 = (): HTMLElement => document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-body')!
     const menuLabels = (): string[] => Array.from(document.querySelectorAll('.tt-context-menu-item'))
       .map((b) => (b.textContent ?? '').replace(/^✓/, ''))
     const checkedLabels = (): string[] => Array.from(document.querySelectorAll('.tt-context-menu-item'))
@@ -816,19 +829,39 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       const { store, pm } = withNotes()
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1', noteId: 'pn1' } })
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
-      expect(menuLabels()).toEqual([t('en-US', 'notes_person_main'), 'Career plan', 'Feedback', t('en-US', 'notes_new_note'), ...PERSON_NOTE_ACTIONS])
+      expect(menuLabels()).toEqual([t('en-US', 'notes_person_main'), 'Career plan', 'Feedback'])
       expect(checkedLabels()).toEqual(['Career plan'])
       pickMenu('Feedback')
       expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'person', group: 'members', personId: 'p1', noteId: 'pn2' })
-
-      // + New note asks the mounted module for its own new-note flow.
-      const body = document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-body')!
-      const heard = vi.fn()
-      body.addEventListener(NEW_NOTE_EVENT, heard)
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
       expect(checkedLabels()).toEqual(['Feedback'])
-      pickMenu(t('en-US', 'notes_new_note'))
-      expect(heard).toHaveBeenCalledTimes(1)
+    })
+
+    test('a person note in a folder shows Members › Mei Chen › 1:1 prep › Q1 ▾', () => {
+      const { store, pm } = withNotes()
+      pm.openInPane(0, meiLoc('pq1'))
+      expect(tabs(0)[3]!.classList.contains('trail')).toBe(true) // Members
+      expect(child().querySelector('.tt-pane-crumb-person')!.textContent).toBe('Mei Chen')
+      expect(Array.from(child().querySelectorAll('.tt-pane-crumb-folder')).map((b) => b.textContent)).toEqual(['1:1 prep'])
+      expect(child().querySelector('.tt-pane-crumb-current')!.textContent).toBe('Q1')
+      expect(child().querySelector('.tt-pane-crumb-menu')).not.toBeNull()
+      expect(child().getAttribute('title')).toBe('Mei Chen › 1:1 prep › Q1')
+
+      // Two folders or more fold their middle into …, as a team path does.
+      pm.openInPane(0, meiLoc('pold'))
+      expect(fullFolderSteps()).toEqual(['1:1 prep', 'Archive'])
+      const folded = child().querySelector<HTMLElement>('.tt-pane-crumbs-folded')!
+      expect(Array.from(folded.querySelectorAll('.tt-pane-crumb-folder')).map((b) => b.textContent)).toEqual(['Archive'])
+      folded.querySelector<HTMLButtonElement>('.tt-pane-crumb-ellipsis')!.click()
+      expect(menuLabels()).toEqual(['1:1 prep'])
+
+      // A folder renamed elsewhere repaints its step.
+      store.update((d) => { d.teams[0]!.members[1]!.notePages!.find((n) => n.id === 'pf2')!.title = 'Archive 2025' }, { teamId: 'T1' })
+      expect(fullFolderSteps()).toEqual(['1:1 prep', 'Archive 2025'])
+
+      // The person step still opens Main.
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-person')!.click()
+      expect(currentLoc(store.doc.nav.panes[0])).toEqual(meiLoc())
     })
 
     test('team note shows General notes trail and one step per folder', () => {
@@ -856,7 +889,7 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'top' } })
       expect(child().querySelectorAll('.tt-pane-crumb-folder')).toHaveLength(0)
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
-      expect(menuLabels()).toEqual([t('en-US', 'notes_team_main'), 'Loose', t('en-US', 'notes_new_note'), ...TEAM_NOTE_ACTIONS])
+      expect(menuLabels()).toEqual([t('en-US', 'notes_team_main'), 'Loose'])
       expect(checkedLabels()).toEqual(['Loose'])
       pickMenu(t('en-US', 'notes_team_main'))
       expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'general' })
@@ -873,7 +906,7 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
         d.teams[0] = copy
       }, { teamId: 'T1' })
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
-      expect(menuLabels()).toEqual([t('en-US', 'notes_team_main'), 'Loose', 'Restored', t('en-US', 'notes_new_note'), ...TEAM_NOTE_ACTIONS])
+      expect(menuLabels()).toEqual([t('en-US', 'notes_team_main'), 'Loose', 'Restored'])
 
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1', noteId: 'pn1' } })
       store.update((d) => {
@@ -882,36 +915,32 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
         d.teams[0] = copy
       }, { teamId: 'T1' })
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
-      expect(menuLabels()).toEqual([t('en-US', 'notes_person_main'), 'Career plan', 'Feedback', 'Restored page', 'Another', t('en-US', 'notes_new_note'), ...PERSON_NOTE_ACTIONS])
+      expect(menuLabels()).toEqual([t('en-US', 'notes_person_main'), 'Career plan', 'Feedback', 'Restored page', 'Another'])
     })
 
-    test("on Main the ▾ offers Duplicate and Copy to… only; a note's Rename and Delete ask the mounted module", () => {
-      const { pm } = withNotes()
-      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1' } })
+    test('the last-step ▾ lists only the notes at its level and no actions', () => {
+      const { store, pm } = withNotes()
+      // In folder 1:1 prep: its notes only (not the sub-folder, not the top level), the open one checked.
+      pm.openInPane(0, meiLoc('pq1'))
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
-      expect(menuLabels().slice(-3)).toEqual([t('en-US', 'notes_new_note'), 'Duplicate', 'Copy to…'])
+      expect(menuLabels()).toEqual(['Q1', 'Q2'])
+      expect(checkedLabels()).toEqual(['Q1'])
+      expect(menuLabels().filter((l) => NOTE_ACTIONS.includes(l))).toEqual([])
+      pickMenu('Q2')
+      expect(currentLoc(store.doc.nav.panes[0])).toEqual(meiLoc('pq2'))
+
+      // At a person's top level: Main first, then the top-level notes (folders excluded).
+      pm.openInPane(0, meiLoc())
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
+      expect(menuLabels()).toEqual([t('en-US', 'notes_person_main'), 'Loose page'])
+      expect(checkedLabels()).toEqual([t('en-US', 'notes_person_main')])
       document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) // close the menu
 
-      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } })
-      const body = document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-body')!
-      const heard: unknown[] = []
-      body.addEventListener(NOTE_ACTION_EVENT, (e) => heard.push((e as CustomEvent).detail))
+      // A team note in a folder: the same rule.
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n2' } })
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
-      pickMenu('Rename')
-      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
-      pickMenu('Delete')
-      expect(heard).toEqual([{ action: 'rename', id: 'n1' }, { action: 'delete', id: 'n1' }])
-    })
-
-    test('+ New note from the ▾ asks for a note beside the open one', () => {
-      const { pm } = withNotes()
-      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } })
-      const body = document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-body')!
-      const details: unknown[] = []
-      body.addEventListener(NEW_NOTE_EVENT, (e) => { details.push((e as CustomEvent).detail) })
-      child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
-      pickMenu(t('en-US', 'notes_new_note'))
-      expect(details).toEqual([{ parent: 'current' }])
+      expect(menuLabels()).toEqual(['Retro'])
+      expect(checkedLabels()).toEqual(['Retro'])
     })
 
     test('the folder steps are the part that gives way when the bar is short: they shrink and clip, the title and ▾ do not', () => {
@@ -966,15 +995,57 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       expect(teamTree(tm).children(null).map((n) => n.id)).toContain('k')
     })
 
-    test('folder step menu lists sub-folders before notes and ends with Reveal in list', () => {
+    test('a folder step menu lists sub-folders, notes, Show in list, then New note here', () => {
       const { store, pm } = withNotes()
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } })
+      const tail = [t('en-US', 'notes_reveal_in_list'), t('en-US', 'notes_new_note_here')]
       child().querySelector<HTMLButtonElement>('.tt-pane-crumbs-full .tt-pane-crumb-folder')!.click()
-      expect(menuLabels()).toEqual(['Ingress', 'Overview', t('en-US', 'notes_reveal_in_list')])
+      expect(menuLabels()).toEqual(['Ingress', 'Overview', ...tail])
       pickMenu('Ingress') // a sub-folder shows its own contents in the same menu
-      expect(menuLabels()).toEqual(['Q1', 'Retro', t('en-US', 'notes_reveal_in_list')])
+      expect(menuLabels()).toEqual(['Q1', 'Retro', ...tail])
+
+      // New note here asks the mounted module to create in that folder (its name dialog first).
+      const details: unknown[] = []
+      paneBody0().addEventListener(NEW_NOTE_EVENT, (e) => { details.push((e as CustomEvent).detail) })
+      pickMenu(t('en-US', 'notes_new_note_here'))
+      expect(details).toEqual([{ parentId: 'f2' }])
+
+      child().querySelector<HTMLButtonElement>('.tt-pane-crumbs-full .tt-pane-crumb-folder')!.click()
+      pickMenu('Ingress')
       pickMenu('Retro')
       expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'general', noteId: 'n2' })
+    })
+
+    test('the same folder menu serves person and team folders', () => {
+      const { store, pm } = withNotes()
+      const tail = [t('en-US', 'notes_reveal_in_list'), t('en-US', 'notes_new_note_here')]
+      const reveals: string[] = []
+      const creates: unknown[] = []
+      pm.openInPane(0, meiLoc('pold'))
+      paneBody0().addEventListener(REVEAL_NOTE_FOLDER_EVENT, (e) => { reveals.push((e as CustomEvent<{ folderId: string }>).detail.folderId) })
+      paneBody0().addEventListener(NEW_NOTE_EVENT, (e) => { creates.push((e as CustomEvent).detail) })
+      const firstStep = (): HTMLButtonElement => child().querySelector<HTMLButtonElement>('.tt-pane-crumbs-full .tt-pane-crumb-folder')!
+      expect(firstStep().getAttribute('aria-haspopup')).toBe('menu')
+      expect(firstStep().title).toBe(`1:1 prep · ${t('en-US', 'notes_folder_menu_title')}`)
+      firstStep().click()
+      expect(menuLabels()).toEqual(['Archive', 'Q1', 'Q2', ...tail])
+      pickMenu('Archive')
+      expect(menuLabels()).toEqual(['Old', ...tail])
+      pickMenu(t('en-US', 'notes_reveal_in_list'))
+      firstStep().click()
+      pickMenu(t('en-US', 'notes_new_note_here'))
+      expect(reveals).toEqual(['pf2'])
+      expect(creates).toEqual([{ parentId: 'pf1' }])
+      firstStep().click()
+      pickMenu('Q2')
+      expect(currentLoc(store.doc.nav.panes[0])).toEqual(meiLoc('pq2'))
+
+      // A team folder's step: the same items, the same events.
+      pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n2' } })
+      firstStep().click()
+      expect(menuLabels()).toEqual(['Ingress', 'Overview', ...tail])
+      pickMenu(t('en-US', 'notes_new_note_here'))
+      expect(creates).toEqual([{ parentId: 'pf1' }, { parentId: 'f1' }])
     })
 
     test('Reveal in list dispatches REVEAL_NOTE_FOLDER_EVENT with the folder id', () => {
@@ -1001,7 +1072,7 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       folded.querySelector<HTMLButtonElement>('.tt-pane-crumb-ellipsis')!.click()
       expect(menuLabels()).toEqual(['Projects', 'Ingress'])
       pickMenu('Projects') // a hidden step does what its own step would: that folder's contents
-      expect(menuLabels()).toEqual(['Ingress', 'Overview', t('en-US', 'notes_reveal_in_list')])
+      expect(menuLabels()).toEqual(['Ingress', 'Overview', t('en-US', 'notes_reveal_in_list'), t('en-US', 'notes_new_note_here')])
 
       // One folder has nothing to fold: no ellipsis, no second form.
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n0' } })

@@ -3,7 +3,7 @@
 // controller, so a person's folders behave exactly as the team's do: the rows (the fixed note pinned first, then
 // the tree depth-first, folders open or closed through nav), New note / New folder and where they go, Rename,
 // Delete with Undo, drag and Ctrl+Arrow placing, the folder row's New note here / New subfolder here, and the
-// pane-body events the module bar and the hotkeys send (Alt+N, the breadcrumb's ▾ and folder steps), and the open
+// pane-body events the module bar and the hotkeys send (Alt+N, the breadcrumb's folder steps), and the open
 // note's backlinks chip, which the list shows on that note's row (or under its toggle when folded).
 //
 // The module keeps its header, its editor and its own store subscription, which forwards each change here
@@ -20,7 +20,7 @@ import {
 import { deleteInTeamWithUndo } from '../core/undo-delete'
 import { NEW_ITEM_EVENT, NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type ModuleCtx, type NewNoteDetail } from './panes'
 import { createNotesList, rowsUnchangedBy, type NotesListHandle, type NotesListRow } from './notes-list'
-import { leavePanesShowing, noteMenuItems, NOTE_ACTION_EVENT, type NoteActionDetail } from './note-menu'
+import { leavePanesShowing, noteMenuItems } from './note-menu'
 import { openNoteNameModal } from './note-name-modal'
 import { showContextMenu, type ContextMenuItem } from './context-menu'
 import { offerUndoToast } from './undo-toast'
@@ -67,10 +67,10 @@ function collapsedFolders(doc: Doc): string[] {
 
 /**
  * Where a new item goes: `'list'` the list's rule (the selected row when it is a folder, else the open note's folder,
- * else the top level); `'current'` beside the open note, skipping the selected row (the breadcrumb's ▾, which lists
- * the open note's siblings); a folder outright (its row menu's New note here / New subfolder here).
+ * else the top level); a folder outright, or the top level when `folderId` is null (a folder row's New note here /
+ * New subfolder here, a breadcrumb folder step's New note here).
  */
-type NewItemAt = 'list' | 'current' | { folderId: string }
+type NewItemAt = 'list' | { folderId: string | null }
 
 export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec: NoteTreePanelSpec): NoteTreePanel {
   const { owner, noteId } = spec
@@ -159,7 +159,7 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
 
   function newItemParent(tm: Team, at: NewItemAt): string | null {
     if (typeof at === 'object') return at.folderId
-    const selected = at === 'current' ? null : list.selectedId()
+    const selected = list.selectedId()
     const nodes = nodesIn(tm)
     const node = selected !== null ? findNode(nodes, selected) : undefined
     if (node?.kind === 'folder') return node.id
@@ -309,18 +309,18 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
   })
 
   // The module bar and the hotkeys reach this instance through the pane body, its container:
-  // - "+ New note" in the breadcrumb's last-step ▾ menu (NEW_NOTE_EVENT) runs newItem('note'), the list's own New
-  //   note flow, beside the open note when the detail says `parent: 'current'` (the ▾ lists that note's siblings);
+  // - "New note here" in a breadcrumb folder step's menu (NEW_NOTE_EVENT) runs newItem('note'), the list's own New
+  //   note flow, into the folder the detail names (`parentId`, null = top level) whatever row the list has selected;
+  //   a detail without one (not sent by the bar) falls back to the list's rule;
   // - Alt+N (NEW_ITEM_EVENT) runs the list's New note as its button does, so a folded list never blocks creating;
   // - "Show in list" in a folder step's menu opens every folder above the folder (not the folder itself), then
   //   reveal() unfolds a folded list (lifting the narrow-pane fold too, as a toggle click does) and scrolls the
   //   row into view, focused (the Tab stop) and picked (the keyboard-selected highlight). Only the list changes:
   //   the pane stays on its note, the open note keeps its current-row styling, the editor is untouched.
-  // - Rename and Delete in the ▾ (ui/note-menu.ts, built without this instance's functions) run renameItem and
-  //   deleteItem, the flows the row menu runs (NOTE_ACTION_EVENT).
   // All are removed by release(), and check `released` for an event dispatched mid-teardown.
   const onNewNoteEvent = (e: Event): void => {
-    if (!released) newItem('note', (e as CustomEvent<NewNoteDetail | null>).detail?.parent === 'current' ? 'current' : 'list')
+    const parentId = (e as CustomEvent<Partial<NewNoteDetail> | null>).detail?.parentId
+    if (!released) newItem('note', typeof parentId === 'string' || parentId === null ? { folderId: parentId } : 'list')
   }
   const onNewItemEvent = (): void => {
     if (!released) newItem('note')
@@ -331,16 +331,9 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
     openAncestors(folderId)
     list.reveal(folderId, { focus: true, highlight: true })
   }
-  const onNoteActionEvent = (e: Event): void => {
-    const detail = (e as CustomEvent<NoteActionDetail | null>).detail
-    if (released || typeof detail?.id !== 'string') return
-    if (detail.action === 'rename') renameItem(detail.id)
-    else if (detail.action === 'delete') deleteItem(detail.id)
-  }
   container.addEventListener(NEW_NOTE_EVENT, onNewNoteEvent)
   container.addEventListener(NEW_ITEM_EVENT, onNewItemEvent)
   container.addEventListener(REVEAL_NOTE_FOLDER_EVENT, onRevealEvent)
-  container.addEventListener(NOTE_ACTION_EVENT, onNoteActionEvent)
 
   // Folder open/closed lives in nav (updateNav), which store.subscribe never hears of by design. onMutate does:
   // this list and one in the other pane (another note of the same owner, or any notes list of this document) both
@@ -387,7 +380,6 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
       container.removeEventListener(NEW_NOTE_EVENT, onNewNoteEvent)
       container.removeEventListener(NEW_ITEM_EVENT, onNewItemEvent)
       container.removeEventListener(REVEAL_NOTE_FOLDER_EVENT, onRevealEvent)
-      container.removeEventListener(NOTE_ACTION_EVENT, onNoteActionEvent)
       list.dispose()
     },
   }

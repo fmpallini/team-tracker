@@ -265,9 +265,28 @@ describe('buildSwitcher notes', () => {
     const doc = notesDoc()
     for (const q of ['kickoff', 'planning']) {
       const row = rowsOf(doc, q, 'current').find((r) => r.ref.kind === 'general' && r.ref.noteId === 'n-kick')
-      expect(row?.label).toBe('General notes › Q1 kickoff')
+      expect(row?.label).toBe('General notes › Planning › Q1 kickoff')
       expect(row?.teamId).toBe('a')
     }
+  })
+
+  test('two same-named notes in different folders get different switch rows', () => {
+    const doc = notesDoc()
+    const [a] = doc.teams as [Doc['teams'][number]]
+    a.noteTree!.push(
+      { id: 'f-arch', kind: 'folder', title: 'Archive', parentId: null, order: 1, body: '' },
+      { id: 'n-kick2', kind: 'note', title: 'Q1 kickoff', parentId: 'f-arch', order: 0, body: '' },
+    )
+    a.stakeholders[0]!.notePages!.push(
+      { id: 'pf-a', kind: 'folder', title: '2025', parentId: null, body: '', order: 1 },
+      { id: 'pf-b', kind: 'folder', title: '2026', parentId: null, body: '', order: 2 },
+      { id: 'n-r1', kind: 'note', title: 'Review', parentId: 'pf-a', body: '', order: 0 },
+      { id: 'n-r2', kind: 'note', title: 'Review', parentId: 'pf-b', body: '', order: 0 },
+    )
+    const team = rowsOf(doc, 'kickoff', 'current').filter((r) => r.ref.kind === 'general').map((r) => r.label)
+    expect(team).toEqual(['General notes › Planning › Q1 kickoff', 'General notes › Archive › Q1 kickoff'])
+    const person = rowsOf(doc, 'review', 'current').filter((r) => r.ref.kind === 'person').map((r) => r.label)
+    expect(person).toEqual(['Mei Chen › 2025 › Review', 'Mei Chen › 2026 › Review'])
   })
 
   test('empty query lists no notes', () => {

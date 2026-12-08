@@ -267,7 +267,7 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
   const headingFor = (p: Person): string => t(lc, 'notes_list_heading_person', { name: p.name })
 
   // The side list: this person's tree, its New / Rename / Delete / drag flows and the pane-body events
-  // (NEW_NOTE_EVENT, NEW_ITEM_EVENT, NOTE_ACTION_EVENT, REVEAL_NOTE_FOLDER_EVENT), exactly as a team's, and the open
+  // (NEW_NOTE_EVENT, NEW_ITEM_EVENT, REVEAL_NOTE_FOLDER_EVENT), exactly as a team's, and the open
   // note's backlinks chip (on Main the person's: mentions of them), on its row.
   const panel = mountNoteTreePanel(container, ctx, {
     owner: { kind: 'person', teamId, personId, group },

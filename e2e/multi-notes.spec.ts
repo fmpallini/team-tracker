@@ -386,9 +386,9 @@ test('move a person note to another person, then a folder to another team; menti
   const dialog = page.getByRole('dialog')
   const personStep = pane.locator('.tt-pane-crumb-person')
 
-  // Duplicate (from the breadcrumb's ▾): a copy right after the original, "(copy)" in its title, no Undo.
-  await pane.locator('.tt-pane-crumb-menu').click()
-  await menuItem(page, 'Duplicate').click()
+  // Duplicate (from the side list's row menu; the breadcrumb only navigates or creates): a copy right after the
+  // original, "(copy)" in its title, no Undo.
+  await rowMenu(pane, 'Career plan', 'Duplicate')
   expect(await rowTitles(pane)).toEqual(['Main', 'Career plan', 'Career plan (copy)'])
   await row(pane, 'Career plan (copy)').click()
   await expect(pane.locator('.editor a.ref[data-ref="person:p-bruno"]')).toHaveText('@Bruno')

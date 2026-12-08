@@ -2,13 +2,12 @@ import { renderGeneralNotes } from '../src/modules/general-notes'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 import { createSearchIndex } from '../src/core/search'
-import { NEW_ITEM_EVENT, NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type PaneManager, type ModuleCtx } from '../src/ui/panes'
+import { NEW_ITEM_EVENT, NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type PaneManager, type ModuleCtx, type NewNoteDetail } from '../src/ui/panes'
 import { t } from '../src/core/i18n'
 import { placed, stubResizeObserver } from './resize-observer-stub'
 import type { Loc, Team } from '../src/core/types'
 import { disposeContainer } from '../src/modules/lifecycle'
 import { placeNode, removeNode, resolveNoteLoc } from '../src/core/notes'
-import { NOTE_ACTION_EVENT } from '../src/ui/note-menu'
 
 function fakePM(): PaneManager & { calls: { idx: 0 | 1; loc: Loc }[] } {
   const calls: { idx: 0 | 1; loc: Loc }[] = []
@@ -504,17 +503,6 @@ describe('team notes tree', () => {
     expect(store.doc.teams[0]!.dailyNotes['2026-12-01']).toBe('See ~Q1 kickoff~ and @[Team notes](tnote:main)')
   })
 
-  test('Rename and Delete asked through NOTE_ACTION_EVENT (the breadcrumb ▾) run the list\'s own flows', () => {
-    const { container, store, pm } = setup(treeTeam())
-    render(container, TEAM_LOC, store, pm)
-    container.dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'rename', id: 'n2' } }))
-    saveName('Tidy')
-    expect(node(store, 'n2')!.title).toBe('Tidy')
-    container.dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'delete', id: 'f1' } }))
-    expect(node(store, 'f1')).toBeUndefined()
-    expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Folder deleted with 2 notes')
-  })
-
   test('deleting a folder with the open note inside lands on Team notes; Undo restores the subtree and a daily-note mention', () => {
     const { container, store } = setup(treeTeam())
     const pm = remountingPM(container, store)
@@ -546,7 +534,7 @@ describe('team notes tree', () => {
     expect(lastToast()).toBe('Folder deleted')
   })
 
-  test('NEW_NOTE_EVENT on the container (the breadcrumb ▾ + New note) runs the same new-note flow', () => {
+  test('NEW_NOTE_EVENT on the container (New note here in a breadcrumb folder step) runs the same new-note flow', () => {
     const { container, store, pm } = setup(treeTeam())
     render(container, noteLoc('n1'), store, pm)
     container.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT))
@@ -557,13 +545,17 @@ describe('team notes tree', () => {
     expect(pm.calls.at(-1)).toEqual({ idx: 0, loc: noteLoc(created.id) })
   })
 
-  test('NEW_NOTE_EVENT with parent: current puts the note beside the open one, whatever row the list has selected', () => {
+  test('NEW_NOTE_EVENT with a parentId creates in that folder (null: the top level), whatever row the list has selected', () => {
     const { container, store, pm } = setup(treeTeam())
     render(container, noteLoc('n1'), store, pm)
     row(container, 'f2').focus() // the list's own New note would go into f2
-    container.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT, { detail: { parent: 'current' } }))
+    container.dispatchEvent(new CustomEvent<NewNoteDetail>(NEW_NOTE_EVENT, { detail: { parentId: 'f1' } }))
     saveName('Beside')
     expect(team(store).noteTree!.find((n) => n.title === 'Beside')!.parentId).toBe('f1')
+    row(container, 'f2').focus()
+    container.dispatchEvent(new CustomEvent<NewNoteDetail>(NEW_NOTE_EVENT, { detail: { parentId: null } }))
+    saveName('Top')
+    expect(team(store).noteTree!.find((n) => n.title === 'Top')!.parentId).toBeNull()
 
     // Without it, the list's rule: the selected folder.
     row(container, 'f2').focus()

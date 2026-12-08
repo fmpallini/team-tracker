@@ -9,7 +9,6 @@ import { addDaysIso } from '../src/core/date'
 import { setEditorsReadOnly } from '../src/ui/editor'
 import { disposeContainer } from '../src/modules/lifecycle'
 import { removeNode, resolveNoteLoc } from '../src/core/notes'
-import { NOTE_ACTION_EVENT } from '../src/ui/note-menu'
 
 function fakePM(): PaneManager & { calls: { idx: 0 | 1; loc: Loc; secondary?: boolean }[] } {
   const calls: { idx: 0 | 1; loc: Loc; secondary?: boolean }[] = []
@@ -906,7 +905,7 @@ describe('several notes per person', () => {
     expect(pm.calls.at(-1)!.loc).toEqual({ teamId: 'T1', ref: { kind: 'person', personId: 'mem-1', group: 'members', noteId: pages[1]!.id } })
   })
 
-  test('NEW_NOTE_EVENT on the container (the breadcrumb ▾ + New note) runs the same new-note flow', () => {
+  test('NEW_NOTE_EVENT on the container (New note here in a breadcrumb folder step) runs the same new-note flow', () => {
     const { container, store, pm } = setup(withPages())
     render(container, NOTE_LOC, store, pm)
     container.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT))
@@ -976,26 +975,6 @@ describe('several notes per person', () => {
     expect(pm.calls.at(-1)!.loc).toEqual(MAIN_LOC)
     expect(store.doc.teams[1]!.members[0]!.notePages!.map((n) => n.title)).toEqual(['Career plan'])
     expect(store.doc.teams[0]!.dailyNotes['2026-12-01']).toBe('See ~Career plan~')
-  })
-
-  test('Rename and Delete asked through NOTE_ACTION_EVENT (the breadcrumb ▾) run the list\'s own flows', () => {
-    const { container, store, pm } = setup(withPages())
-    render(container, MAIN_LOC, store, pm)
-    container.dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'rename', id: 'n1' } }))
-    const input = document.querySelector<HTMLInputElement>('input[name="tt-note-name"]')!
-    expect(input.value).toBe('Career plan')
-    input.value = 'Growth'
-    Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-modal-buttons button')).find((b) => b.textContent?.includes('Save'))!.click()
-    expect(member(store).notePages![0]!.title).toBe('Growth')
-
-    container.dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'delete', id: 'n1' } }))
-    expect(member(store).notePages).toEqual([])
-    expect(document.querySelector('.tt-toast-msg')?.textContent).toBe('Note deleted')
-
-    // Released with the instance.
-    disposeContainer(container)
-    container.dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'rename', id: 'n1' } }))
-    expect(document.querySelector('.tt-modal-title')).toBeNull()
   })
 
   test('a note-body edit leaves the side list alone; a title change rebuilds it', () => {

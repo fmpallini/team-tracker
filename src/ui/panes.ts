@@ -2,11 +2,11 @@
 import type { Store } from '../core/store'
 import { findTeam as docFindTeam } from '../core/document'
 import type { Shell, SaveStatusInfo } from './shell'
-import type { Doc, Loc, ModuleRef, Person, PersonNote, Team, TeamNoteNode } from '../core/types'
+import type { Doc, Loc, ModuleRef, NoteNode, Person } from '../core/types'
 import { currentLoc, lastLocForTeam, latestReachableIndex, locsConflict, navigateHistory, openLoc, pruneEmptyDailies, reachableHistory, sameLoc } from '../core/nav'
 import { isFavorite, toggleFavorite } from '../core/favorites'
 import { FIXED_MODULE_KEYS, titleFor } from '../core/module-items'
-import { findPersonNote, personTree, resolveNoteLoc, teamTree } from '../core/notes'
+import { ownerTree, resolveNoteLoc, type NoteOwner, type NoteTree } from '../core/notes'
 import { createPaneLayout, type PaneLayout } from '../core/pane-layout'
 import { t, todayIso, type Locale, type MsgKey } from '../core/i18n'
 import { createSearchIndex, type SearchIndex } from '../core/search'
@@ -25,7 +25,6 @@ import { scopeTouchesSections, type Section } from '../core/scope'
 // Runtime dependency in one direction only: modules/lifecycle.ts imports
 // ModuleCtx/ModuleRenderer from here as *types*, which are erased at build.
 import { disposeContainer } from '../modules/lifecycle'
-import { askPaneBody, noteMenuItems, type NoteMenuTarget } from './note-menu'
 
 export type ModuleRenderer = (container: HTMLElement, loc: Loc, ctx: ModuleCtx) => void
 
@@ -378,29 +377,29 @@ export function requestNewOneOnOne(paneIdx: 0 | 1): void {
 export const REVEAL_NOTE_FOLDER_EVENT = 'tt-reveal-note-folder'
 
 /**
- * Dispatched on a pane's body by the breadcrumb's ▾ menu, "+ New note". The notes module mounted there (a
+ * Dispatched on a pane's body by a breadcrumb folder step's "New note here". The notes module mounted there (a
  * person's or the team's) runs its own new-note flow — the same name dialog, add and open as its list's New
  * note button — so the bar never keeps a second copy of it. Nothing else listens: on any other module the
- * menu has no such item.
+ * bar has no folder steps.
  */
 export const NEW_NOTE_EVENT = 'tt-new-note'
 
-/**
- * NEW_NOTE_EVENT's detail. `parent: 'current'` (what the ▾ sends, since it lists the open note's siblings) puts
- * the note beside the open one; without it, the side list's rule applies (its selected folder, else the open note's).
- */
-export interface NewNoteDetail { parent?: 'current' }
+/** NEW_NOTE_EVENT's detail: the folder the new note goes into, null meaning the owner's top level. */
+export interface NewNoteDetail { parentId: string | null }
 
 /** Where a pane's focus lands with nothing remembered: what each module focuses on mount. */
 const PANE_DEFAULT_FOCUS = '.editor, [data-item-id][tabindex="0"]'
 
 /**
- * What the module bar's breadcrumb shows after its trail tab (buildTabs): a person, on Main or on one of their
- * extra notes; or a team note other than Team notes, below General notes, with the folders above it.
+ * What the module bar's breadcrumb shows after its trail tab (buildTabs): a person, on Main (`note` undefined) or
+ * on one of their notes; or a team note other than Team notes, below General notes. Either owner's note carries the
+ * folders above it (`folders`, outermost first; [] on Main), so both get the same folder steps, and `tree`, the
+ * owner's tree as crumbsFor read it (a snapshot: the menus call crumbsFor again when they open).
  */
-type Crumbs =
-  | { kind: 'person'; teamId: string; group: 'stakeholders' | 'members'; person: Person; note: PersonNote | undefined }
-  | { kind: 'general'; teamId: string; team: Team; node: TeamNoteNode; folders: TeamNoteNode[] }
+type Crumbs = { teamId: string; owner: NoteOwner; tree: NoteTree; folders: NoteNode[] } & (
+  | { kind: 'person'; group: 'stakeholders' | 'members'; person: Person; note: NoteNode | undefined }
+  | { kind: 'general'; node: NoteNode }
+)
 
 function crumbsFor(doc: Doc, cur: Loc | null): Crumbs | null {
   if (!cur) return null
@@ -410,25 +409,43 @@ function crumbsFor(doc: Doc, cur: Loc | null): Crumbs | null {
   if (ref.kind === 'person') {
     const person = team[ref.group].find((p) => p.id === ref.personId)
     if (!person) return null
-    const found = ref.noteId === undefined ? undefined : findPersonNote(person, ref.noteId)
+    const owner: NoteOwner = { kind: 'person', teamId: cur.teamId, personId: person.id, group: ref.group }
+    const tree = ownerTree(team, owner)
+    const found = ref.noteId === undefined ? undefined : tree.node(ref.noteId)
     // A folder is never open in a pane (resolveNoteLoc sends it to Main): the crumbs read Main, as the pane does.
     const note = found?.kind === 'folder' ? undefined : found
-    return { kind: 'person', teamId: cur.teamId, group: ref.group, person, note }
+    return { kind: 'person', teamId: cur.teamId, owner, tree, group: ref.group, person, note, folders: note ? folderChain(tree, note) : [] }
   }
   if (ref.kind !== 'general' || ref.noteId === undefined) return null
-  const tree = teamTree(team)
+  const owner: NoteOwner = { kind: 'team', teamId: cur.teamId }
+  const tree = ownerTree(team, owner)
   const node = tree.node(ref.noteId)
   if (!node || node.kind === 'folder') return null
-  // The folders the side list shows it under (core/notes.ts's NoteTree, one index for the whole path): a damaged
-  // parentId (missing, a note, a cycle) ends the path at the top level, as the list shows it.
-  const folders = tree.path(node.id).slice(0, -1)
-  return { kind: 'general', teamId: cur.teamId, team, node, folders }
+  return { kind: 'general', teamId: cur.teamId, owner, tree, node, folders: folderChain(tree, node) }
 }
 
-/** What a bar painted of its folder steps, so a folder renamed or a note moved elsewhere repaints it. A person's steps are all in titleFor already. */
+/**
+ * The folders the side list shows `node` under (core/notes.ts's NoteTree, one index for the whole path): a damaged
+ * parentId (missing, a note, a cycle) ends the path at the top level, as the list shows it.
+ */
+function folderChain(tree: NoteTree, node: NoteNode): NoteNode[] {
+  return tree.path(node.id).slice(0, -1)
+}
+
+/** The loc that opens `noteId` of `owner` (undefined = its Main / Team notes). */
+function ownerNoteLoc(owner: NoteOwner, noteId?: string): Loc {
+  if (owner.kind === 'team') return { teamId: owner.teamId, ref: noteId === undefined ? { kind: 'general' } : { kind: 'general', noteId } }
+  const base = { kind: 'person', personId: owner.personId, group: owner.group } as const
+  return { teamId: owner.teamId, ref: noteId === undefined ? base : { ...base, noteId } }
+}
+
+/**
+ * What a bar painted of its folder steps, so a folder renamed or a note moved to another folder (even a same-named
+ * one, whose step would otherwise keep the old folder's id) repaints it. For either owner.
+ */
 function crumbSignature(doc: Doc, cur: Loc | null): string {
   const crumbs = crumbsFor(doc, cur)
-  return crumbs?.kind === 'general' ? JSON.stringify(crumbs.folders.map((f) => [f.id, f.title])) : ''
+  return crumbs ? JSON.stringify(crumbs.folders.map((f) => [f.id, f.title])) : ''
 }
 
 /** The F-key hint of pane-menu row `i`: F1 is Help, so the rows start at F2 (app-hotkeys.ts routes the same keys). */
@@ -1362,9 +1379,10 @@ ${t(lc, 'pane_history_hint')}`
 
   /**
    * The current tab of a person or team-note pane, as breadcrumb steps after the trail tab:
-   * - person: `› Ana ▾` on Main; `› Ana › Career plan ▾` on another note, where the name opens Main;
-   * - team note: `› Projects › Ingress › Kickoff ▾`, where each folder step opens a menu of its contents.
-   * The ▾ (lastStepMenu) switches between the note's siblings and starts a new note. With two folders or
+   * - person: `› Ana ▾` on Main; `› Ana › 1:1 prep › Q1 ▾` on another note, where the name opens Main;
+   * - team note: `› Projects › Ingress › Kickoff ▾`.
+   * Each folder step, a person's or the team's alike, opens a menu of its contents (openFolderMenu). The breadcrumb
+   * only navigates or creates: the ▾ (lastStepMenu) switches between the note's siblings. With two folders or
    * more, a folded form of the folder steps is built too (`… › Ingress`, the `…` a menu of the hidden ones)
    * and CSS shows one of the two by the bar's width, as it does tabs/dropdown: nothing measures, so jsdom
    * sees both. Step buttons are tabindex -1: the strip's arrows reach them, its one Tab stop stays the trail tab.
@@ -1401,113 +1419,102 @@ ${t(lc, 'pane_history_hint')}`
     })
     menuBtn.setAttribute('aria-haspopup', 'menu')
 
+    // One folder-step builder for both owners: a step per folder, its menu read from the store when it opens.
+    const { folders, owner } = crumbs
+    const folderStep = (f: NoteNode): HTMLButtonElement =>
+      step('tt-pane-crumb-folder', f.title, `${f.title} · ${t(lc, 'notes_folder_menu_title')}`, (btn) => {
+        const { x, y } = belowOf(btn)
+        openFolderMenu(idx, owner, f.id, x, y)
+      }, true)
+    const steps = (list: readonly NoteNode[]): HTMLElement[] => list.flatMap((f) => [folderStep(f), crumbSep()])
+    const folderParts = (): HTMLElement[] => {
+      if (folders.length === 0) return []
+      if (folders.length === 1) return [el('span', { class: 'tt-pane-crumbs-steps' }, ...steps(folders))]
+      const hidden = folders.slice(0, -1)
+      const path = hidden.map((f) => f.title).join(' › ')
+      const ellipsis = step('tt-pane-crumb-ellipsis', '…', path, (btn) => {
+        const { x, y } = belowOf(btn)
+        showContextMenu(x, y, hidden.map((f): ContextMenuItem => ({
+          label: f.title, icon: icon('folder'), onClick: () => openFolderMenu(idx, owner, f.id, x, y),
+        })))
+      }, true)
+      ellipsis.setAttribute('aria-label', path)
+      return [
+        el('span', { class: 'tt-pane-crumbs-steps tt-pane-crumbs-full' }, ...steps(folders)),
+        el('span', { class: 'tt-pane-crumbs-steps tt-pane-crumbs-folded' }, ellipsis, crumbSep(), ...steps(folders.slice(-1))),
+      ]
+    }
+
     const parts: (HTMLElement | null)[] = [crumbSep()]
     if (crumbs.kind === 'person') {
       const { person, note } = crumbs
       parts.push(kindIcon('person'))
       if (note) {
-        const main: Loc = { teamId: crumbs.teamId, ref: { kind: 'person', personId: person.id, group: crumbs.group } }
         parts.push(step('tt-pane-crumb-person', person.name, `${person.name} · ${t(lc, 'notes_person_main')}`, (_btn, e) => {
-          openFromCrumb(idx, main)
+          openFromCrumb(idx, ownerNoteLoc(owner))
           // The bar is rebuilt by the navigation; a keyboard activation stays in the strip, on the new last step.
           if (e.detail === 0) barEls[idx].querySelector<HTMLElement>('.tt-pane-crumb-menu')?.focus()
-        }), crumbSep(), last(note.title))
+        }), crumbSep(), ...folderParts(), last(note.title))
       } else {
         parts.push(last(person.name))
       }
     } else {
-      const { folders } = crumbs
-      const folderStep = (f: TeamNoteNode): HTMLButtonElement =>
-        step('tt-pane-crumb-folder', f.title, `${f.title} · ${t(lc, 'notes_folder_menu_title')}`, (btn) => {
-          const { x, y } = belowOf(btn)
-          openFolderMenu(idx, crumbs.teamId, f.id, x, y)
-        }, true)
-      const steps = (list: readonly TeamNoteNode[]): HTMLElement[] => list.flatMap((f) => [folderStep(f), crumbSep()])
-      if (folders.length >= 2) {
-        const hidden = folders.slice(0, -1)
-        const path = hidden.map((f) => f.title).join(' › ')
-        const ellipsis = step('tt-pane-crumb-ellipsis', '…', path, (btn) => {
-          const { x, y } = belowOf(btn)
-          showContextMenu(x, y, hidden.map((f): ContextMenuItem => ({
-            label: f.title, icon: icon('folder'), onClick: () => openFolderMenu(idx, crumbs.teamId, f.id, x, y),
-          })))
-        }, true)
-        ellipsis.setAttribute('aria-label', path)
-        parts.push(
-          el('span', { class: 'tt-pane-crumbs-steps tt-pane-crumbs-full' }, ...steps(folders)),
-          el('span', { class: 'tt-pane-crumbs-steps tt-pane-crumbs-folded' }, ellipsis, crumbSep(), ...steps(folders.slice(-1)))
-        )
-      } else if (folders.length === 1) {
-        parts.push(el('span', { class: 'tt-pane-crumbs-steps' }, ...steps(folders)))
-      }
-      parts.push(last(crumbs.node.title))
+      parts.push(...folderParts(), last(crumbs.node.title))
     }
     parts.push(menuBtn)
     return el('div', { class: 'tt-pane-tab active child tt-pane-crumbs', 'aria-current': 'true', title: currentTitle }, ...parts)
   }
 
   /**
-   * A folder step's menu: the folder's sub-folders, then its notes, each in their manual order (NoteTree.children).
-   * A sub-folder shows its own contents in the same place, a note opens, and the last item asks the team notes
-   * module in this pane to reveal the folder in its side list (REVEAL_NOTE_FOLDER_EVENT). Read from the store
-   * when opened, so it is never staler than the click.
+   * A folder step's menu, for a person's folder and a team's alike: the folder's sub-folders, then its notes, each in
+   * their manual order (NoteTree.children). A sub-folder shows its own contents in the same place, a note opens.
+   * Then "Show in list" asks the notes module in this pane to reveal the folder in its side list
+   * (REVEAL_NOTE_FOLDER_EVENT), and "New note here" asks it to create a note in the folder (NEW_NOTE_EVENT, its
+   * name dialog first) — the breadcrumb's one way to create, so a collapsed side list never blocks it. Read from
+   * the store when opened, so it is never staler than the click.
    */
-  function openFolderMenu(idx: 0 | 1, teamId: string, folderId: string, x: number, y: number): void {
-    const team = docFindTeam(store.doc, teamId)
+  function openFolderMenu(idx: 0 | 1, owner: NoteOwner, folderId: string, x: number, y: number): void {
+    const team = docFindTeam(store.doc, owner.teamId)
     if (!team) return
-    const kids = teamTree(team).children(folderId)
+    const lc = localeNow()
+    const kids = ownerTree(team, owner).children(folderId)
     const items: ContextMenuItem[] = [
       ...kids.filter((n) => n.kind === 'folder').map((f): ContextMenuItem => ({
-        label: f.title, icon: icon('folder'), onClick: () => openFolderMenu(idx, teamId, f.id, x, y),
+        label: f.title, icon: icon('folder'), onClick: () => openFolderMenu(idx, owner, f.id, x, y),
       })),
       ...kids.filter((n) => n.kind !== 'folder').map((n): ContextMenuItem => ({
-        label: n.title, icon: icon('note'), onClick: () => openFromCrumb(idx, { teamId, ref: { kind: 'general', noteId: n.id } }),
+        label: n.title, icon: icon('note'), onClick: () => openFromCrumb(idx, ownerNoteLoc(owner, n.id)),
       })),
       {
-        label: t(localeNow(), 'notes_reveal_in_list'), icon: icon('list'),
+        label: t(lc, 'notes_reveal_in_list'), icon: icon('list'),
         onClick: () => bodyEls[idx].dispatchEvent(new CustomEvent(REVEAL_NOTE_FOLDER_EVENT, { detail: { folderId } })),
+      },
+      {
+        label: t(lc, 'notes_new_note_here'), icon: icon('fileAdd'),
+        onClick: () => bodyEls[idx].dispatchEvent(new CustomEvent<NewNoteDetail>(NEW_NOTE_EVENT, { detail: { parentId: folderId } })),
       },
     ]
     showContextMenu(x, y, items)
   }
 
   /**
-   * The ▾ menu of the breadcrumb's last step: the notes it can switch to, the current one checked — a person's
-   * Main and extra notes; a team note's sibling notes, with Team notes first at the top level — then
-   * "+ New note", which the mounted notes module runs (NEW_NOTE_EVENT). The open note's own actions append
-   * after it (ui/note-menu.ts): on a person's Main only Duplicate and Copy to…; on any other note also Move to…,
-   * Rename and Delete, the last two run by the mounted module (NOTE_ACTION_EVENT). Team notes has no ▾.
+   * The ▾ menu of the breadcrumb's last step: only the notes at the open note's level (its folder's notes, or the
+   * owner's top-level notes after Main / Team notes, never a folder), the current one checked. Nothing else: the
+   * breadcrumb navigates or creates only, so a note's own actions (Duplicate, Copy to…, Move to…, Rename, Delete)
+   * live in the side list alone, and creating goes through a folder step's "New note here" (or the list, Alt+N).
+   * Team notes has no ▾.
    */
   function lastStepMenu(idx: 0 | 1, crumbs: Crumbs): ContextMenuItem[] {
     const lc = localeNow()
+    const { owner, tree } = crumbs
+    const openId = crumbs.kind === 'person' ? crumbs.note?.id : crumbs.node.id
+    const parentId = crumbs.folders.at(-1)?.id ?? null
     const noteItem = (label: string, checked: boolean, loc: Loc): ContextMenuItem =>
       ({ label, icon: icon('note'), checked, onClick: () => openFromCrumb(idx, loc) })
-    const teamId = crumbs.teamId
-    let switchTo: ContextMenuItem[]
-    if (crumbs.kind === 'person') {
-      const { person, group, note } = crumbs
-      const at = (noteId?: string): Loc =>
-        ({ teamId, ref: noteId === undefined ? { kind: 'person', personId: person.id, group } : { kind: 'person', personId: person.id, group, noteId } })
-      switchTo = [
-        noteItem(t(lc, 'notes_person_main'), note === undefined, at()),
-        ...personTree(person).children(null).filter((n) => n.kind !== 'folder').map((n) => noteItem(n.title, n.id === note?.id, at(n.id))),
-      ]
-    } else {
-      const parentId = crumbs.folders.at(-1)?.id ?? null
-      const siblings = teamTree(crumbs.team).children(parentId).filter((n) => n.kind !== 'folder')
-      switchTo = [
-        ...(parentId === null ? [noteItem(t(lc, 'notes_team_main'), false, { teamId, ref: { kind: 'general' } })] : []),
-        ...siblings.map((n) => noteItem(n.title, n.id === crumbs.node.id, { teamId, ref: { kind: 'general', noteId: n.id } })),
-      ]
-    }
-    const target: NoteMenuTarget = crumbs.kind === 'person'
-      ? { owner: { kind: 'person', teamId, personId: crumbs.person.id, group: crumbs.group }, id: crumbs.note?.id ?? null }
-      : { owner: { kind: 'team', teamId }, id: crumbs.node.id }
-    const ctx: ModuleCtx = { store, pm, paneIdx: idx, locale: lc, searchIndex, saveStatus }
+    const main = t(lc, owner.kind === 'person' ? 'notes_person_main' : 'notes_team_main')
     return [
-      ...switchTo,
-      { label: t(lc, 'notes_new_note'), icon: icon('fileAdd'), onClick: () => bodyEls[idx].dispatchEvent(new CustomEvent<NewNoteDetail>(NEW_NOTE_EVENT, { detail: { parent: 'current' } })) },
-      ...noteMenuItems(ctx, target, askPaneBody(bodyEls[idx])),
+      ...(parentId === null ? [noteItem(main, openId === undefined, ownerNoteLoc(owner))] : []),
+      ...tree.children(parentId).filter((n) => n.kind !== 'folder').map((n) => noteItem(n.title, n.id === openId, ownerNoteLoc(owner, n.id))),
     ]
   }
 

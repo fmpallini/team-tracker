@@ -92,7 +92,8 @@ export function matchCommands<T extends { label: string }>(commands: readonly T[
 
 /**
  * The notes of a team that a non-empty query finds, after its module rows: a person's extra notes
- * (`Mei Chen › Career plan`) and the team's tree notes (`General notes › Q1 kickoff`). Matched on the
+ * (`Mei Chen › 1:1 prep › Q1`) and the team's tree notes (`General notes › Projects › Q1 kickoff`), each with its folder path
+ * (core/module-items.ts's titleFor), so same-named notes in different folders read apart. Matched on the
  * note's title and its path (folder chain / owner), so "planning" finds a note inside that folder.
  * Never the fixed Main / Team notes: the person and General notes module rows already reach those.
  * No query, no note rows: an empty box stays about places.

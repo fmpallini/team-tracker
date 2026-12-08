@@ -100,14 +100,31 @@ describe('titleFor', () => {
     doc.teams[0]!.noteTree = [
       { id: 'f1', kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' },
       { id: 'n1', kind: 'note', title: 'Q1 kickoff', parentId: 'f1', order: 0, body: '' },
+      { id: 'n2', kind: 'note', title: 'Loose', parentId: null, order: 1, body: '' },
     ]
     const at = (noteId?: string) => ({ teamId: 't1', ref: noteId ? { kind: 'general' as const, noteId } : { kind: 'general' as const } })
     const base = t('en-US', 'module_general_notes')
-    expect(titleFor(doc, at('n1'), 'en-US')).toBe(`${base} › Q1 kickoff`)
+    expect(titleFor(doc, at('n2'), 'en-US')).toBe(`${base} › Loose`)
     expect(titleFor(doc, at(), 'en-US')).toBe(base)
     expect(titleFor(doc, at('main'), 'en-US')).toBe(base)
     expect(titleFor(doc, at('f1'), 'en-US')).toBe(base)
     expect(titleFor(doc, at('gone'), 'en-US')).toBe(base)
+  })
+
+  test('titleFor includes the folder path for person and team notes', () => {
+    const doc = docWithPerson()
+    doc.teams[0]!.members[0]!.name = 'Mei Chen'
+    doc.teams[0]!.members[0]!.notePages = [
+      { id: 'pf', kind: 'folder', title: '1:1 prep', parentId: null, body: '', order: 0 },
+      { id: 'pq', kind: 'note', title: 'Q1', parentId: 'pf', body: '', order: 0 },
+    ]
+    doc.teams[0]!.noteTree = [
+      { id: 'f1', kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' },
+      { id: 'n1', kind: 'note', title: 'Q1 kickoff', parentId: 'f1', order: 0, body: '' },
+    ]
+    expect(titleFor(doc, { teamId: 't1', ref: { kind: 'person', personId: 'm1', group: 'members', noteId: 'pq' } }, 'en-US')).toBe('Mei Chen › 1:1 prep › Q1')
+    expect(titleFor(doc, { teamId: 't1', ref: { kind: 'general', noteId: 'n1' } }, 'en-US')).toBe('General notes › Projects › Q1 kickoff')
+    expect(titleFor(doc, { teamId: 't1', ref: { kind: 'general', noteId: 'n1' } }, 'pt-BR')).toBe(`${t('pt-BR', 'module_general_notes')} › Projects › Q1 kickoff`)
   })
 
   test('whole-board kinds use their module titles', () => {

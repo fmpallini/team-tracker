@@ -3,7 +3,6 @@ import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 import { createSearchIndex } from '../src/core/search'
 import { NEW_ITEM_EVENT, NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type ModuleCtx, type PaneManager } from '../src/ui/panes'
-import { NOTE_ACTION_EVENT } from '../src/ui/note-menu'
 import type { Loc, Team } from '../src/core/types'
 
 function fakePM(): PaneManager & { calls: Loc[] } {
@@ -85,9 +84,8 @@ describe('mountNoteTreePanel', () => {
     expect(mutateLive()).toBe(0)
 
     container.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT))
+    container.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT, { detail: { parentId: 'f1' } }))
     container.dispatchEvent(new CustomEvent(NEW_ITEM_EVENT))
-    container.dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'rename', id: 'n2' } }))
-    container.dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action: 'delete', id: 'n2' } }))
     store.updateNav((d) => { d.nav.collapsedNoteFolders = ['f1'] })
     container.dispatchEvent(new CustomEvent(REVEAL_NOTE_FOLDER_EVENT, { detail: { folderId: 'f1' } }))
     panel.root.querySelector<HTMLButtonElement>('.tt-notes-list-new-note')!.click()
