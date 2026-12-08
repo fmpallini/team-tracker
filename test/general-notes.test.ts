@@ -6,7 +6,7 @@ import { NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type PaneManager, type Module
 import { setNotesListSpaceConstrained } from '../src/ui/notes-list'
 import type { Loc, Team } from '../src/core/types'
 import { disposeContainer } from '../src/modules/lifecycle'
-import { removeTeamNode, resolveNoteLoc } from '../src/core/notes'
+import { placeTeamNode, removeTeamNode, resolveNoteLoc } from '../src/core/notes'
 import { NOTE_ACTION_EVENT } from '../src/ui/note-menu'
 
 function fakePM(): PaneManager & { calls: { idx: 0 | 1; loc: Loc }[] } {
@@ -328,6 +328,27 @@ describe('team notes tree', () => {
     expect(row(container, 'n1')).toBe(before)
     store.update((d) => { d.teams[0]!.noteTree![1]!.title = 'Kickoff' }, { teamId: 'T1' })
     expect(row(container, 'n1').textContent).toContain('Kickoff')
+  })
+
+  test('the open note moved into a closed folder (same team) opens that folder, so its row stays in view, focus untouched', () => {
+    const { container, store, pm } = setup(treeTeam())
+    store.updateNav((d) => { d.nav.collapsedNoteFolders = ['f2'] })
+    render(container, noteLoc('n2'), store, pm)
+    expect(rowIds(container)).toEqual(['main', 'f1', 'n1', 'f2', 'n2'])
+    const outside = document.createElement('button')
+    document.body.appendChild(outside)
+    outside.focus()
+    store.update((d) => { placeTeamNode(d.teams[0]!, 'n2', 'f2', 0) }, { teamId: 'T1' })
+    expect(store.doc.nav.collapsedNoteFolders).toEqual([])
+    expect(rowIds(container)).toEqual(['main', 'f1', 'n1', 'f2', 'n2', 'n3'])
+    expect(row(container, 'n2').classList.contains('tt-notes-list-current')).toBe(true)
+    expect(document.activeElement).toBe(outside)
+    expect(store.dirty).toBe(true) // the move itself; opening the folder is nav only
+    // A folder closed by hand afterwards stays closed: only a change of the open note's path opens it.
+    row(container, 'f2').click()
+    store.update((d) => { d.teams[0]!.noteTree!.find((n) => n.id === 'n1')!.title = 'Renamed' }, { teamId: 'T1' })
+    expect(store.doc.nav.collapsedNoteFolders).toEqual(['f2'])
+    outside.remove()
   })
 
   test('collapsing a folder hides its children and does not mark dirty', () => {

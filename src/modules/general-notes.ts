@@ -263,6 +263,10 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
   // pane's list follows through its own nav listener.
   if (noteId !== undefined) openAncestors(noteId)
 
+  /** The folders the open note shows under, as ids ('' for Team notes): what the subscription compares to see it moved. */
+  const pathKey = (tm: Team): string => (noteId === undefined ? '' : nodePath(tm, noteId).slice(0, -1).map((n) => n.id).join('/'))
+  let shownPath = team ? pathKey(team) : ''
+
   const list = createNotesList({
     store: ctx.store,
     locale: lc,
@@ -363,7 +367,18 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     }
     renderBacklinks()
     // Titles, order, nesting, a node added or deleted elsewhere; a note body typed anywhere changes no row.
-    if (!rowsUnchangedBy(scope)) list.refresh()
+    if (!rowsUnchangedBy(scope)) {
+      // The open note moved within the team (a drag, Ctrl+Arrow, Move to… here or in the other pane): open the
+      // folders above it, as at mount, so its row is not left hidden inside a closed one. Only when its path
+      // changed, so a folder the user closes over it afterwards stays closed. Nav only (updateNav, never dirty),
+      // and no focus moves: the nav listener below just rebuilds the rows, keeping focus where it was.
+      const path = pathKey(tm)
+      if (path !== shownPath) {
+        shownPath = path
+        if (noteId !== undefined) openAncestors(noteId)
+      }
+      list.refresh()
+    }
     if (scopeAffects(scope, teamId, LABEL_SOURCES)) editor.refreshRefLabels()
   })
 
