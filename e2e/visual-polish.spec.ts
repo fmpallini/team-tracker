@@ -96,3 +96,24 @@ test.describe('nested titles: one tooltip, the most specific, never the browser\
     await expect(page.locator('.tt-tooltip')).toHaveText(rowTitle!)
   })
 })
+
+test.describe('SVG charts: their <title> tooltips are ours too', () => {
+  test('a risk chart dot and a milestone timeline dot', async ({ page }) => {
+    await openDoc(page, buildDoc('M', { kind: 'risks' }, { milestones: 'spread', splitRight: { kind: 'milestones' } }))
+    const tip = page.locator('.tt-tooltip')
+    for (const selector of ['.tt-risk-quadrant-dot', '.tt-milestone-timeline svg circle']) {
+      const dot = page.locator(selector).first()
+      const text = await dot.evaluate((el) => el.querySelector(':scope > title')?.textContent ?? '')
+      expect(text, selector).not.toBe('')
+      // Above the centre: a timeline dot sits on its axis line, which takes the pointer at the very centre.
+      const box = (await dot.boundingBox())!
+      await dot.hover({ position: { x: box.width / 2, y: 2 } })
+      await expect(tip).toHaveText(text)
+      // The browser has no <title> left to pop up its own over ours.
+      expect(await dot.evaluate((el) => el.querySelector(':scope > title'))).toBeNull()
+      await page.mouse.move(5, 890)
+      await expect(tip).toBeHidden()
+      expect(await dot.evaluate((el) => el.querySelector(':scope > title')?.textContent)).toBe(text)
+    }
+  })
+})

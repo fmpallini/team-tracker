@@ -1,4 +1,4 @@
-import { installTooltips, SHOW_DELAY_MS, WARM_MS } from '../src/ui/tooltip'
+import { installTooltips, SHOW_DELAY_MS, WARM_MS, WARM_DELAY_MS } from '../src/ui/tooltip'
 
 let uninstall: () => void
 
@@ -55,19 +55,21 @@ test('moving onto a child of the anchor keeps the same tooltip', () => {
   expect(b.hasAttribute('title')).toBe(false)
 })
 
-test('once one is up, the next one shows at once; after a pause the delay is back', () => {
+test('once one is up, the next one shows quicker, but not instantly; after a pause the full delay is back', () => {
   const a = button('First')
   const b = button('Second')
   over(a)
   vi.advanceTimersByTime(SHOW_DELAY_MS)
   over(b)
-  vi.advanceTimersByTime(0)
+  vi.advanceTimersByTime(WARM_DELAY_MS - 1)
+  expect(tip().hidden).toBe(true) // sweeping past b would not have flashed it
+  vi.advanceTimersByTime(WARM_DELAY_MS)
   expect(tip().textContent).toBe('Second')
   expect(tip().hidden).toBe(false)
   over(document.body)
   vi.advanceTimersByTime(WARM_MS + 1)
   over(a)
-  vi.advanceTimersByTime(0)
+  vi.advanceTimersByTime(WARM_DELAY_MS)
   expect(tip().hidden).toBe(true)
 })
 
@@ -132,7 +134,7 @@ test('it describes its anchor for a screen reader, unless it only repeats the ac
   const more = button('Last written 2 min ago', 'Saved')
   more.setAttribute('aria-describedby', 'hint')
   over(more)
-  vi.advanceTimersByTime(0)
+  vi.advanceTimersByTime(WARM_DELAY_MS)
   expect(more.getAttribute('aria-describedby')).toBe('hint tt-tooltip')
   over(document.body)
   expect(more.getAttribute('aria-describedby')).toBe('hint')
@@ -188,13 +190,13 @@ describe('nested titles: one tooltip, the most specific', () => {
     over(icon)
     vi.advanceTimersByTime(SHOW_DELAY_MS)
     over(row)
-    vi.advanceTimersByTime(0)
+    vi.advanceTimersByTime(WARM_DELAY_MS)
     expect(tip().textContent).toBe('Platform team')
     expect(row.hasAttribute('title')).toBe(false)
     expect(list.hasAttribute('title')).toBe(false)
     expect(badge.title).toBe('3 overdue')
     over(badge)
-    vi.advanceTimersByTime(0)
+    vi.advanceTimersByTime(WARM_DELAY_MS)
     expect(tip().textContent).toBe('3 overdue')
   })
 
@@ -228,5 +230,39 @@ describe('nested titles: one tooltip, the most specific', () => {
     over(close.firstElementChild!)
     vi.advanceTimersByTime(SHOW_DELAY_MS)
     expect(tip().hidden).toBe(true)
+  })
+})
+
+describe('SVG <title> children', () => {
+  const NS = 'http://www.w3.org/2000/svg'
+  function dot(text: string): { g: SVGGElement; shape: SVGCircleElement; title: SVGTitleElement } {
+    const svg = document.createElementNS(NS, 'svg')
+    const g = document.createElementNS(NS, 'g') as SVGGElement
+    const shape = document.createElementNS(NS, 'circle') as SVGCircleElement
+    const title = document.createElementNS(NS, 'title') as SVGTitleElement
+    title.textContent = text
+    g.append(shape, title)
+    svg.appendChild(g)
+    document.body.appendChild(svg)
+    return { g, shape, title }
+  }
+
+  test('hovering a shape takes its group\'s <title> out (no browser popup) and shows the themed tooltip', () => {
+    const { g, shape } = dot('Vendor delay\nTwo lines')
+    over(shape)
+    expect(g.querySelector('title')).toBeNull()
+    vi.advanceTimersByTime(SHOW_DELAY_MS)
+    expect(tip().hidden).toBe(false)
+    expect(tip().textContent).toBe('Vendor delay\nTwo lines')
+  })
+
+  test('leaving puts the same <title> node back where it was', () => {
+    const { g, shape, title } = dot('Vendor delay')
+    over(shape)
+    vi.advanceTimersByTime(SHOW_DELAY_MS)
+    over(document.body)
+    expect(tip().hidden).toBe(true)
+    expect(g.lastElementChild).toBe(title)
+    expect(shape.nextSibling).toBe(title)
   })
 })

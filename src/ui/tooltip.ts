@@ -1,9 +1,10 @@
 // src/ui/tooltip.ts
 //
 // Themed tooltips in place of the browser's own `title` popups, for every element in the app that has a `title`
-// (iconButton() gives every icon-only button one). The browser's popup ignores the theme, waits about a second, and
+// (iconButton() gives every icon-only button one), and every SVG element with a `<title>` child, SVG's own way of
+// getting the same popup (the risk chart, the milestone timeline). The browser's popup ignores the theme, waits about a second, and
 // never appears for the keyboard; this one follows the palette, shows sooner, shows on keyboard focus of a button,
-// and, once one is up, the next one along a toolbar shows at once.
+// and, once one is up, the next one along a toolbar shows quicker.
 //
 // No call site changes: `title` stays the source of truth. While an element is the tooltip's anchor its `title` is
 // taken off (the only way to keep the browser's own popup from showing on top) and put back as soon as it stops
@@ -21,17 +22,20 @@
 // never leaves this module pinning that document's DOM. The one element remembered past that, the button just
 // pressed (whose tooltip must not come back while the pointer stays on it), is held weakly.
 
-/** Hover time before the first tooltip shows. */
-export const SHOW_DELAY_MS = 450
-/** After a tooltip hides, another shown within this window skips the delay (moving along a toolbar). */
+/** Hover time before the first tooltip shows: long enough that passing over things on the way somewhere shows none. */
+export const SHOW_DELAY_MS = 700
+/** After a tooltip hides, the next one within this window comes quicker (reading along a toolbar)... */
 export const WARM_MS = 400
+/** ...after this much: short, but not zero, so sweeping the pointer across a list does not flash one per row. */
+export const WARM_DELAY_MS = 150
+const SVG_NS = 'http://www.w3.org/2000/svg'
 const GAP_PX = 6
 const EDGE_PX = 4
 
 /** What takes a tooltip on keyboard focus: things you press. A field or a row with a title shows it on hover only. */
 const FOCUS_TIP_SELECTOR = 'button, [role="button"], [role="tab"], a[href], summary'
 
-function focusVisible(target: HTMLElement): boolean {
+function focusVisible(target: Element): boolean {
   try {
     return target.matches(':focus-visible')
   } catch {
@@ -47,21 +51,25 @@ export function installTooltips(): () => void {
   tip.hidden = true
   document.body.appendChild(tip)
 
-  let anchor: HTMLElement | null = null
-  /** The anchor and its titled ancestors, each with the title taken off it (to put back on release). */
-  const held = new Map<HTMLElement, string>()
+  let anchor: Element | null = null
+  /**
+   * The anchor and its titled ancestors, each with its title taken off (to put back on release): a `title` attribute
+   * (HTML, or SVG where one is set), or an SVG `<title>` child element (the risk chart's dots and labels, the milestone
+   * timeline's dots), which is how SVG gets a browser tooltip; that node is taken out and put back where it was.
+   */
+  const held = new Map<Element, { text: string; node: Element | null; before: Node | null }>()
   let describedBy: string | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   let shownUntil = 0
-  let pressed: WeakRef<HTMLElement> | null = null
-  const text = (): string => (anchor ? held.get(anchor) ?? '' : '')
+  let pressed: WeakRef<Element> | null = null
+  const text = (): string => (anchor ? held.get(anchor)?.text ?? '' : '')
   const watcher = new MutationObserver((records) => {
     for (const { target } of records) {
-      if (!(target instanceof HTMLElement) || !held.has(target)) continue
+      if (!(target instanceof Element) || !held.has(target)) continue
       const next = target.getAttribute('title')
       if (next === null) continue
       target.removeAttribute('title')
-      held.set(target, next)
+      held.set(target, { text: next, node: null, before: null })
       if (target !== anchor) continue
       if (next === '') return void release() // cleared: nothing to show, nothing to put back
       tip.textContent = next
@@ -69,23 +77,34 @@ export function installTooltips(): () => void {
     }
   })
 
+  /** An SVG element's own `<title>` child, the SVG way of giving it a tooltip. */
+  const svgTitle = (n: Element): Element | null =>
+    n.namespaceURI === SVG_NS ? Array.from(n.children).find((ch) => ch.localName === 'title' && ch.namespaceURI === SVG_NS) ?? null : null
+
   /** The element whose tooltip `target` shows: the nearest one with a title, counting those whose title is held here. */
-  function owner(target: Element | null): HTMLElement | null {
-    for (let n = target; n; n = n.parentElement) if (n instanceof HTMLElement && (held.has(n) || n.hasAttribute('title'))) return n
+  function owner(target: Element | null): Element | null {
+    for (let n = target; n; n = n.parentElement) if (held.has(n) || n.hasAttribute('title') || svgTitle(n)) return n
     return null
   }
 
   /** Makes `target` the anchor, taking its title, and every titled ancestor's, off at once (before the browser's own delay runs out). */
-  function arm(target: HTMLElement, delay: number): void {
+  function arm(target: Element, delay: number): void {
     release()
-    if (!target.getAttribute('title')) return
+    const own = target.getAttribute('title') ?? svgTitle(target)?.textContent ?? ''
+    if (!own.trim()) return
     anchor = target
-    for (let n: HTMLElement | null = target; n; n = n.parentElement) {
+    for (let n: Element | null = target; n; n = n.parentElement) {
       const title = n.getAttribute('title')
-      if (title === null) continue
-      held.set(n, title)
-      n.removeAttribute('title')
-      watcher.observe(n, { attributes: true, attributeFilter: ['title'] })
+      if (title !== null) {
+        held.set(n, { text: title, node: null, before: null })
+        n.removeAttribute('title')
+        watcher.observe(n, { attributes: true, attributeFilter: ['title'] })
+        continue
+      }
+      const node = svgTitle(n)
+      if (!node) continue
+      held.set(n, { text: node.textContent ?? '', node, before: node.nextSibling })
+      node.remove()
     }
     timer = setTimeout(show, delay)
   }
@@ -126,7 +145,10 @@ export function installTooltips(): () => void {
     watcher.disconnect()
     if (!tip.hidden) shownUntil = Date.now()
     tip.hidden = true
-    for (const [n, title] of held) if (title && !n.hasAttribute('title')) n.setAttribute('title', title)
+    for (const [n, { text, node, before }] of held) {
+      if (node) { if (!node.parentNode) n.insertBefore(node, before?.parentNode === n ? before : null) }
+      else if (text && !n.hasAttribute('title')) n.setAttribute('title', text)
+    }
     held.clear()
     if (!anchor) return
     if (anchor.getAttribute('aria-describedby')?.split(' ').includes(tip.id)) {
@@ -137,7 +159,7 @@ export function installTooltips(): () => void {
     anchor = null
   }
 
-  const delay = (): number => (Date.now() - shownUntil < WARM_MS || !tip.hidden ? 0 : SHOW_DELAY_MS)
+  const delay = (): number => (Date.now() - shownUntil < WARM_MS || !tip.hidden ? WARM_DELAY_MS : SHOW_DELAY_MS)
 
   function onPointerOver(e: PointerEvent): void {
     if (e.pointerType === 'touch') return
