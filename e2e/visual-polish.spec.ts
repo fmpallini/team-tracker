@@ -62,3 +62,37 @@ test.describe('tooltips', () => {
     await expect(page.locator('.tt-tooltip')).toBeHidden()
   })
 })
+
+test.describe('nested titles: one tooltip, the most specific, never the browser\'s', () => {
+  /** No element left with a title from `selector` up: nothing for the browser's own popup to fall back to. */
+  const titledAncestor = (page: Page, selector: string) =>
+    page.locator(selector).first().evaluate((el) => el.closest('[title]')?.className ?? null)
+
+  test('the sidebar team row\'s due badge', async ({ page }) => {
+    await openDoc(page, buildDoc('M', { kind: 'actions' }, { dueToday: true }))
+    const badge = page.locator('.tt-team-item .tt-team-due-badge').first()
+    const badgeTitle = await badge.getAttribute('title')
+    await badge.hover()
+    await expect(page.locator('.tt-tooltip')).toHaveText(badgeTitle!)
+    expect(await titledAncestor(page, '.tt-team-item .tt-team-due-badge')).toBeNull()
+  })
+
+  test('a risk row\'s Close button, then the row itself', async ({ page }) => {
+    await openDoc(page, buildDoc('M', { kind: 'risks' }))
+    const row = page.locator('.tt-risk-row').first()
+    const rowTitle = await row.getAttribute('title')
+    await row.hover()
+    const close = row.locator('.tt-risk-close-btn')
+    const closeTitle = await close.getAttribute('title')
+    await close.hover()
+    await expect(page.locator('.tt-tooltip')).toHaveText(closeTitle!)
+    expect(await titledAncestor(page, '.tt-risk-row .tt-risk-close-btn')).toBeNull()
+    // Past the browser's own delay, still only ours.
+    await page.waitForTimeout(1500)
+    expect(await titledAncestor(page, '.tt-risk-row .tt-risk-close-btn')).toBeNull()
+    // Onto the row's own surface: its tooltip takes over.
+    const box = (await row.boundingBox())!
+    await page.mouse.move(box.x + 8, box.y + box.height - 8)
+    await expect(page.locator('.tt-tooltip')).toHaveText(rowTitle!)
+  })
+})

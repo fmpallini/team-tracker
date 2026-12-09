@@ -155,3 +155,78 @@ test('uninstalling removes the tooltip and gives any held title back', () => {
   expect(b.title).toBe('Held')
   uninstall = () => {}
 })
+
+describe('nested titles: one tooltip, the most specific', () => {
+  /** A team row with a title holding a due badge with its own; the badge holds an icon. */
+  function nested(): { row: HTMLElement; badge: HTMLElement; icon: HTMLElement; list: HTMLElement } {
+    const list = document.createElement('div')
+    list.title = 'Teams'
+    const row = document.createElement('div')
+    row.title = 'Platform team'
+    const badge = document.createElement('span')
+    badge.title = '3 overdue'
+    const icon = document.createElement('span')
+    badge.appendChild(icon)
+    row.appendChild(badge)
+    list.appendChild(row)
+    document.body.appendChild(list)
+    return { row, badge, icon, list }
+  }
+
+  test('hovering the inner element takes every ancestor title off too, so the browser has none to fall back to', () => {
+    const { row, badge, icon, list } = nested()
+    over(icon)
+    expect(badge.hasAttribute('title')).toBe(false)
+    expect(row.hasAttribute('title')).toBe(false)
+    expect(list.hasAttribute('title')).toBe(false)
+    vi.advanceTimersByTime(SHOW_DELAY_MS)
+    expect(tip().textContent).toBe('3 overdue')
+  })
+
+  test('moving from the inner element onto its row shows the row\'s own tooltip, still with no title left on', () => {
+    const { row, badge, icon, list } = nested()
+    over(icon)
+    vi.advanceTimersByTime(SHOW_DELAY_MS)
+    over(row)
+    vi.advanceTimersByTime(0)
+    expect(tip().textContent).toBe('Platform team')
+    expect(row.hasAttribute('title')).toBe(false)
+    expect(list.hasAttribute('title')).toBe(false)
+    expect(badge.title).toBe('3 overdue')
+    over(badge)
+    vi.advanceTimersByTime(0)
+    expect(tip().textContent).toBe('3 overdue')
+  })
+
+  test('leaving gives every held title back', () => {
+    const { row, badge, list } = nested()
+    over(badge)
+    vi.advanceTimersByTime(SHOW_DELAY_MS)
+    over(document.body)
+    expect([badge.title, row.title, list.title]).toEqual(['3 overdue', 'Platform team', 'Teams'])
+  })
+
+  test('an ancestor title the code rewrites meanwhile stays off, and the new one is what comes back', async () => {
+    const { row, badge } = nested()
+    over(badge)
+    row.title = 'Platform team (renamed)'
+    await vi.waitFor(() => expect(row.hasAttribute('title')).toBe(false))
+    expect(tip().textContent).not.toBe('Platform team (renamed)')
+    over(document.body)
+    expect(row.title).toBe('Platform team (renamed)')
+  })
+
+  test('a row button pressed and held under the pointer does not hand off to the row\'s tooltip', () => {
+    const row = document.createElement('div')
+    row.title = 'Risk 1'
+    const close = button('Close the risk')
+    row.appendChild(close)
+    document.body.appendChild(row)
+    over(close)
+    vi.advanceTimersByTime(SHOW_DELAY_MS)
+    down(close)
+    over(close.firstElementChild!)
+    vi.advanceTimersByTime(SHOW_DELAY_MS)
+    expect(tip().hidden).toBe(true)
+  })
+})

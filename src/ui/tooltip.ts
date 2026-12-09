@@ -11,6 +11,11 @@
 // exactly as written. A title the code rewrites while it is off (a locale switch, a state change) is picked up by
 // the MutationObserver and becomes the new text and the one put back.
 //
+// One tooltip at a time, the most specific one: titles nest (a due badge inside a team row, a row button inside a
+// risk row), and the browser falls back to the nearest ancestor that still has a title. So the anchor's titled
+// ancestors give theirs up too, for as long as the anchor does; the pointer moving from the badge onto the row
+// itself then makes the row the anchor, and its own tooltip shows.
+//
 // Lifetime: installed once for the tab (main.ts), above any open document. It holds the current anchor only while
 // it is the anchor, and drops it on every pointerdown and keydown, so closing a document (a click or a shortcut)
 // never leaves this module pinning that document's DOM. The one element remembered past that, the button just
@@ -43,31 +48,45 @@ export function installTooltips(): () => void {
   document.body.appendChild(tip)
 
   let anchor: HTMLElement | null = null
-  let text = ''
+  /** The anchor and its titled ancestors, each with the title taken off it (to put back on release). */
+  const held = new Map<HTMLElement, string>()
   let describedBy: string | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   let shownUntil = 0
   let pressed: WeakRef<HTMLElement> | null = null
-  const watcher = new MutationObserver(() => {
-    if (!anchor) return
-    const next = anchor.getAttribute('title')
-    if (next === null) return
-    anchor.removeAttribute('title')
-    if (next === '') { text = ''; return void release() } // cleared: nothing to show, nothing to put back
-    text = next
-    tip.textContent = text
-    if (!tip.hidden) place()
+  const text = (): string => (anchor ? held.get(anchor) ?? '' : '')
+  const watcher = new MutationObserver((records) => {
+    for (const { target } of records) {
+      if (!(target instanceof HTMLElement) || !held.has(target)) continue
+      const next = target.getAttribute('title')
+      if (next === null) continue
+      target.removeAttribute('title')
+      held.set(target, next)
+      if (target !== anchor) continue
+      if (next === '') return void release() // cleared: nothing to show, nothing to put back
+      tip.textContent = next
+      if (!tip.hidden) place()
+    }
   })
 
-  /** Makes `target` the anchor, taking its title off at once (before the browser's own delay runs out). */
+  /** The element whose tooltip `target` shows: the nearest one with a title, counting those whose title is held here. */
+  function owner(target: Element | null): HTMLElement | null {
+    for (let n = target; n; n = n.parentElement) if (n instanceof HTMLElement && (held.has(n) || n.hasAttribute('title'))) return n
+    return null
+  }
+
+  /** Makes `target` the anchor, taking its title, and every titled ancestor's, off at once (before the browser's own delay runs out). */
   function arm(target: HTMLElement, delay: number): void {
     release()
-    const title = target.getAttribute('title')
-    if (!title) return
+    if (!target.getAttribute('title')) return
     anchor = target
-    text = title
-    target.removeAttribute('title')
-    watcher.observe(target, { attributes: true, attributeFilter: ['title'] })
+    for (let n: HTMLElement | null = target; n; n = n.parentElement) {
+      const title = n.getAttribute('title')
+      if (title === null) continue
+      held.set(n, title)
+      n.removeAttribute('title')
+      watcher.observe(n, { attributes: true, attributeFilter: ['title'] })
+    }
     timer = setTimeout(show, delay)
   }
 
@@ -75,12 +94,12 @@ export function installTooltips(): () => void {
     timer = null
     if (!anchor) return
     if (!anchor.isConnected) return void release()
-    tip.textContent = text
+    tip.textContent = text()
     tip.hidden = false
     place()
     // The tooltip describes its anchor for a screen reader, unless it only repeats the name already read.
     const name = (anchor.getAttribute('aria-label') ?? anchor.textContent ?? '').trim()
-    if (name !== text.trim()) {
+    if (name !== text().trim()) {
       describedBy = anchor.getAttribute('aria-describedby')
       anchor.setAttribute('aria-describedby', describedBy ? `${describedBy} ${tip.id}` : tip.id)
     }
@@ -100,15 +119,16 @@ export function installTooltips(): () => void {
     tip.style.left = `${Math.round(left)}px`
   }
 
-  /** Hides the tooltip and gives the anchor its title (and aria-describedby) back. */
+  /** Hides the tooltip and gives the anchor and its ancestors their titles (and the anchor its aria-describedby) back. */
   function release(): void {
     if (timer !== null) clearTimeout(timer)
     timer = null
     watcher.disconnect()
     if (!tip.hidden) shownUntil = Date.now()
     tip.hidden = true
+    for (const [n, title] of held) if (title && !n.hasAttribute('title')) n.setAttribute('title', title)
+    held.clear()
     if (!anchor) return
-    if (text && !anchor.hasAttribute('title')) anchor.setAttribute('title', text)
     if (anchor.getAttribute('aria-describedby')?.split(' ').includes(tip.id)) {
       if (describedBy) anchor.setAttribute('aria-describedby', describedBy)
       else anchor.removeAttribute('aria-describedby')
@@ -122,8 +142,10 @@ export function installTooltips(): () => void {
   function onPointerOver(e: PointerEvent): void {
     if (e.pointerType === 'touch') return
     const target = e.target instanceof Element ? e.target : null
-    if (anchor && target && anchor.contains(target)) return
-    const next = target?.closest<HTMLElement>('[title]') ?? null
+    // The same owner (the pointer moved onto a child of the anchor) keeps the tooltip; an inner element with a
+    // title of its own takes over, being the more specific one.
+    const next = owner(target)
+    if (next && next === anchor) return
     if (next && next === pressed?.deref()) return
     pressed = null
     if (!next) return release()
@@ -139,7 +161,7 @@ export function installTooltips(): () => void {
 
   function onFocusIn(e: FocusEvent): void {
     const target = e.target
-    if (!(target instanceof HTMLElement) || !target.hasAttribute('title') || !target.matches(FOCUS_TIP_SELECTOR)) return
+    if (!(target instanceof HTMLElement) || owner(target) !== target || !target.matches(FOCUS_TIP_SELECTOR)) return
     // Only a keyboard focus: a click focuses its button too, and the pointer path already owns that one.
     if (!focusVisible(target)) return
     arm(target, delay())
