@@ -9,7 +9,9 @@ const blocks = new Map<string, Tokens>()
 for (const m of css.matchAll(/^((?::root, )?\[data-(?:theme|palette)[^{]*)\{([^}]*)\}/gm)) {
   const tokens: Tokens = {}
   for (const d of m[2]!.matchAll(/--([\w-]+):\s*([^;]+);/g)) tokens[d[1]!] = d[2]!.trim()
-  blocks.set(m[1]!.trim(), tokens)
+  // A selector can have more than one block (the dark theme's colors, then its shadows): they add up, as in the cascade.
+  const sel = m[1]!.trim()
+  blocks.set(sel, { ...blocks.get(sel), ...tokens })
 }
 
 const channel = (v: number): number => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)

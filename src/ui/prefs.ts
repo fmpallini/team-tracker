@@ -197,9 +197,10 @@ export function openPrefs(store: Store, shell: Shell, locale: Locale, appCtl: Pr
       store.update((d) => {
         d.prefs.theme = value as 'light' | 'dark' | 'system'
       }, PREFS_ONLY)
-      shell.applyPrefs(store.doc.prefs)
-      // The palette miniatures draw in the theme the app is showing, so follow it.
-      container.querySelectorAll<HTMLElement>('.tt-palette-preview').forEach((m) => { m.dataset.theme = currentThemeAttr() })
+      // The palette miniatures draw in the theme the app is showing, so follow it, inside the same (crossfaded) repaint.
+      shell.applyPrefs(store.doc.prefs, () => {
+        container.querySelectorAll<HTMLElement>('.tt-palette-preview').forEach((m) => { m.dataset.theme = currentThemeAttr() })
+      })
     })
 
     const paletteField = radioField('tt-prefs-palette', 'prefs_palette_label', PALETTE_OPTIONS, prefs.palette, (value) => {

@@ -1,0 +1,157 @@
+import { installTooltips, SHOW_DELAY_MS, WARM_MS } from '../src/ui/tooltip'
+
+let uninstall: () => void
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  document.body.innerHTML = ''
+  uninstall = installTooltips()
+})
+
+afterEach(() => {
+  uninstall()
+  vi.useRealTimers()
+})
+
+const tip = (): HTMLElement => document.querySelector<HTMLElement>('.tt-tooltip')!
+const over = (target: Element): void => { target.dispatchEvent(new Event('pointerover', { bubbles: true })) }
+const down = (target: Element): void => { target.dispatchEvent(new Event('pointerdown', { bubbles: true })) }
+
+function button(title: string, label?: string): HTMLButtonElement {
+  const b = document.createElement('button')
+  b.title = title
+  if (label) b.setAttribute('aria-label', label)
+  b.appendChild(document.createElement('span'))
+  document.body.appendChild(b)
+  return b
+}
+
+test('hovering takes the title off at once (no browser popup) and shows it themed after the delay', () => {
+  const b = button('Delete row')
+  over(b)
+  expect(b.hasAttribute('title')).toBe(false)
+  expect(tip().hidden).toBe(true)
+  vi.advanceTimersByTime(SHOW_DELAY_MS)
+  expect(tip().hidden).toBe(false)
+  expect(tip().textContent).toBe('Delete row')
+  expect(tip().getAttribute('role')).toBe('tooltip')
+})
+
+test('leaving puts the title back exactly as written', () => {
+  const b = button('Delete row')
+  over(b)
+  vi.advanceTimersByTime(SHOW_DELAY_MS)
+  over(document.body)
+  expect(tip().hidden).toBe(true)
+  expect(b.title).toBe('Delete row')
+})
+
+test('moving onto a child of the anchor keeps the same tooltip', () => {
+  const b = button('Delete row')
+  over(b)
+  vi.advanceTimersByTime(SHOW_DELAY_MS)
+  over(b.firstElementChild!)
+  expect(tip().hidden).toBe(false)
+  expect(b.hasAttribute('title')).toBe(false)
+})
+
+test('once one is up, the next one shows at once; after a pause the delay is back', () => {
+  const a = button('First')
+  const b = button('Second')
+  over(a)
+  vi.advanceTimersByTime(SHOW_DELAY_MS)
+  over(b)
+  vi.advanceTimersByTime(0)
+  expect(tip().textContent).toBe('Second')
+  expect(tip().hidden).toBe(false)
+  over(document.body)
+  vi.advanceTimersByTime(WARM_MS + 1)
+  over(a)
+  vi.advanceTimersByTime(0)
+  expect(tip().hidden).toBe(true)
+})
+
+test('a press hides it, restores the title, and the pressed button does not tooltip again while hovered', () => {
+  const b = button('Save')
+  over(b)
+  vi.advanceTimersByTime(SHOW_DELAY_MS)
+  down(b)
+  expect(tip().hidden).toBe(true)
+  expect(b.title).toBe('Save')
+  over(b.firstElementChild!)
+  vi.advanceTimersByTime(SHOW_DELAY_MS)
+  expect(tip().hidden).toBe(true)
+  expect(b.title).toBe('Save')
+})
+
+test('any key hides it and gives the title back', () => {
+  const b = button('Save')
+  over(b)
+  vi.advanceTimersByTime(SHOW_DELAY_MS)
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  expect(tip().hidden).toBe(true)
+  expect(b.title).toBe('Save')
+})
+
+test('a title the code rewrites while it is off becomes the text shown and the one put back', async () => {
+  const b = button('Português')
+  over(b)
+  vi.advanceTimersByTime(SHOW_DELAY_MS)
+  b.title = 'English'
+  await vi.waitFor(() => expect(tip().textContent).toBe('English'))
+  expect(b.hasAttribute('title')).toBe(false)
+  over(document.body)
+  expect(b.title).toBe('English')
+})
+
+test('keyboard focus on a button shows it; leaving focus hides it', () => {
+  const b = button('Settings')
+  b.focus()
+  vi.advanceTimersByTime(SHOW_DELAY_MS)
+  expect(tip().hidden).toBe(false)
+  b.blur()
+  expect(tip().hidden).toBe(true)
+  expect(b.title).toBe('Settings')
+})
+
+test('a field with a title tooltips on hover only, not on focus', () => {
+  const input = document.createElement('input')
+  input.title = 'YYYY-MM-DD'
+  document.body.appendChild(input)
+  input.focus()
+  vi.advanceTimersByTime(SHOW_DELAY_MS)
+  expect(tip().hidden).toBe(true)
+  expect(input.title).toBe('YYYY-MM-DD')
+})
+
+test('it describes its anchor for a screen reader, unless it only repeats the accessible name', () => {
+  const same = button('Close', 'Close')
+  over(same)
+  vi.advanceTimersByTime(SHOW_DELAY_MS)
+  expect(same.hasAttribute('aria-describedby')).toBe(false)
+  const more = button('Last written 2 min ago', 'Saved')
+  more.setAttribute('aria-describedby', 'hint')
+  over(more)
+  vi.advanceTimersByTime(0)
+  expect(more.getAttribute('aria-describedby')).toBe('hint tt-tooltip')
+  over(document.body)
+  expect(more.getAttribute('aria-describedby')).toBe('hint')
+})
+
+test('an anchor removed before the delay runs out shows nothing and is not held', () => {
+  const b = button('Gone')
+  over(b)
+  b.remove()
+  vi.advanceTimersByTime(SHOW_DELAY_MS)
+  expect(tip().hidden).toBe(true)
+  expect(b.title).toBe('Gone')
+})
+
+test('uninstalling removes the tooltip and gives any held title back', () => {
+  const b = button('Held')
+  over(b)
+  uninstall()
+  expect(document.querySelector('.tt-tooltip')).toBeNull()
+  expect(b.title).toBe('Held')
+  uninstall = () => {}
+})

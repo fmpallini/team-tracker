@@ -49,7 +49,12 @@ export interface Shell {
    * document is "dirty", which the browser copy makes mostly moot. The label is static; the last and next file write are in the hover.
    */
   setFileHealth(health: FileHealth, ctx: PillContext): void
-  applyPrefs(prefs: Prefs): void
+  /**
+   * Applies the preferences to the page. A theme or palette change crossfades (see repaint); `onPaint` runs inside
+   * that same repaint, after the new theme is on the page, for a caller with its own theme-dependent DOM to update
+   * (the Preferences palette miniatures), so it changes in the same frame as everything else rather than ahead of it.
+   */
+  applyPrefs(prefs: Prefs, onPaint?: () => void): void
   setTitle(fileName: string | null): void
   /** Registers the click handler for the header ⚙ button (opens the preferences modal). */
   onSettings(cb: () => void): void
@@ -154,6 +159,7 @@ export function toggleFullscreen(): void {
 export function createShell(locale: Locale): Shell {
   let currentLocale = locale
   let currentTheme: Prefs['theme'] = 'system'
+  let currentPalette: Prefs['palette'] = 'ledger'
   const mq = window.matchMedia('(prefers-color-scheme: dark)')
 
   const headerLeft = el('div', { class: 'tt-header-left' })
@@ -259,16 +265,31 @@ export function createShell(locale: Locale): Shell {
     return theme
   }
 
-  function applyTheme(theme: Prefs['theme']): void {
-    document.documentElement.dataset.theme = resolveTheme(theme)
+  /**
+   * Puts a theme and palette on the page, with what derives from them. When either actually changes on a page already
+   * themed, it runs inside a view transition, so the whole page crossfades (styles.css times it) instead of cutting.
+   * startViewTransition calls `paint` a frame later, after it has captured the old look: nothing here may read the new
+   * theme off the page before then, which is why a caller's own theme-dependent update goes in as `onPaint`. Where the
+   * API is missing (jsdom) or motion is reduced, it paints at once.
+   */
+  function repaint(theme: Prefs['theme'], palette: Prefs['palette'], onPaint?: () => void): void {
+    const html = document.documentElement
+    const resolved = resolveTheme(theme)
+    const paint = (): void => {
+      html.dataset.theme = resolved
+      html.dataset.palette = palette
+      syncThemeColor()
+      syncCardInk()
+      onPaint?.()
+    }
+    const changed = html.dataset.theme !== undefined && (html.dataset.theme !== resolved || html.dataset.palette !== palette)
+    const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (changed && !reduced && typeof document.startViewTransition === 'function') document.startViewTransition(paint)
+    else paint()
   }
 
   const onSystemThemeChange = (): void => {
-    if (currentTheme === 'system') {
-      applyTheme('system')
-      syncThemeColor()
-      syncCardInk()
-    }
+    if (currentTheme === 'system') repaint('system', currentPalette)
   }
   mq.addEventListener('change', onSystemThemeChange)
 
@@ -342,16 +363,14 @@ export function createShell(locale: Locale): Shell {
     else if (!needsTick && ageTimer !== null) { clearInterval(ageTimer); ageTimer = null }
   }
 
-  function applyPrefs(prefs: Prefs): void {
+  function applyPrefs(prefs: Prefs, onPaint?: () => void): void {
     const localeChanged = prefs.locale !== currentLocale
     currentLocale = prefs.locale
     // The page's language: what a screen reader picks its voice by and Chromium its spellcheck dictionary for the editors.
     document.documentElement.lang = prefs.locale
     currentTheme = prefs.theme
-    applyTheme(prefs.theme)
-    document.documentElement.dataset.palette = prefs.palette
-    syncThemeColor()
-    syncCardInk()
+    currentPalette = prefs.palette
+    repaint(prefs.theme, prefs.palette, onPaint)
     document.documentElement.dataset.font = prefs.font
     document.documentElement.dataset.size = prefs.fontSize
     if (localeChanged) {

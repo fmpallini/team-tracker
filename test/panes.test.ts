@@ -2731,3 +2731,22 @@ describe('stale note locations', () => {
     expect(store.doc.nav.panes[0].history.length).toBe(before)
   })
 })
+
+test('a pane body fades in when it switches module or team, not when it steps within one module', () => {
+  const { store, pm } = setup()
+  addTeam(store, 'T1')
+  addTeam(store, 'T2')
+  pm.registerModule('daily', (c) => { c.textContent = 'daily' })
+  pm.registerModule('actions', (c) => { c.textContent = 'actions' })
+  const body = (): HTMLElement => document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-body')!
+  const today = todayIso()
+  pm.openInPane(0, { teamId: 'T1', ref: { kind: 'daily', date: today } })
+  expect(body().classList.contains('tt-module-enter')).toBe(false) // the first mount: the app opening is not a switch
+  pm.openInPane(0, { teamId: 'T1', ref: { kind: 'actions' } })
+  expect(body().classList.contains('tt-module-enter')).toBe(true)
+  pm.openInPane(0, { teamId: 'T1', ref: { kind: 'daily', date: today } })
+  pm.openInPane(0, { teamId: 'T1', ref: { kind: 'daily', date: addDaysIso(today, -1) } })
+  expect(body().classList.contains('tt-module-enter')).toBe(false) // a day step stays put
+  pm.openInPane(0, { teamId: 'T2', ref: { kind: 'daily', date: today } })
+  expect(body().classList.contains('tt-module-enter')).toBe(true)
+})

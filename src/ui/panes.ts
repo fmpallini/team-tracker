@@ -1669,9 +1669,17 @@ ${t(lc, 'pane_history_hint')}`
     if (otherLoc && locKey(otherLoc) === chart) paneFocus[other] = null
   }
 
+  /**
+   * What each pane body last showed, as team + module kind ('' for an empty pane or placeholder, undefined before its
+   * first mount). A body that switches from one module or team to another fades in (.tt-module-enter, styles.css's tt-fade-in list); one that stays put (a day step,
+   * a jump between notes, a remount after a layout change) does not, so stepping through days never blinks.
+   */
+  const shownKind: [string | undefined, string | undefined] = [undefined, undefined]
+
   function renderBody(idx: 0 | 1): void {
     const container = bodyEls[idx]
     paneFocus[idx] = null
+    container.classList.remove('tt-module-enter')
     // Tear the outgoing module down before its DOM goes, on every path: the
     // renderer's own withDisposal() only runs when there IS a renderer, so an
     // emptied pane (last team deleted) or an unregistered kind used to leave
@@ -1700,6 +1708,7 @@ ${t(lc, 'pane_history_hint')}`
         const otherYields = otherRaw !== otherShown && idx === 0
         if (!otherYields && locsConflict(resolved, otherShown)) {
           container.appendChild(el('div', { class: 'tt-pane-placeholder' }, t(lc, 'notes_note_gone')))
+          shownKind[idx] = ''
           return
         }
         const pane = store.doc.nav.panes[idx]
@@ -1709,14 +1718,23 @@ ${t(lc, 'pane_history_hint')}`
     }
     if (!loc) {
       container.appendChild(el('div', { class: 'tt-pane-empty' }, t(lc, 'pane_empty')))
+      shownKind[idx] = ''
       return
     }
     if (loc.ref.kind === 'person') rememberPersonInChart(idx, loc.teamId, loc.ref)
     const renderer = modules.get(loc.ref.kind)
     if (!renderer) {
       container.appendChild(el('div', { class: 'tt-pane-placeholder' }, t(lc, 'module_placeholder')))
+      shownKind[idx] = ''
       return
     }
+    const kind = `${loc.teamId} ${loc.ref.kind}`
+    if (shownKind[idx] && shownKind[idx] !== kind) {
+      // The class was taken off above; a layout read of the still-empty body (cheap) lets adding it back replay the fade.
+      void container.offsetWidth
+      container.classList.add('tt-module-enter')
+    }
+    shownKind[idx] = kind
     const ctx: ModuleCtx = { store, pm, paneIdx: idx, locale: lc, searchIndex, saveStatus }
     // Read first: the module's own mount focus lands on its first row and
     // would overwrite this. Applied only when the module did take focus, so a

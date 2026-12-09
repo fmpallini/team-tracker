@@ -105,6 +105,62 @@ test('applyPrefs marks the page language with the document locale (screen-reader
   expect(document.documentElement.lang).toBe('en-US')
 })
 
+describe('theme and palette crossfade', () => {
+  const html = document.documentElement
+  let started: number
+  let pending: (() => void) | null
+
+  beforeEach(() => {
+    delete html.dataset.theme
+    delete html.dataset.palette
+    started = 0
+    pending = null
+    // Like the browser: the update runs later, after the old look is captured.
+    ;(document as { startViewTransition?: unknown }).startViewTransition = (cb: () => void) => { started++; pending = cb }
+  })
+  afterEach(() => { delete (document as { startViewTransition?: unknown }).startViewTransition })
+
+  test('the first paint and a change that keeps theme and palette paint at once; a theme or palette change crossfades', () => {
+    const shell = setup()
+    shell.applyPrefs(prefsWith())
+    expect(started).toBe(0)
+    expect(html.dataset.theme).toBe('light')
+    shell.applyPrefs({ ...prefsWith(), fontSize: 'L' })
+    expect(started).toBe(0)
+
+    shell.applyPrefs({ ...prefsWith(), theme: 'dark' })
+    expect(started).toBe(1)
+    expect(html.dataset.theme).toBe('light') // not yet: the old look is still being captured
+    pending!()
+    expect(html.dataset.theme).toBe('dark')
+
+    shell.applyPrefs({ ...prefsWith(), theme: 'dark', palette: 'forest' })
+    expect(started).toBe(2)
+    pending!()
+    expect(html.dataset.palette).toBe('forest')
+  })
+
+  test('onPaint runs inside the repaint, with the new theme already on the page', () => {
+    const shell = setup()
+    shell.applyPrefs(prefsWith())
+    let seen: string | undefined
+    shell.applyPrefs({ ...prefsWith(), theme: 'dark' }, () => { seen = html.dataset.theme })
+    expect(seen).toBeUndefined()
+    pending!()
+    expect(seen).toBe('dark')
+  })
+
+  test('reduced motion paints at once', () => {
+    const shell = setup()
+    shell.applyPrefs(prefsWith())
+    const plain = window.matchMedia
+    window.matchMedia = ((q: string) => ({ ...plain(q), matches: q.includes('reduced-motion') })) as typeof window.matchMedia
+    shell.applyPrefs({ ...prefsWith(), theme: 'dark' })
+    expect(started).toBe(0)
+    expect(html.dataset.theme).toBe('dark')
+  })
+})
+
 describe('app name button', () => {
   // jsdom lays nothing out, so the label's clipping is faked through its scroll/client widths.
   const clip = (label: HTMLElement, clipped: boolean): void => {

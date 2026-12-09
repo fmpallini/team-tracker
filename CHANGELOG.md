@@ -4,6 +4,15 @@ All notable changes to Team Tracker are documented here, written for people usin
 
 See [CLAUDE.md](CLAUDE.md#changelog) for how and when to update this file.
 
+## [4.1.1] - 2026-12-09
+
+### Changed
+- A visual polish pass: one consistent type scale, softer two-layer shadows (deeper in dark themes), selected text in the palette color, and a crossfade when you switch theme, palette, module or team.
+- Tooltips follow the theme, appear sooner, and show when you reach a button with the keyboard.
+
+### Fixed
+- In Windows High Contrast mode, keyboard focus on rows and cards and the current item in lists were invisible.
+
 ## [4.1.0] - 2026-12-09
 
 ### Added
