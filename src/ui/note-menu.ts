@@ -8,11 +8,13 @@
 // Rename and Delete stay the side list's own flows (ui/note-tree-panel.ts: its name dialog; its delete with Undo,
 // which first sends every pane showing a leaving note away through leavePanesShowing, below) — this file never keeps
 // a second copy of them: the list passes its two functions as `actions`.
-import type { Doc, Loc, Team } from '../core/types'
+import type { Doc, Team } from '../core/types'
 import { findTeam as docFindTeam } from '../core/document'
 import { currentLoc, locsConflict } from '../core/nav'
 import { t, type Locale } from '../core/i18n'
-import { findNode, noteTree, ownerNodes, ownerTree, subtreeIds, TEAM_MAIN_NOTE, type NoteOwner, type NoteTree } from '../core/notes'
+import {
+  findNode, noteLoc, noteTree, ownerNodes, ownerPerson, ownerPresent, ownerTree, personOwner, subtreeIds, TEAM_MAIN_NOTE, type NoteOwner, type NoteTree,
+} from '../core/notes'
 import { duplicateNode, transferNode } from '../core/note-transfer'
 import { deleteWithUndo } from '../core/undo-delete'
 import type { ContextMenuItem } from './context-menu'
@@ -88,9 +90,9 @@ function destination(doc: Doc, kind: NoteOwner['kind'], toTeamId: string, option
   const slash = optionId.indexOf('/')
   const personId = slash === -1 ? optionId : optionId.slice(0, slash)
   const tm = docFindTeam(doc, toTeamId)
-  const group = tm?.members.some((p) => p.id === personId) ? 'members' : tm?.stakeholders.some((p) => p.id === personId) ? 'stakeholders' : undefined
-  if (!group) return undefined
-  return { owner: { kind: 'person', teamId: toTeamId, personId, group }, parentId: slash === -1 ? null : optionId.slice(slash + 1) }
+  const owner = tm && personOwner(tm, personId)
+  if (!owner) return undefined
+  return { owner, parentId: slash === -1 ? null : optionId.slice(slash + 1) }
 }
 
 /**
@@ -158,8 +160,7 @@ function duplicate(ctx: ModuleCtx, target: NoteMenuTarget, id: string | null): v
     if (!tm) return
     // A missing person or node: nothing to copy (duplicateNode throws for those).
     const { owner } = target
-    const present = owner.kind === 'team' || tm[owner.group].some((p) => p.id === owner.personId)
-    if (present && (id === null || findNode(ownerNodes(tm, owner), id))) duplicateNode(tm, owner, id, suffix, mainTitle(lc, owner))
+    if (ownerPresent(tm, owner) && (id === null || findNode(ownerNodes(tm, owner), id))) duplicateNode(tm, owner, id, suffix, mainTitle(lc, owner))
   }, { teamId: target.owner.teamId })
   if (!store.readOnly) toast(t(lc, 'duplicated_toast'))
 }
@@ -195,7 +196,7 @@ function targetName(doc: Doc, fromTeamId: string, to: { owner: NoteOwner; parent
   if (!tm) return ''
   if (owner.kind === 'team' && parentId === null) return tm.name
   const steps = [
-    ...(owner.kind === 'person' ? [tm[owner.group].find((p) => p.id === owner.personId)?.name ?? ''] : []),
+    ...(owner.kind === 'person' ? [ownerPerson(tm, owner)?.name ?? ''] : []),
     ...(parentId === null ? [] : [findNode(ownerNodes(tm, owner), parentId)?.title ?? '']),
   ]
   const name = steps.join(' › ')
@@ -237,9 +238,7 @@ export function leavePanesShowing(ctx: ModuleCtx, target: NoteMenuTarget, id: st
   if (!team) return
   // The node and everything under it, for either owner: a person's folder takes its notes with it, as a team's does.
   const leaving = new Set(subtreeIds(ownerTree(team, owner), id))
-  const fallback: Loc = owner.kind === 'person'
-    ? { teamId: owner.teamId, ref: { kind: 'person', personId: owner.personId, group: owner.group } }
-    : { teamId: owner.teamId, ref: { kind: 'general' } }
+  const fallback = noteLoc(owner)
   const split = isSplitVisible(store)
   const panes: (0 | 1)[] = split ? [0, 1] : [0]
   for (const idx of panes) {

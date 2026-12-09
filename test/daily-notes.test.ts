@@ -711,6 +711,22 @@ describe('calendar auto-collapse when its pane is too narrow', () => {
     expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(false)
   })
 
+  test('folding the calendar from a focused day puts focus on its toggle, by Alt+C or by the toggle itself', () => {
+    // The folded calendar hides its month (display: none): focus left on a day would fall to <body>.
+    const { container, store, pm, loc } = setup(makeTeam())
+    render(container, loc, store, pm)
+    const day = (): HTMLElement => container.querySelector<HTMLElement>('.tt-calendar-day[data-date]')!
+    day().focus()
+    expect(document.activeElement).toBe(day())
+    toggleSideColumn(store, 0) // Alt+C (main.ts)
+    expect(calCol(container).classList.contains('tt-daily-collapsed')).toBe(true)
+    expect(document.activeElement).toBe(calToggle(container))
+    toggleSideColumn(store, 0)
+    day().focus()
+    calToggle(container).click()
+    expect(document.activeElement).toBe(calToggle(container))
+  })
+
   test('the calendar\'s toggle button flips its own side only', () => {
     const { container, store, pm, loc } = setup(makeTeam())
     render(container, loc, store, pm, 1)

@@ -119,6 +119,7 @@ const listRows = (lc: Locale): Rows => [
 
 // The side list of a person's notes and of a team's note tree is the same widget (ui/notes-list.ts). Its keys
 // are documented once and composed into both tabs that open on such a pane: Editor (team notes) and 1:1 (a person).
+// Alt+N and Alt+C keep their app-wide texts: one key, one description, wherever it is listed.
 const noteListRows = (lc: Locale): Rows => [
   ['↑ / ↓', 'help_notes_list_walk'],
   ['Enter', 'help_notes_list_open'],
@@ -127,6 +128,8 @@ const noteListRows = (lc: Locale): Rows => [
   ['Delete', 'help_notes_list_delete'],
   ['Ctrl+↑ / ↓', 'help_notes_list_reorder'],
   ['Ctrl+← / →', 'help_notes_list_nest'],
+  ['Alt+N', 'help_global_new_item'],
+  ['Alt+C', 'help_global_calendar_toggle'],
 ]
 
 const dateRows: Rows = [['↑ / ↓, t, Alt+C / Alt+↓', 'help_global_date_keys']]

@@ -39,6 +39,8 @@ interface Entry {
   store: Store
   paneIdx: 0 | 1
   el: HTMLElement
+  /** The column's show/hide button, inside `el` and visible folded or not: where focus goes when a fold hides it. */
+  toggle: HTMLElement
   apply(collapsed: boolean, unfoldedInPlace: boolean): void
   /** What `apply` was last given, so an unfold in place can be told apart from a (re-)mount. */
   collapsed?: boolean
@@ -79,8 +81,16 @@ function applyEntry(e: Entry): void {
   if (e.gone) return
   const collapsed = isSideCollapsed(e.store, e.paneIdx)
   const unfoldedInPlace = e.collapsed === true && !collapsed
+  // A fold hides the column's content (display: none) but never its toggle. Focus inside the hidden part (a list
+  // row, a calendar day: Alt+C from the keyboard, a narrow fold, a click on the toggle where clicks do not focus
+  // buttons) would fall to <body>, where the arrows and the pane's keys stop working. So it moves to the toggle,
+  // the one control that brings the content back. Read before apply: once the content is hidden the browser may
+  // already have dropped focus to <body>, and then nothing can tell that this column held it.
+  const active = document.activeElement
+  const refocus = collapsed && active instanceof HTMLElement && active !== e.toggle && e.el.contains(active)
   e.collapsed = collapsed
   e.apply(collapsed, unfoldedInPlace)
+  if (refocus && e.toggle.isConnected) e.toggle.focus()
 }
 
 function applyWhere(pred: (e: Entry) => boolean): void {
@@ -142,7 +152,8 @@ function observe(e: Entry): void {
 }
 
 /**
- * A mounted calendar column or notes list; `apply` gets the collapsed state and whether it just unfolded in place
+ * A mounted calendar column or notes list, with its `toggle` (a fold moves focus held inside the column there:
+ * applyEntry); `apply` gets the collapsed state and whether it just unfolded in place
  * (to fade in only then, not on every remount); the first call comes before this returns. Returns unregister, for the
  * column's teardown.
  *
@@ -150,8 +161,10 @@ function observe(e: Entry): void {
  * appending it to the pane body, so a column not yet placed is looked up again in a microtask, by which time the
  * synchronous render that built it has placed it (panes.ts's renderBody); unregistering first cancels that.
  */
-export function registerSideColumn(entry: { store: Store; paneIdx: 0 | 1; el: HTMLElement; apply(collapsed: boolean, unfoldedInPlace: boolean): void }): () => void {
-  const e: Entry = { store: entry.store, paneIdx: entry.paneIdx, el: entry.el, apply: (c, u) => entry.apply(c, u), gone: false }
+export function registerSideColumn(entry: {
+  store: Store; paneIdx: 0 | 1; el: HTMLElement; toggle: HTMLElement; apply(collapsed: boolean, unfoldedInPlace: boolean): void
+}): () => void {
+  const e: Entry = { store: entry.store, paneIdx: entry.paneIdx, el: entry.el, toggle: entry.toggle, apply: (c, u) => entry.apply(c, u), gone: false }
   entries.add(e)
   if (e.el.closest(PANE_BODY)) observe(e)
   else if (canMeasure()) queueMicrotask(() => observe(e))

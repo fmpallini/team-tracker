@@ -2,7 +2,7 @@ import { describe, test, expect } from 'vitest'
 import {
   TEAM_MAIN_NOTE, teamNodes, findTeamNode, findPersonNote, findNode, noteTree, teamTree, personTree, ownerTree,
   ownerNodes, ensureOwnerNodes, notesInDisplayOrder, subtreeIds, addNode, placeNode, removeNode, notePath,
-  ownerOfLoc, resolveNoteLoc, type NoteOwner,
+  ownerOfLoc, noteLoc, ownerPerson, ownerPresent, personOwner, personNoteOwner, resolveNoteLoc, type NoteOwner, type PersonNoteOwner,
 } from '../src/core/notes'
 import { teamRefCandidates } from '../src/core/search'
 import { createEmptyDocument, createEmptyTeam } from '../src/core/document'
@@ -56,6 +56,52 @@ describe('readers on absent fields', () => {
     expect(ownerOfLoc({ teamId: 'T1', ref: { kind: 'general', noteId: 'n' } })).toEqual(TEAM)
     expect(ownerOfLoc({ teamId: 'T1', ref: { kind: 'person', personId: 'p', group: 'members', noteId: 'n' } })).toEqual(member('p'))
     expect(ownerOfLoc({ teamId: 'T1', ref: { kind: 'risks' } })).toBeNull()
+  })
+
+  test('noteLoc is the inverse of ownerOfLoc: the fixed note has no noteId, a tree note carries its id', () => {
+    const stakeholder: NoteOwner = { kind: 'person', teamId: 'T2', personId: 's', group: 'stakeholders' }
+    expect(noteLoc(TEAM)).toEqual({ teamId: 'T1', ref: { kind: 'general' } })
+    expect(noteLoc(TEAM, 'n')).toEqual({ teamId: 'T1', ref: { kind: 'general', noteId: 'n' } })
+    expect(noteLoc(member('p'))).toEqual({ teamId: 'T1', ref: { kind: 'person', personId: 'p', group: 'members' } })
+    expect(noteLoc(stakeholder, 'n')).toEqual({ teamId: 'T2', ref: { kind: 'person', personId: 's', group: 'stakeholders', noteId: 'n' } })
+    // No `noteId: undefined` key on the fixed note's ref: favorites and history compare refs by their keys.
+    expect('noteId' in noteLoc(member('p')).ref).toBe(false)
+    expect('noteId' in noteLoc(TEAM).ref).toBe(false)
+    for (const owner of [TEAM, member('p'), stakeholder]) {
+      for (const id of [undefined, 'n']) {
+        const loc = noteLoc(owner, id)
+        expect(ownerOfLoc(loc)).toEqual(owner)
+        expect(noteLoc(ownerOfLoc(loc)!, id)).toEqual(loc)
+      }
+    }
+    for (const loc of [
+      { teamId: 'T1', ref: { kind: 'general' } },
+      { teamId: 'T1', ref: { kind: 'general', noteId: 'n' } },
+      { teamId: 'T1', ref: { kind: 'person', personId: 'p', group: 'members' } },
+      { teamId: 'T1', ref: { kind: 'person', personId: 'p', group: 'stakeholders', noteId: 'n' } },
+    ] as Loc[]) {
+      const ref = loc.ref as { noteId?: string }
+      expect(noteLoc(ownerOfLoc(loc)!, ref.noteId)).toEqual(loc)
+    }
+  })
+
+  test('ownerPerson, personOwner and personNoteOwner find a person by owner, by id, and by a note they hold', () => {
+    const mei = person('p', 'Mei', { notePages: [node('f', 'folder', 'F', null), node('n', 'note', 'N', 'f')] })
+    const sam = person('s', 'Sam', { notePages: [node('m', 'note', 'M', null)] })
+    const tm = team({ members: [mei], stakeholders: [sam] })
+    const samOwner: NoteOwner = { kind: 'person', teamId: 'T1', personId: 's', group: 'stakeholders' }
+    expect(ownerPerson(tm, member('p') as PersonNoteOwner)).toBe(mei)
+    expect(ownerPerson(tm, { kind: 'person', teamId: 'T1', personId: 'p', group: 'stakeholders' })).toBeUndefined()
+    expect(ownerPresent(tm, TEAM)).toBe(true)
+    expect(ownerPresent(tm, member('p'))).toBe(true)
+    expect(ownerPresent(tm, member('gone'))).toBe(false)
+    expect(personOwner(tm, 'p')).toEqual(member('p'))
+    expect(personOwner(tm, 's')).toEqual(samOwner)
+    expect(personOwner(tm, 'gone')).toBeUndefined()
+    expect(personNoteOwner(tm, 'n')).toEqual({ owner: member('p'), node: mei.notePages![1] })
+    expect(personNoteOwner(tm, 'f')?.node.kind).toBe('folder') // the caller decides what a folder means
+    expect(personNoteOwner(tm, 'm')).toEqual({ owner: samOwner, node: sam.notePages![0] })
+    expect(personNoteOwner(tm, 'x')).toBeUndefined()
   })
 })
 

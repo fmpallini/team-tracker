@@ -8,11 +8,13 @@ import { paneBody, placed, stubResizeObserver, type ResizeObserverStub } from '.
 /** A registered side column that records every `apply` it gets. */
 function column(store: Store, paneIdx: 0 | 1, parent: HTMLElement = document.body) {
   const el = document.createElement('div')
+  const toggle = el.appendChild(document.createElement('button'))
+  const content = el.appendChild(document.createElement('button'))
   parent.appendChild(el)
   const calls: [boolean, boolean][] = []
-  const unregister = registerSideColumn({ store, paneIdx, el, apply: (c, u) => { calls.push([c, u]) } })
+  const unregister = registerSideColumn({ store, paneIdx, el, toggle, apply: (c, u) => { calls.push([c, u]) } })
   cleanups.push(unregister)
-  return { el, calls, last: () => calls[calls.length - 1], unregister }
+  return { el, toggle, content, calls, last: () => calls[calls.length - 1], unregister }
 }
 
 let store: Store
@@ -50,6 +52,22 @@ describe('one collapse state per side', () => {
     toggleSideColumn(store, 0)
     toggleSideColumn(store, 0)
     expect(left.calls).toEqual([[false, false], [true, false], [false, true]])
+  })
+
+  it('a fold with focus inside the column moves it to the column toggle, which stays visible; focus elsewhere stays', () => {
+    const left = column(store, 0)
+    left.content.focus()
+    toggleSideColumn(store, 0)
+    expect(document.activeElement).toBe(left.toggle)
+    toggleSideColumn(store, 0)
+    expect(document.activeElement).toBe(left.toggle) // an unfold moves nothing
+    left.content.focus()
+    toggleSideColumn(store, 1) // the other side: not this column's fold
+    expect(document.activeElement).toBe(left.content)
+    const outside = document.body.appendChild(document.createElement('button'))
+    outside.focus()
+    toggleSideColumn(store, 0)
+    expect(document.activeElement).toBe(outside)
   })
 
   it('an unregistered column is left alone', () => {
@@ -177,7 +195,7 @@ describe('the narrow fold follows each pane\'s own width', () => {
     // The next mount (a day switch) registers before its module appends it to the pane body.
     const el = document.createElement('div')
     const calls: boolean[] = []
-    cleanups.push(registerSideColumn({ store, paneIdx: 1, el, apply: (c) => { calls.push(c) } }))
+    cleanups.push(registerSideColumn({ store, paneIdx: 1, el, toggle: el.appendChild(document.createElement('button')), apply: (c) => { calls.push(c) } }))
     body.appendChild(el)
     await placed()
     expect(calls[calls.length - 1]).toBe(true)

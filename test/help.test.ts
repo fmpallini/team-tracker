@@ -521,10 +521,23 @@ describe('notes list', () => {
       expect(d.help_notes_multi_text).toContain(d.notes_new_note)
       expect(d.help_notes_multi_text).toContain(d.notes_new_folder)
       expect(d.help_notes_multi_text).not.toMatch(/list's \+|\+ da lista/) // the buttons are icons, not a "+"
-      // Team notes itself has no ▾: the breadcrumb starts at a tree note, under General notes.
+      // The breadcrumb only navigates or creates: a folder step's menu ends with Show in list and New note here,
+      // and nothing in it acts on a note (that is the side list's job).
       expect(d.help_notes_crumb_text).toContain(d.module_general_notes)
       expect(d.help_notes_crumb_text).toContain(d.notes_team_main)
       expect(d.help_notes_crumb_text).toContain(d.notes_person_main)
+      expect(d.help_notes_crumb_text).toContain(d.notes_reveal_in_list)
+      expect(d.help_notes_crumb_text).toContain(d.notes_new_note_here)
+      expect(d.help_notes_crumb_text).not.toMatch(/add one or act on it|criar outra ou agir/)
+      // The actions it leaves to the side list are named by their exact menu labels, in both locales.
+      for (const label of [d.notes_rename, d.context_menu_duplicate, d.notes_copy_to, d.notes_move_to, d.notes_delete]) {
+        expect(d.help_notes_crumb_text).toContain(label)
+      }
+      // Folders are for a person's notes too: the folder menu's two creates are named, and nesting is not team-only.
+      expect(d.help_notes_list_menu).toContain(d.notes_new_note_here)
+      expect(d.help_notes_list_menu).toContain(d.notes_new_subfolder_here)
+      expect(d.help_notes_multi_text).toContain(d.notes_new_subfolder_here)
+      expect(d.help_notes_list_nest).not.toMatch(/team|time/)
       // The People tab points at the 1:1 tab, where a person's notes (and their list) now live too.
       expect(d.help_people_one_on_one_link).toContain(locale === 'en-US' ? 'notes' : 'notas')
     }
@@ -538,6 +551,28 @@ describe('notes list', () => {
     for (const tab of ['notes', 'tasks', 'milestones', 'risks'] as HelpTab[]) {
       showHelp('en-US', { tab })
       expect(headings()).not.toContain('Notes list')
+      document.body.innerHTML = ''
+    }
+  })
+
+  test('the notes list names Alt+C (the side panel, shared with the calendar) and Alt+N (a new note), in both locales', () => {
+    const rowText = (code: string): string =>
+      Array.from(document.querySelectorAll('.tt-help-table tr')).find((r) => r.querySelector('.tt-help-code')?.textContent === code)?.textContent ?? ''
+    for (const locale of ['en-US', 'pt-BR'] as Locale[]) {
+      const d = dicts[locale]
+      // One text for Alt+C wherever it is listed: it names both columns it folds.
+      expect(d.help_global_calendar_toggle).toContain(locale === 'en-US' ? 'calendar' : 'calendário')
+      expect(d.help_global_calendar_toggle).toContain(locale === 'en-US' ? 'notes list' : 'lista de notas')
+      for (const tab of ['editor', 'oneOnOne'] as HelpTab[]) {
+        showHelp(locale, { tab })
+        expect(rowText('Alt+C')).toContain(d.help_global_calendar_toggle)
+        expect(rowText('Alt+N')).toMatch(locale === 'en-US' ? /\bnote\b/ : /\bnota\b/)
+        expect(panelText()).toContain(d.notes_new_subfolder_here)
+        document.body.innerHTML = ''
+      }
+      // The Lists & cards Alt+N row (tasks, risks, …) is the same text, so it names notes too.
+      showHelp(locale, { tab: 'tasks' })
+      expect(rowText('Alt+N')).toMatch(locale === 'en-US' ? /\bnote\b/ : /\bnota\b/)
       document.body.innerHTML = ''
     }
   })

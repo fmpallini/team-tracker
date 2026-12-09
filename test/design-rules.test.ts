@@ -191,6 +191,35 @@ describe('stylesheet: row actions', () => {
     expect(hasRevealRule(sel, ':focus')).toBe(true)
   })
 
+  // The row actions the markup takes out of the tab order (`tabindex: '-1'`): the keyboard lands on their row or card
+  // (rovingRows), never on the button, so the button's own :focus cannot fire and the row's focus must reveal it.
+  // The stylesheet cannot know tabindex, so this list is kept by hand; the source check below keeps it honest.
+  // The others (column delete, zone trash, Delete all closed, the team pencil) are Tab stops and reveal on their own :focus.
+  const ROW_FOCUS_REVEALED = ['.tt-notes-list-more-btn', '.tt-milestone-delete-btn', '.tt-risk-delete-btn',
+    '.tt-people-more-btn', '.tt-kanban-edit-btn']
+
+  /** `:focus-visible` / `:focus-within` on a container ahead of the button, the button itself the subject: `.row:focus-visible .btn`. */
+  const focusedByContainer = (p: string, sel: string): boolean => {
+    const at = p.lastIndexOf(sel)
+    const after = p.slice(at + sel.length)
+    return at > 0 && /^(:[\w-]+)*$/.test(after) && !after.includes(':focus') && /:focus-(visible|within)/.test(p.slice(0, at))
+  }
+
+  test.each(ROW_FOCUS_REVEALED)('%s, out of the tab order, also reveals on its row\'s or card\'s keyboard focus', (sel) => {
+    expect(rules.some((r) => r.decls.get('opacity') === '1' && parts(r.selector).some((p) => focusedByContainer(p, sel)))).toBe(true)
+  })
+
+  test('the row-focus list is exactly the row actions the markup gives tabindex -1', () => {
+    const found = new Set<string>()
+    for (const { text } of sources) {
+      for (const line of text.split('\n')) {
+        if (!/tabindex:\s*'-1'/.test(line)) continue
+        for (const sel of HIDDEN_ROW_ACTIONS) if (line.includes(`'${sel.slice(1)}'`)) found.add(sel)
+      }
+    }
+    expect([...found].sort()).toEqual([...ROW_FOCUS_REVEALED].sort())
+  })
+
   test('no row action rests faint at .38', () => {
     const faint = rules.filter((r) => r.decls.get('opacity') === '.38' && parts(r.selector).some((p) => HIDDEN_ROW_ACTIONS.includes(p)))
     expect(faint.map((r) => r.selector)).toEqual([])

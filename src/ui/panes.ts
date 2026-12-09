@@ -6,7 +6,7 @@ import type { Doc, Loc, ModuleRef, NoteNode, Person, Team } from '../core/types'
 import { currentLoc, lastLocForTeam, latestReachableIndex, locsConflict, navigateHistory, openLoc, pruneEmptyDailies, reachableHistory, sameLoc } from '../core/nav'
 import { isFavorite, toggleFavorite } from '../core/favorites'
 import { FIXED_MODULE_KEYS, titleFor } from '../core/module-items'
-import { TEAM_MAIN_NOTE, ownerTree, resolveNoteLoc, type NoteOwner, type NoteTree } from '../core/notes'
+import { TEAM_MAIN_NOTE, noteLoc, ownerTree, resolveNoteLoc, type NoteOwner, type NoteTree } from '../core/notes'
 import { createPaneLayout, type PaneLayout } from '../core/pane-layout'
 import { t, todayIso, type Locale, type MsgKey } from '../core/i18n'
 import { createSearchIndex, type SearchIndex } from '../core/search'
@@ -370,9 +370,10 @@ export function requestNewOneOnOne(paneIdx: 0 | 1): void {
 }
 
 /**
- * Dispatched on a pane's body by the breadcrumb's "Reveal in list" (a folder step's menu), with the folder's
+ * Dispatched on a pane's body by the breadcrumb's "Show in list" (a folder step's menu), with the folder's
  * id. The notes module mounted there listens through its side list (ui/note-tree-panel.ts): it unfolds the list, opens
- * the folder and every folder above it, and scrolls the folder's row into view.
+ * every folder above the folder (the folder itself keeps its own open/closed state), and scrolls the folder's row
+ * into view, focused and picked.
  */
 export const REVEAL_NOTE_FOLDER_EVENT = 'tt-reveal-note-folder'
 
@@ -434,13 +435,6 @@ function ownerCrumbs(team: Team, owner: NoteOwner, noteId: string | undefined): 
  */
 function folderChain(tree: NoteTree, node: NoteNode): NoteNode[] {
   return tree.path(node.id).slice(0, -1)
-}
-
-/** The loc that opens `noteId` of `owner` (undefined = its Main / Team notes). */
-function ownerNoteLoc(owner: NoteOwner, noteId?: string): Loc {
-  if (owner.kind === 'team') return { teamId: owner.teamId, ref: noteId === undefined ? { kind: 'general' } : { kind: 'general', noteId } }
-  const base = { kind: 'person', personId: owner.personId, group: owner.group } as const
-  return { teamId: owner.teamId, ref: noteId === undefined ? base : { ...base, noteId } }
 }
 
 /**
@@ -1461,7 +1455,7 @@ ${t(lc, 'pane_history_hint')}`
       parts.push(kindIcon('person'))
       if (note) {
         parts.push(step('tt-pane-crumb-person', person.name, `${person.name} · ${t(lc, 'notes_person_main')}`, (_btn, e) => {
-          openFromCrumb(idx, ownerNoteLoc(owner))
+          openFromCrumb(idx, noteLoc(owner))
           // The bar is rebuilt by the navigation; a keyboard activation stays in the strip, on the new last step.
           if (e.detail === 0) barEls[idx].querySelector<HTMLElement>('.tt-pane-crumb-menu')?.focus()
         }), crumbSep())
@@ -1490,7 +1484,7 @@ ${t(lc, 'pane_history_hint')}`
         label: f.title, icon: icon('folder'), onClick: () => openFolderMenu(idx, owner, f.id, x, y),
       })),
       ...kids.filter((n) => n.kind !== 'folder').map((n): ContextMenuItem => ({
-        label: n.title, icon: icon('note'), onClick: () => openFromCrumb(idx, ownerNoteLoc(owner, n.id)),
+        label: n.title, icon: icon('note'), onClick: () => openFromCrumb(idx, noteLoc(owner, n.id)),
       })),
       {
         label: t(lc, 'notes_reveal_in_list'), icon: icon('list'),
@@ -1520,8 +1514,8 @@ ${t(lc, 'pane_history_hint')}`
       ({ label, icon: icon('note'), checked, onClick: () => openFromCrumb(idx, loc) })
     const main = t(lc, owner.kind === 'person' ? 'notes_person_main' : 'notes_team_main')
     return [
-      ...(parentId === null ? [noteItem(main, openId === undefined, ownerNoteLoc(owner))] : []),
-      ...tree.children(parentId).filter((n) => n.kind !== 'folder').map((n) => noteItem(n.title, n.id === openId, ownerNoteLoc(owner, n.id))),
+      ...(parentId === null ? [noteItem(main, openId === undefined, noteLoc(owner))] : []),
+      ...tree.children(parentId).filter((n) => n.kind !== 'folder').map((n) => noteItem(n.title, n.id === openId, noteLoc(owner, n.id))),
     ]
   }
 

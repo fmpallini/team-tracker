@@ -4,28 +4,33 @@
 // whole path runs where only a browser can: a schema-20 file migrating on open, the side list's dialogs, menus and
 // Undo toasts, @-mentions picked from the dropdown and followed, the breadcrumb's menus laid out in a real module bar
 // (and still reachable when a deep path crowds it), native drag and drop in the side list, an image in a new note
-// going through Lock/Close and back, and the list's collapse kept across a reopen.
+// going through Lock/Close and back, and the list's collapse kept across a reopen. Round 2 adds: folders in a
+// person's notes, one collapse state per pane side shared with the daily calendar (Alt+C, a module switch, a reload),
+// Show in list picking the folder, the backlinks chip on the open row or under the toggle, a round-1 file's flat
+// person pages, and a breadcrumb whose last-step ▾ only switches notes.
 //
 // Fixtures are password-less `TMV-PLAIN2` files written to OPFS and opened through the picker shim (e2e/CLAUDE.md).
 // The file text goes to the page as one string and is encoded there: no byte arrays through evaluate.
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { E2E_BASE_URL } from '../playwright.config'
 import { installOpfsPickerShim, readOpfsFile, setNextOpenName } from './opfs-shim'
-import { blockUpdateCheck, clearBrowserCopy, lockClose, openModule, reopenLastPlain, waitForWritable } from './helpers'
+import { blockUpdateCheck, clearBrowserCopy, liveDatabaseDump, lockClose, openModule, reopenLastPlain, waitForWritable } from './helpers'
 import { createEmptyDocument, createEmptyTeam } from '../src/core/document'
-import type { Doc, ModuleRef, Person, PersonNote, TeamNoteNode } from '../src/core/types'
+import type { Doc, ModuleRef, NoteNode, Person } from '../src/core/types'
 
 const FILE = 'notes.tmv'
 const ALPHA = 'team-alpha'
 const BETA = 'team-beta'
 
-function person(id: string, name: string, notes = '', notePages?: PersonNote[]): Person {
+function person(id: string, name: string, notes = '', notePages?: NoteNode[]): Person {
   return { id, name, role: '', parentId: null, order: 0, notes, ...(notePages ? { notePages } : {}) }
 }
 
-const folder = (id: string, title: string, parentId: string | null, order: number): TeamNoteNode =>
+// One node shape for a person's notes and a team's (schema 21): every fixture node carries kind and parentId. Only
+// the round-1 fixture below builds pages without them, on purpose.
+const folder = (id: string, title: string, parentId: string | null, order: number): NoteNode =>
   ({ id, kind: 'folder', title, parentId, order, body: '' })
-const note = (id: string, title: string, parentId: string | null, order: number, body = ''): TeamNoteNode =>
+const note = (id: string, title: string, parentId: string | null, order: number, body = ''): NoteNode =>
   ({ id, kind: 'note', title, parentId, order, body })
 
 /** Two teams: Alpha (Ana, Bruno) and Beta (Carla), Alpha open in one full-width pane at `ref`. Schema 21. */
@@ -47,19 +52,21 @@ function buildDoc(ref: ModuleRef, edit: (doc: Doc) => void = () => {}): Doc {
 
 /**
  * The same document as a schema-20 build wrote it: one note per person (`notes`), one general note per team
- * (`generalNotes`), and none of schema 21's fields (notePages, noteTree, the notes list's nav state).
+ * (`generalNotes`), and none of schema 21's fields (notePages, noteTree, the notes list's nav state). `edit` runs on
+ * the schema-21 build first (e.g. a split view).
  */
-function buildSchema20Doc(): Record<string, unknown> {
+function buildSchema20Doc(calendarCollapsed = false, edit: (doc: Doc) => void = () => {}): Record<string, unknown> {
   const doc = buildDoc({ kind: 'person', personId: 'p-ana', group: 'members' }, (d) => {
     const alpha = d.teams[0]!
     alpha.members[0]!.notes = 'Ana main text, from before notes had pages'
     alpha.generalNotes = 'Alpha team text, from before the note tree'
+    edit(d)
   }) as unknown as Record<string, unknown>
   doc.schemaVersion = 20
   const nav = doc.nav as Record<string, unknown>
   // Schema 20 kept the calendar's collapse alone; schema 21 made it one state per side.
   delete nav.sideCollapsed
-  nav.calendarCollapsed = false
+  nav.calendarCollapsed = calendarCollapsed
   delete nav.collapsedNoteFolders
   for (const team of doc.teams as Record<string, unknown>[]) {
     delete team.noteTree
@@ -268,7 +275,7 @@ test('team: folders, nested note, collapse folder, delete folder + Undo', async 
 test('mention a person note and Team notes, hover shows the path, click opens it', async ({ page }) => {
   await openFixture(page, buildDoc({ kind: 'general', noteId: 'n-kickoff' }, (d) => {
     const alpha = d.teams[0]!
-    alpha.members[0]!.notePages = [{ id: 'pn-career', title: 'Career plan', body: 'Ana wants to lead', order: 0 }]
+    alpha.members[0]!.notePages = [note('pn-career', 'Career plan', null, 0, 'Ana wants to lead')]
     alpha.generalNotes = 'The team page'
     alpha.noteTree = [folder('f-projects', 'Projects', null, 0), note('n-kickoff', 'Q1 kickoff', 'f-projects', 0)]
   }))
@@ -317,11 +324,11 @@ test('mention a person note and Team notes, hover shows the path, click opens it
   await expect(pane.locator('.tt-backlinks-chip')).toHaveText(/1/)
 })
 
-test('breadcrumb: name step returns to Main; folder step menu opens a sibling note; Reveal in list', async ({ page }) => {
+test('breadcrumb: name step returns to Main; folder step menu opens a sibling note; Show in list', async ({ page }) => {
   await openFixture(page, buildDoc({ kind: 'person', personId: 'p-ana', group: 'members', noteId: 'pn-career' }, (d) => {
     const alpha = d.teams[0]!
     alpha.members[0]!.notes = 'Ana main'
-    alpha.members[0]!.notePages = [{ id: 'pn-career', title: 'Career plan', body: 'Career body', order: 0 }]
+    alpha.members[0]!.notePages = [note('pn-career', 'Career plan', null, 0, 'Career body')]
     alpha.noteTree = [
       folder('f-projects', 'Projects', null, 0),
       folder('f-ingress', 'Ingress', 'f-projects', 0),
@@ -363,22 +370,33 @@ test('breadcrumb: name step returns to Main; folder step menu opens a sibling no
   await expect(menuItem(page, 'Kickoff')).toBeVisible()
   await page.keyboard.press('Escape')
 
-  // Reveal in list: with the list folded and Projects closed, it unfolds the list, opens the folder's ancestors
-  // and focuses its row, while the pane stays on its note.
+  // Show in list: with Ingress and Projects both closed and the list folded, it unfolds the list and opens the
+  // folder's ancestors (Projects) but not the folder itself, then focuses and picks its row, while the pane stays
+  // on its note (hidden inside the still-closed Ingress).
+  await row(pane, 'Ingress').click()
+  await expect(row(pane, 'Ingress')).toHaveAttribute('aria-expanded', 'false')
+  await row(pane, 'Projects').click()
+  await expect(row(pane, 'Projects')).toHaveAttribute('aria-expanded', 'false')
+  await expect(row(pane, 'Ingress')).toHaveCount(0)
   await pane.locator('.tt-notes-list-toggle').click()
   await expect(list(pane)).toHaveClass(/tt-notes-list-collapsed/)
   await folderStep('Ingress').click()
-  await menuItem(page, 'Reveal in list').click()
+  await menuItem(page, 'Show in list').click()
   await expect(list(pane)).not.toHaveClass(/tt-notes-list-collapsed/)
+  await expect(row(pane, 'Projects')).toHaveAttribute('aria-expanded', 'true')
+  await expect(row(pane, 'Ingress')).toHaveAttribute('aria-expanded', 'false')
   await expect(row(pane, 'Ingress')).toBeFocused()
+  await expect(row(pane, 'Ingress')).toHaveClass(/tt-notes-list-picked/)
   await expect(row(pane, 'Ingress')).toBeInViewport()
+  await expect(row(pane, 'Retro')).toHaveCount(0)
   await expect(crumbCurrent(pane)).toHaveText('Retro')
+  await expect(pane.locator('.editor')).toContainText('Retro body')
 })
 
 test('move a person note to another person, then a folder to another team; mentions flattened; Undo restores', async ({ page }) => {
   await openFixture(page, buildDoc({ kind: 'person', personId: 'p-ana', group: 'members', noteId: 'pn-career' }, (d) => {
     const alpha = d.teams[0]!
-    alpha.members[0]!.notePages = [{ id: 'pn-career', title: 'Career plan', body: 'Talk to @[Bruno](person:p-bruno)', order: 0 }]
+    alpha.members[0]!.notePages = [note('pn-career', 'Career plan', null, 0, 'Talk to @[Bruno](person:p-bruno)')]
     alpha.generalNotes = 'Links: @[Career plan](pnote:pn-career) and @[Ingress](tnote:n-ingress)'
     alpha.noteTree = [folder('f-projects', 'Projects', null, 0), note('n-ingress', 'Ingress', 'f-projects', 0, 'Owner @[Ana](person:p-ana)')]
   }))
@@ -655,10 +673,7 @@ test('split view: a note deleted from one pane while the other shows it; Undo re
   await openFixture(page, buildDoc({ kind: 'person', personId: 'p-ana', group: 'members', noteId: 'pn-goals' }, (d) => {
     const ana = d.teams[0]!.members[0]!
     ana.notes = 'See @[Career plan](pnote:pn-career)'
-    ana.notePages = [
-      { id: 'pn-career', title: 'Career plan', body: 'grow', order: 0 },
-      { id: 'pn-goals', title: 'Goals', body: '', order: 1 },
-    ]
+    ana.notePages = [note('pn-career', 'Career plan', null, 0, 'grow'), note('pn-goals', 'Goals', null, 1)]
     d.nav.split = true
     d.nav.teamSplit = { [ALPHA]: true }
     d.nav.panes[1] = { history: [{ teamId: ALPHA, ref: { kind: 'person', personId: 'p-ana', group: 'members', noteId: 'pn-career' } }], index: 0 }
@@ -683,4 +698,306 @@ test('split view: a note deleted from one pane while the other shows it; Undo re
   await expect(crumbCurrent(right)).toHaveText('Ana')
   await expect(chip).toHaveText('@Career plan')
   await expect(right.locator('.editor')).toContainText('and more')
+})
+
+// --- Round 2 ---------------------------------------------------------------------------------------------------------
+
+/** Splits the view (Alpha), the right pane at `right`. */
+function splitRight(d: Doc, right: ModuleRef): void {
+  d.nav.split = true
+  d.nav.teamSplit = { [ALPHA]: true }
+  d.nav.panes[1] = { history: [{ teamId: ALPHA, ref: right }], index: 0 }
+}
+
+const WIDE = { width: 1600, height: 900 } // two panes wide enough for a side column each (side-column.ts folds below 480px)
+const pane1 = (page: Page): Locator => page.locator('.tt-pane[data-pane-idx="1"]')
+const calendarCol = (pane: Locator): Locator => pane.locator('.tt-daily-calendar-col')
+const DAY = '2026-12-09'
+
+/** The open context menu's labels, top to bottom, without the ✓ of the checked one. */
+async function menuLabels(page: Page): Promise<string[]> {
+  return (await page.locator('.tt-context-menu .tt-context-menu-item').allTextContents()).map((s) => s.replace('✓', '').trim())
+}
+
+test('person folders: create one, a note and a subfolder inside, drag a note in, delete + Undo', async ({ page }) => {
+  await openFixture(page, buildDoc({ kind: 'person', personId: 'p-ana', group: 'members' }, (d) => {
+    d.teams[0]!.members[0]!.notePages = [note('pn-career', 'Career plan', null, 0, 'Career body')]
+  }))
+  const pane = pane0(page)
+  await expect(pane.locator('.tt-notes-list-heading')).toHaveText("Ana's notes")
+
+  // A person's list has New folder too; the new folder is selected, so New note goes inside it.
+  await pane.locator('.tt-notes-list-new-folder').click()
+  await nameDialog(page, 'Reviews')
+  await expect(row(pane, 'Reviews')).toBeFocused()
+  await pane.locator('.tt-notes-list-new-note').click()
+  await nameDialog(page, 'Q1 review')
+  await expect(crumbCurrent(pane)).toHaveText('Q1 review')
+  await expect(row(pane, 'Q1 review')).toHaveAttribute('aria-level', '2')
+  // The breadcrumb: › Ana › Reviews › Q1 review, the folder a step of its own as on a team note.
+  await expect(pane.locator('.tt-pane-crumb-person')).toHaveText('Ana')
+  await expect(pane.locator('.tt-pane-crumb-folder:visible', { hasText: 'Reviews' })).toBeVisible()
+
+  // The folder's menu creates inside it: a subfolder, then a note in that.
+  await rowMenu(pane, 'Reviews', 'New subfolder here')
+  await nameDialog(page, 'Archive')
+  await expect(row(pane, 'Archive')).toHaveAttribute('aria-level', '2')
+  await rowMenu(pane, 'Archive', 'New note here')
+  await nameDialog(page, 'Old review')
+  await expect(crumbCurrent(pane)).toHaveText('Old review')
+  await expect(row(pane, 'Old review')).toHaveAttribute('aria-level', '3')
+  await expect.poll(() => rowTitles(pane)).toEqual(['Main', 'Career plan', 'Reviews', 'Q1 review', 'Archive', 'Old review'])
+
+  // A top-level note dropped onto the middle of the folder goes inside it, last.
+  const reviews = row(pane, 'Reviews')
+  const h = (await reviews.boundingBox())!.height
+  await row(pane, 'Career plan').dragTo(reviews, { targetPosition: { x: 40, y: h / 2 } })
+  await expect.poll(() => rowTitles(pane)).toEqual(['Main', 'Reviews', 'Q1 review', 'Archive', 'Old review', 'Career plan'])
+  await expect(row(pane, 'Career plan')).toHaveAttribute('aria-level', '2')
+
+  // Deleting the folder takes its whole subtree (the open note too: the pane goes to Main); the toast counts the
+  // notes in it at any depth, and Undo brings every one back where it was.
+  await rowMenu(pane, 'Reviews', 'Delete')
+  await expect.poll(() => rowTitles(pane)).toEqual(['Main'])
+  await expect(row(pane, 'Main')).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('.tt-toast:not(.tt-toast-leaving)', { hasText: 'Folder deleted with 3 notes' })).toBeVisible()
+  await undoButton(page).click()
+  await expect.poll(() => rowTitles(pane)).toEqual(['Main', 'Reviews', 'Q1 review', 'Archive', 'Old review', 'Career plan'])
+  await expect(row(pane, 'Old review')).toHaveAttribute('aria-level', '3')
+  await row(pane, 'Career plan').click()
+  await expect(pane.locator('.editor')).toContainText('Career body')
+})
+
+test('one collapse per side, shared by the calendar and the notes list: Alt+C, a module switch and a reload', async ({ page }) => {
+  await openFixture(page, buildDoc({ kind: 'daily', date: DAY }, (d) => splitRight(d, { kind: 'general' })), WIDE)
+  const left = pane0(page)
+  const right = pane1(page)
+  await expect(calendarCol(left)).not.toHaveClass(/tt-daily-collapsed/)
+  await expect(list(right)).not.toHaveClass(/tt-notes-list-collapsed/)
+
+  // Fold the calendar on the left: the left side is folded, the right one stays open.
+  await left.locator('.tt-daily-calendar-toggle').click()
+  await expect(calendarCol(left)).toHaveClass(/tt-daily-collapsed/)
+  await expect(list(right)).not.toHaveClass(/tt-notes-list-collapsed/)
+
+  // A person's notes on the left take that side's state: folded.
+  await openModule(left, 'Members')
+  await left.locator('.tt-org-box', { hasText: 'Ana' }).dblclick()
+  await expect(left.locator('.tt-notes-list-heading')).toHaveText("Ana's notes")
+  await expect(list(left)).toHaveClass(/tt-notes-list-collapsed/)
+  await expect(list(right)).not.toHaveClass(/tt-notes-list-collapsed/)
+  // A folded list never blocks creating: Alt+N names and opens a new note.
+  await left.locator('.editor').click()
+  await page.keyboard.press('Alt+n')
+  await nameDialog(page, 'Made while folded')
+  await expect(crumbCurrent(left)).toHaveText('Made while folded')
+  await expect(list(left)).toHaveClass(/tt-notes-list-collapsed/)
+  // Lock/Close writes that edit to the file with the app's stamp (the fixture is hand-made, without one), so the
+  // reload below opens the browser's copy without asking which side to keep.
+  await lockClose(page)
+  await reopenLastPlain(page)
+  await waitForWritable(page)
+  await expect(list(left)).toHaveClass(/tt-notes-list-collapsed/)
+  await expect(list(right)).not.toHaveClass(/tt-notes-list-collapsed/)
+
+  // Alt+C on a notes pane folds and unfolds that pane's side only.
+  await right.locator('.editor').click()
+  await page.keyboard.press('Alt+c')
+  await expect(list(right)).toHaveClass(/tt-notes-list-collapsed/)
+  await expect(list(left)).toHaveClass(/tt-notes-list-collapsed/)
+  await page.keyboard.press('Alt+c')
+  await expect(list(right)).not.toHaveClass(/tt-notes-list-collapsed/)
+  await expect(list(left)).toHaveClass(/tt-notes-list-collapsed/)
+
+  // Alt+C on a daily pane: back on the left's daily notes the calendar is still folded (the same side), and Alt+C
+  // there unfolds it and folds it again.
+  await openModule(left, 'Daily notes')
+  await expect(calendarCol(left)).toHaveClass(/tt-daily-collapsed/)
+  await left.locator('.editor').click()
+  await page.keyboard.press('Alt+c')
+  await expect(calendarCol(left)).not.toHaveClass(/tt-daily-collapsed/)
+  await page.keyboard.press('Alt+c')
+  await expect(calendarCol(left)).toHaveClass(/tt-daily-collapsed/)
+  await expect(list(right)).not.toHaveClass(/tt-notes-list-collapsed/)
+
+  // A reload: navigation state lives in the browser's copy (never an edit), so let it land there first.
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await expect.poll(() => liveDatabaseDump(page), { timeout: 10_000 }).toMatch(/sideCollapsed\W+true\W+false/)
+  await page.reload()
+  await expect(page.locator('.tt-start-screen')).toBeVisible()
+  await reopenLastPlain(page)
+  await waitForWritable(page)
+  await expect(calendarCol(left)).toHaveClass(/tt-daily-collapsed/)
+  await expect(list(right)).not.toHaveClass(/tt-notes-list-collapsed/)
+  await openModule(left, 'Members')
+  await left.locator('.tt-org-box', { hasText: 'Ana' }).dblclick()
+  await expect(list(left)).toHaveClass(/tt-notes-list-collapsed/)
+})
+
+test('a schema-20 file with the calendar folded opens with both sides folded', async ({ page }) => {
+  await openFixture(page, buildSchema20Doc(true, (d) => splitRight(d, { kind: 'daily', date: DAY })), WIDE)
+  const left = pane0(page)
+  const right = pane1(page)
+  await expect(left.locator('.editor')).toContainText('Ana main text, from before notes had pages')
+  await expect(list(left)).toHaveClass(/tt-notes-list-collapsed/)
+  await expect(calendarCol(right)).toHaveClass(/tt-daily-collapsed/)
+  // From then on each side is its own.
+  await left.locator('.tt-notes-list-toggle').click()
+  await expect(list(left)).not.toHaveClass(/tt-notes-list-collapsed/)
+  await expect(calendarCol(right)).toHaveClass(/tt-daily-collapsed/)
+})
+
+test('the backlinks chip sits on the open row, or under the toggle when the list is folded', async ({ page }) => {
+  await openFixture(page, buildDoc({ kind: 'person', personId: 'p-ana', group: 'members', noteId: 'pn-career' }, (d) => {
+    const alpha = d.teams[0]!
+    alpha.members[0]!.notes = 'Agenda: @[Kickoff](tnote:n-kickoff)'
+    alpha.members[0]!.notePages = [note('pn-career', 'Career plan', null, 0, 'Career body')]
+    alpha.generalNotes = 'See @[Career plan](pnote:pn-career)'
+    alpha.noteTree = [folder('f-projects', 'Projects', null, 0), note('n-kickoff', 'Kickoff', 'f-projects', 0)]
+  }))
+  const pane = pane0(page)
+  const chips = pane.locator('.tt-backlinks-chip')
+  const inStrip = list(pane).locator('.tt-notes-list-badge-slot .tt-backlinks-chip')
+  await expect(crumbCurrent(pane)).toHaveText('Career plan')
+
+  // List open: on the open note's row, and nowhere else (not in the person header).
+  await expect(row(pane, 'Career plan').locator('.tt-backlinks-chip')).toHaveText(/1/)
+  await expect(chips).toHaveCount(1)
+  await expect(pane.locator('.tt-person-header .tt-backlinks-chip')).toHaveCount(0)
+
+  // List folded: under the toggle, as on the daily calendar.
+  await pane.locator('.tt-notes-list-toggle').click()
+  await expect(list(pane)).toHaveClass(/tt-notes-list-collapsed/)
+  await expect(inStrip).toBeVisible()
+  await expect(inStrip).toHaveText(/1/)
+  await expect(chips).toHaveCount(1)
+
+  // Open again: back on the row.
+  await pane.locator('.tt-notes-list-toggle').click()
+  await expect(row(pane, 'Career plan').locator('.tt-backlinks-chip')).toHaveText(/1/)
+  await expect(inStrip).toHaveCount(0)
+
+  // A team note the same way.
+  await openModule(pane, 'General notes')
+  await row(pane, 'Kickoff').click()
+  await expect(crumbCurrent(pane)).toHaveText('Kickoff')
+  await expect(row(pane, 'Kickoff').locator('.tt-backlinks-chip')).toHaveText(/1/)
+  await expect(chips).toHaveCount(1)
+  await pane.locator('.tt-notes-list-toggle').click()
+  await expect(inStrip).toHaveText(/1/)
+  await expect(chips).toHaveCount(1)
+})
+
+/**
+ * A file a round-1 dev build wrote: schema 21, but person pages flat (no `kind`, no `parentId`) and the list's collapse
+ * in its own `notesListCollapsed`, no `sideCollapsed`. The array is out of order on purpose: `order` decides.
+ */
+function buildRound1Doc(): Record<string, unknown> {
+  const doc = buildDoc({ kind: 'person', personId: 'p-ana', group: 'members' }, (d) => {
+    d.teams[0]!.generalNotes = 'See @[Goals](pnote:pn-goals)'
+  }) as unknown as Record<string, unknown>
+  const nav = doc.nav as Record<string, unknown>
+  delete nav.sideCollapsed
+  nav.notesListCollapsed = false
+  const alpha = (doc.teams as Record<string, unknown>[])[0]!
+  const ana = (alpha.members as Record<string, unknown>[])[0]!
+  ana.notePages = [
+    { id: 'pn-goals', title: 'Goals', body: 'Goals body', order: 1 },
+    { id: 'pn-career', title: 'Career plan', body: 'Career body', order: 0 },
+    { id: 'pn-feedback', title: 'Feedback', body: 'Feedback body', order: 2 },
+  ]
+  return doc
+}
+
+test('a round-1 file with flat person pages opens intact: every page at top level, in order', async ({ page }) => {
+  await openFixture(page, buildRound1Doc())
+  const pane = pane0(page)
+  await expect.poll(() => rowTitles(pane)).toEqual(['Main', 'Career plan', 'Goals', 'Feedback'])
+  for (const title of ['Career plan', 'Goals', 'Feedback']) await expect(row(pane, title)).toHaveAttribute('aria-level', '1')
+  await expect(list(pane)).not.toHaveClass(/tt-notes-list-collapsed/)
+  await row(pane, 'Goals').click()
+  await expect(pane.locator('.editor')).toContainText('Goals body')
+  await expect(pane.locator('.tt-pane-crumb-folder')).toHaveCount(0)
+
+  // A mention of a flat page still resolves.
+  await openModule(pane, 'General notes')
+  await pane.locator('.editor a.ref[data-ref="pnote:pn-goals"]').click()
+  await expect(crumbCurrent(pane)).toHaveText('Goals')
+
+  // A structural edit, then Lock/Close: the file's pages are tree nodes now, at the top level, order kept.
+  await pane.locator('.tt-notes-list-new-note').click()
+  await nameDialog(page, 'Later')
+  await lockClose(page)
+  const text = new TextDecoder().decode(new Uint8Array(await readOpfsFile(page, FILE)))
+  const saved = JSON.parse(text.slice('TMV-PLAIN2\n'.length, text.indexOf('\n', 'TMV-PLAIN2\n'.length))).doc as Doc
+  const pages = saved.teams.find((tm) => tm.id === ALPHA)!.members[0]!.notePages!
+  const byId = (id: string): NoteNode => pages.find((p) => p.id === id)!
+  expect(byId('pn-career')).toMatchObject({ kind: 'note', parentId: null, order: 0, body: 'Career body' })
+  expect(byId('pn-goals')).toMatchObject({ kind: 'note', parentId: null, order: 1, body: 'Goals body' })
+  expect(byId('pn-feedback')).toMatchObject({ kind: 'note', parentId: null, order: 2, body: 'Feedback body' })
+  expect(saved.nav).not.toHaveProperty('notesListCollapsed')
+})
+
+test("breadcrumb: the last-step ▾ only switches notes, on a person's notes and a team's; folder steps create and show in list", async ({ page }) => {
+  await openFixture(page, buildDoc({ kind: 'person', personId: 'p-ana', group: 'members' }, (d) => {
+    const alpha = d.teams[0]!
+    alpha.members[0]!.notePages = [
+      folder('pf-1on1', 'One-on-ones', null, 0),
+      note('pn-q1', 'Q1', 'pf-1on1', 0),
+      note('pn-q2', 'Q2', 'pf-1on1', 1),
+      note('pn-career', 'Career plan', null, 1),
+    ]
+    alpha.noteTree = [folder('f-projects', 'Projects', null, 0), note('n-kickoff', 'Kickoff', 'f-projects', 0), note('n-roadmap', 'Roadmap', null, 1)]
+  }))
+  const pane = pane0(page)
+  const lastStep = pane.locator('.tt-pane-crumb-menu')
+  const folderStep = (title: string): Locator => pane.locator('.tt-pane-crumb-folder:visible', { hasText: title })
+  /** Opens `opener`'s menu, checks its labels are exactly `labels`, and closes it. */
+  const expectMenu = async (opener: Locator, labels: string[]): Promise<void> => {
+    await opener.click()
+    await expect.poll(() => menuLabels(page)).toEqual(labels)
+    for (const action of ['Duplicate', 'Copy to…', 'Move to…', 'Rename', 'Delete', 'New note']) {
+      await expect(page.locator('.tt-context-menu .tt-context-menu-item', { hasText: new RegExp(`^${action}$`) })).toHaveCount(0)
+    }
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.tt-context-menu')).toHaveCount(0)
+  }
+
+  // A person's Main: the top-level notes only (no folder, no action).
+  await expect(crumbCurrent(pane)).toHaveText('Ana')
+  await expectMenu(lastStep, ['Main', 'Career plan'])
+  // A note in a folder: that folder's notes only.
+  await row(pane, 'Q1').click()
+  await expect(crumbCurrent(pane)).toHaveText('Q1')
+  await expectMenu(lastStep, ['Q1', 'Q2'])
+  // The folder step: its notes, then Show in list and New note here.
+  await expectMenu(folderStep('One-on-ones'), ['Q1', 'Q2', 'Show in list', 'New note here'])
+
+  // New note here creates in that folder.
+  await folderStep('One-on-ones').click()
+  await menuItem(page, 'New note here').click()
+  await nameDialog(page, 'Q3')
+  await expect(crumbCurrent(pane)).toHaveText('Q3')
+  await expect(row(pane, 'Q3')).toHaveAttribute('aria-level', '2')
+
+  // Show in list on a person folder, with the list folded: it unfolds, and the folder row is focused and picked
+  // while the open note keeps its own mark.
+  await pane.locator('.tt-notes-list-toggle').click()
+  await expect(list(pane)).toHaveClass(/tt-notes-list-collapsed/)
+  await folderStep('One-on-ones').click()
+  await menuItem(page, 'Show in list').click()
+  await expect(list(pane)).not.toHaveClass(/tt-notes-list-collapsed/)
+  await expect(row(pane, 'One-on-ones')).toBeFocused()
+  await expect(row(pane, 'One-on-ones')).toHaveClass(/tt-notes-list-picked/)
+  await expect(row(pane, 'Q3')).toHaveAttribute('aria-current', 'page')
+  await expect(crumbCurrent(pane)).toHaveText('Q3')
+
+  // Team notes: the same rules.
+  await openModule(pane, 'General notes')
+  await expect(row(pane, 'Team notes')).toHaveAttribute('aria-current', 'page')
+  await expectMenu(lastStep, ['Team notes', 'Roadmap'])
+  await row(pane, 'Kickoff').click()
+  await expect(crumbCurrent(pane)).toHaveText('Kickoff')
+  await expectMenu(lastStep, ['Kickoff'])
+  await expectMenu(folderStep('Projects'), ['Kickoff', 'Show in list', 'New note here'])
 })

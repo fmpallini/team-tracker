@@ -24,7 +24,7 @@
  *   state.
  */
 import type { NoteNode, Team } from './types'
-import { ensureOwnerNodes, findNode, noteTree, ownerNodes, placeNode, subtreeIds, TEAM_MAIN_NOTE, type NoteOwner } from './notes'
+import { ensureOwnerNodes, findNode, noteTree, ownerNodes, ownerPerson, placeNode, subtreeIds, TEAM_MAIN_NOTE, type NoteOwner } from './notes'
 import { stripAllRefs, unlinkRefsInTeam } from './refs'
 
 const isFixed = (owner: NoteOwner, id: string | null): id is null | typeof TEAM_MAIN_NOTE =>
@@ -39,7 +39,7 @@ const sameOwner = (a: NoteOwner, b: NoteOwner): boolean =>
 /** The fixed note's text (Main / Team notes), or undefined when the person is gone. */
 function fixedBody(team: Team, owner: NoteOwner): string | undefined {
   if (owner.kind === 'team') return team.generalNotes ?? ''
-  return team[owner.group].find((p) => p.id === owner.personId)?.notes
+  return ownerPerson(team, owner)?.notes
 }
 
 /** A note holding the fixed note's text through `body`, titled `mainTitle`, not yet in any tree. */

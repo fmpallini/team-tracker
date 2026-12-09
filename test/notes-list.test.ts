@@ -222,6 +222,30 @@ describe('createNotesList', () => {
     expect(list.root.classList.contains('tt-notes-list-reveal')).toBe(true) // only an unfold fades in
   })
 
+  test('folding the list from a focused row puts focus on its toggle, by Alt+C or by the toggle itself', () => {
+    // The folded list hides its rows (display: none): focus left on one would fall to <body>, and the arrows stop.
+    const { list, store } = mount(TREE)
+    const toggle = list.root.querySelector<HTMLButtonElement>('.tt-notes-list-toggle')!
+    const rowEl = (id: string): HTMLElement => list.root.querySelector<HTMLElement>(`.tt-notes-list-row[data-item-id="${id}"]`)!
+    rowEl('n1').focus()
+    toggleSideColumn(store, 0) // Alt+C (main.ts) toggles the focused pane's side
+    expect(list.root.classList.contains('tt-notes-list-collapsed')).toBe(true)
+    expect(document.activeElement).toBe(toggle)
+    toggleSideColumn(store, 0) // unfolding moves nothing
+    expect(document.activeElement).toBe(toggle)
+
+    rowEl('n2').focus()
+    toggle.click() // jsdom's click() does not focus the button: the fold itself must
+    expect(document.activeElement).toBe(toggle)
+    toggle.click()
+
+    // Focus outside the list is not the list's to move.
+    const outside = document.body.appendChild(document.createElement('button'))
+    outside.focus()
+    toggleSideColumn(store, 0)
+    expect(document.activeElement).toBe(outside)
+  })
+
   test('a narrow pane folds the list whatever the pref says, and a toggle click lifts it', async () => {
     const ro = stubResizeObserver()
     const body = paneBody()

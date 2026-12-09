@@ -14,7 +14,7 @@ import { findTeam as docFindTeam } from '../core/document'
 import { el } from '../ui/dom'
 import { withDisposal } from './lifecycle'
 import { BACKLINK_SECTIONS } from '../core/search'
-import { findTeamNode, resolveNoteLoc, TEAM_MAIN_NOTE } from '../core/notes'
+import { findTeamNode, noteLoc, resolveNoteLoc, TEAM_MAIN_NOTE, type NoteOwner } from '../core/notes'
 import { mountNoteTreePanel } from '../ui/note-tree-panel'
 
 const isNote = (n: TeamNoteNode | undefined): n is TeamNoteNode => !!n && n.kind !== 'folder'
@@ -23,6 +23,8 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
   if (loc.ref.kind !== 'general') return // registered only for 'general'; defensive
   const teamId = loc.teamId
   const lc = ctx.locale
+  /** Whose notes this pane shows: the side list's owner, and what every loc below is built from (noteLoc). */
+  const owner: NoteOwner = { kind: 'team', teamId }
 
   function findTeam(): Team | undefined {
     return docFindTeam(ctx.store.doc, teamId)
@@ -35,10 +37,6 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
   const team = findTeam()
   const noteId = requested !== undefined && requested !== TEAM_MAIN_NOTE && team && isNote(findTeamNode(team, requested)) ? requested : undefined
   const isMain = noteId === undefined
-  /** This team's note `id` (undefined = Team notes) as a loc. */
-  function locFor(id: string | undefined): Loc {
-    return { teamId, ref: id === undefined ? { kind: 'general' } : { kind: 'general', noteId: id } }
-  }
   function findNote(tm: Team | undefined): TeamNoteNode | undefined {
     const n = tm && noteId !== undefined ? findTeamNode(tm, noteId) : undefined
     return isNote(n) ? n : undefined
@@ -78,11 +76,10 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
   // The side list: this team's tree, its New / Rename / Delete / drag flows, the pane-body events and the open
   // note's backlinks chip (`tnote:main` on Team notes, `tnote:<id>` on any other), on its row.
   const panel = mountNoteTreePanel(container, ctx, {
-    owner: { kind: 'team', teamId },
+    owner,
     noteId,
     heading: t(lc, 'notes_team_main'),
     mainTitle: t(lc, 'notes_team_main'),
-    locFor,
     focusEditor: () => editor.focus(),
     leave: (text) => leave(text),
   })
@@ -125,7 +122,7 @@ export const renderGeneralNotes = withDisposal((container: HTMLElement, loc: Loc
     // refuses (the other pane already shows Team notes, and two editors on one note would overwrite each other)
     // this instance degrades to a placeholder.
     if (!isMain && !findNote(tm)) {
-      ctx.pm.openInPane(ctx.paneIdx, resolveNoteLoc(ctx.store.doc, locFor(noteId)))
+      ctx.pm.openInPane(ctx.paneIdx, resolveNoteLoc(ctx.store.doc, noteLoc(owner, noteId)))
       if (!torn) leave(t(lc, 'notes_note_gone'))
       return
     }

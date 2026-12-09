@@ -10,12 +10,13 @@
 // (onStoreChange) after its own checks; the panel never subscribes to the store itself. It only listens to
 // nav changes (onMutate), which the store's subscribers never hear of. Switching notes stays a navigation
 // (openInPane): the module remounts with a fresh editor, and this panel with it.
-import type { Doc, Loc, NoteNode, Team } from '../core/types'
+import type { Doc, NoteNode, Team } from '../core/types'
 import { t } from '../core/i18n'
 import { findTeam as docFindTeam } from '../core/document'
 import type { ChangeScope } from '../core/scope'
 import {
-  TEAM_MAIN_NOTE, addNode, ensureOwnerNodes, findNode, ownerNodes, ownerTree, placeNode, removeNode, subtreeIds, type NoteOwner,
+  TEAM_MAIN_NOTE, addNode, ensureOwnerNodes, findNode, noteLoc, ownerNodes, ownerPresent, ownerTree, placeNode, removeNode, subtreeIds,
+  type NoteOwner,
 } from '../core/notes'
 import { deleteInTeamWithUndo } from '../core/undo-delete'
 import { NEW_ITEM_EVENT, NEW_NOTE_EVENT, REVEAL_NOTE_FOLDER_EVENT, type ModuleCtx, type NewNoteDetail } from './panes'
@@ -35,7 +36,6 @@ export interface NoteTreePanelSpec {
   mainTitle: string
   /** "1:1s" on a person's Main. */
   mainBadge?: string
-  locFor(id: string | undefined): Loc
   /** Opening the open note again: re-navigating would only remount the editor and drop its caret and undo history. */
   focusEditor(): void
   /** Called when the pane must degrade (the open note is doomed and this pane cannot leave). */
@@ -91,9 +91,6 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
   function nodesIn(tm: Team | undefined): NoteNode[] | undefined {
     return tm && ownerNodes(tm, owner)
   }
-  function ownerPresent(tm: Team): boolean {
-    return owner.kind === 'team' || tm[owner.group].some((p) => p.id === owner.personId)
-  }
 
   /** What the rows last showed of nav.collapsedNoteFolders, so the nav listener below rebuilds only on a change. */
   let shownCollapsed = ''
@@ -103,7 +100,7 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
     const tm = findTeam()
     const collapsed = collapsedFolders(ctx.store.doc)
     shownCollapsed = JSON.stringify(collapsed)
-    if (!tm || !ownerPresent(tm)) return []
+    if (!tm || !ownerPresent(tm, owner)) return []
     const closed = new Set(collapsed)
     const main: NotesListRow = { id: MAIN_ROW, kind: 'main', title: spec.mainTitle, depth: 0 }
     if (spec.mainBadge !== undefined) main.badge = spec.mainBadge
@@ -137,7 +134,7 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
       spec.focusEditor()
       return
     }
-    ctx.pm.openInPane(ctx.paneIdx, spec.locFor(id))
+    ctx.pm.openInPane(ctx.paneIdx, noteLoc(owner, id))
   }
 
   /** Folder open/closed is navigation, not content: updateNav, never dirty. The nav listener rebuilds the lists. */
@@ -191,7 +188,7 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
         // null when the update was blocked (read-only tab), or the team or person is gone.
         if (created === null) return
         openAncestors(created)
-        if (kind === 'note') ctx.pm.openInPane(ctx.paneIdx, spec.locFor(created))
+        if (kind === 'note') ctx.pm.openInPane(ctx.paneIdx, noteLoc(owner, created))
         else list.reveal(created, { focus: true })
       },
     })
@@ -232,7 +229,7 @@ export function mountNoteTreePanel(container: HTMLElement, ctx: ModuleCtx, spec:
     // Still here on a doomed note: leavePanesShowing skipped this pane (the other one shows the fixed note, or the
     // pane's nav did not name this note). Asking again keeps the refusal's own feedback, then the placeholder.
     if (noteId !== undefined && !released && doomed.includes(noteId)) {
-      ctx.pm.openInPane(ctx.paneIdx, spec.locFor(undefined))
+      ctx.pm.openInPane(ctx.paneIdx, noteLoc(owner))
       if (!released) spec.leave(t(lc, 'notes_note_gone'))
     }
     let removed = 0

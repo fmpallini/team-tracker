@@ -8,7 +8,7 @@ import { parseRef, refTooltip, type RefInfo, type LabelResolver } from '../core/
 import { t, todayIso, formatDateWithWeekday, parseLocaleDate, type Locale } from '../core/i18n'
 import { normalize, type RefCandidate, type NoteRefCandidate, type TeamRefCandidates } from '../core/search'
 import { REF_KINDS } from '../core/refs'
-import { TEAM_MAIN_NOTE, notePath, findPersonNote, findTeamNode } from '../core/notes'
+import { TEAM_MAIN_NOTE, notePath, findTeamNode, noteLoc, personNoteOwner, personOwner } from '../core/notes'
 import { addDaysIso } from '../core/date'
 import { matchRelativeWeekdays } from '../core/relative-date'
 import type { Store } from '../core/store'
@@ -395,26 +395,19 @@ export function makeRefClickHandler(store: Store, pm: PaneManager, paneIdx: 0 | 
     const team = docFindTeam(store.doc, teamId)
     if (target.kind === 'pnote') {
       // The page's owner, wherever it sits in the team. A dangling id opens nothing, like the other kinds.
-      for (const g of ['stakeholders', 'members'] as const) {
-        const owner = team?.[g].find((p) => p.notePages?.some((n) => n.id === target.id))
-        if (owner) { navigateToLoc(store, pm, paneIdx, { teamId, ref: { kind: 'person', personId: owner.id, group: g, noteId: target.id } }, opts); return }
-      }
+      const holder = team && personNoteOwner(team, target.id)
+      if (holder) navigateToLoc(store, pm, paneIdx, noteLoc(holder.owner, target.id), opts)
       return
     }
     if (target.kind === 'tnote') {
       // TEAM_MAIN_NOTE is the fixed "Team notes" note, which is the general ref with no noteId.
-      navigateToLoc(store, pm, paneIdx, { teamId, ref: target.id === TEAM_MAIN_NOTE ? { kind: 'general' } : { kind: 'general', noteId: target.id } }, opts)
+      navigateToLoc(store, pm, paneIdx, noteLoc({ kind: 'team', teamId }, target.id === TEAM_MAIN_NOTE ? undefined : target.id), opts)
       return
     }
-    const group = team?.stakeholders.some((p) => p.id === target.id)
-      ? 'stakeholders'
-      : team?.members.some((p) => p.id === target.id)
-        ? 'members'
-        : null
-    // No toast on a dangling person ref either — same reasoning as above,
+    // A person mention opens their Main. No toast on a dangling person ref either — same reasoning as above,
     // and consistent with the other 3 kinds instead of the other way around.
-    if (!group) return
-    navigateToLoc(store, pm, paneIdx, { teamId, ref: { kind: 'person', personId: target.id, group } }, opts)
+    const owner = team && personOwner(team, target.id)
+    if (owner) navigateToLoc(store, pm, paneIdx, noteLoc(owner), opts)
   }
 }
 
@@ -450,15 +443,9 @@ export function makeRefLabelResolver(store: Store, teamId: string): LabelResolve
       }
       case 'pnote': {
         // Tooltip path: Person › the folders above, outermost first › Note. A folder is never a mention target.
-        for (const group of ['stakeholders', 'members'] as const) {
-          for (const owner of team[group]) {
-            const page = findPersonNote(owner, target.id)
-            if (!page) continue
-            if (page.kind === 'folder') return null
-            return { label: page.title, path: notePath(team, { kind: 'person', teamId: team.id, personId: owner.id, group }, page.id) }
-          }
-        }
-        return null
+        const holder = personNoteOwner(team, target.id)
+        if (!holder || holder.node.kind === 'folder') return null
+        return { label: holder.node.title, path: notePath(team, holder.owner, holder.node.id) }
       }
       case 'tnote': {
         if (target.id === TEAM_MAIN_NOTE) return { label: t(store.doc.prefs.locale, 'notes_team_main') }

@@ -173,7 +173,7 @@ export const renderDailyNotes = withDisposal((container: HTMLElement, loc: Loc, 
   // This pane side's collapse, shared with the notes list (ui/side-column.ts), for the lifetime of this mount;
   // unregistered in the teardown below.
   const unregisterSideColumn = registerSideColumn({
-    store: ctx.store, paneIdx: ctx.paneIdx, el: calendarCol,
+    store: ctx.store, paneIdx: ctx.paneIdx, el: calendarCol, toggle: toggleBtn,
     apply(collapsed, unfoldedInPlace) {
       calendarCol.classList.toggle('tt-daily-collapsed', collapsed)
       // Fade the month in only when it unfolds in place (styles.css .tt-daily-reveal), not

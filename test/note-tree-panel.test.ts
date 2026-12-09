@@ -59,7 +59,6 @@ function mount(setup: { tree?: Team['noteTree']; prepare?: (tm: Team) => void; c
     noteId: 'n1',
     heading: 'Team notes',
     mainTitle: 'Team notes',
-    locFor: (id) => ({ teamId: 'T1', ref: id === undefined ? { kind: 'general' } : { kind: 'general', noteId: id } }),
     focusEditor: () => {},
     leave: () => {},
     ...setup.spec,

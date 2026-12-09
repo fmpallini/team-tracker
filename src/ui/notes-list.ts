@@ -455,7 +455,7 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
   // This pane side's collapse, shared with the calendar (ui/side-column.ts), for the lifetime of this list;
   // unregistered in dispose().
   const unregisterSideColumn = registerSideColumn({
-    store: opts.store, paneIdx: opts.paneIdx, el: root,
+    store: opts.store, paneIdx: opts.paneIdx, el: root, toggle: toggleBtn,
     apply(isCollapsed, unfoldedInPlace) {
       collapsed = isCollapsed
       root.classList.toggle('tt-notes-list-collapsed', isCollapsed)
@@ -484,7 +484,7 @@ export function createNotesList(opts: NotesListOpts): NotesListHandle {
     refreshBacklinks: renderBacklinks,
     reveal(id: string, revealOpts: { focus?: boolean; highlight?: boolean } = {}): void {
       if (signal.aborted) return
-      // "Reveal in list": a folded list unfolds, as a click on its toggle would.
+      // Show in list (and any other reveal): a folded list unfolds, as a click on its toggle would.
       if (collapsed) toggleSideColumn(opts.store, opts.paneIdx)
       refresh()
       const rowEl = rowEls().find((r) => r.dataset.itemId === id)

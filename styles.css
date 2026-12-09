@@ -1558,10 +1558,10 @@ body { background: var(--bg); color: var(--fg); }
 .tt-org-box.tt-people-drop-after { box-shadow: inset -2px 0 0 0 var(--accent); }
 .tt-org-box.tt-people-drop-child { background: rgba(var(--accent-rgb), .18); }
 
-/* The ⋯ button floats over the same corner and shows on hover, or when the button itself has focus: the box takes focus on open, which must not reveal it (the keyboard reaches the menu with Space on the box). */
+/* The ⋯ button floats over the same corner and shows on hover of the box, or on its keyboard focus: the button is out of the tab order (the arrows walk the boxes and Space opens the menu), so the box's :focus-visible is what shows it to a keyboard user. */
 .tt-people-more-btn { position: absolute; bottom: 2px; right: 6px; border: none; background: transparent; border-radius: var(--r-sm); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .tt-people-more-btn:hover { background: var(--hover); }
-.tt-org-box:hover .tt-people-more-btn, .tt-people-more-btn:focus-visible { opacity: 1; }
+.tt-org-box:hover .tt-people-more-btn, .tt-org-box:focus-visible .tt-people-more-btn, .tt-people-more-btn:focus-visible { opacity: 1; }
 /* Connector lines: the parent's children wrapper draws the trunk down to the
    horizontal rail; each child draws its own stub up to the rail plus a half-
    width rail segment that merges with its siblings (first/last child drop
@@ -1632,9 +1632,9 @@ body { background: var(--bg); color: var(--fg); }
 }
 .tt-kanban-col-name:hover::after { opacity: .6; }
 .tt-kanban-col-rename-input { font: inherit; font-weight: 700; width: 100%; }
-/* Hidden until the column header it deletes from is hovered, or the button is focused. */
+/* Hidden until the column it deletes is hovered (its header or its cards, as the zone trash reveals over its own cards), or the button is focused. */
 .tt-kanban-col-delete-btn { opacity: 0; border: none; background: transparent; cursor: pointer; flex: none; }
-.tt-kanban-col-head:hover .tt-kanban-col-delete-btn, .tt-kanban-col-delete-btn:focus { opacity: 1; }
+.tt-kanban-col:hover .tt-kanban-col-delete-btn, .tt-kanban-col-delete-btn:focus { opacity: 1; }
 
 /* Grip is the sole drag source for column reorder (wireColumnHeaderDrag) —
    distinct from the header itself so clicking the name/rename input/buttons
@@ -1671,7 +1671,7 @@ body { background: var(--bg); color: var(--fg); }
    there) — the two must never visually overlap. */
 .tt-kanban.dragging .tt-kanban-dropzone { bottom: 44px; }
 .tt-kanban-empty { color: var(--muted); padding: .5rem; font-size: .85rem; }
-.tt-kanban-zone-label { display: flex; align-items: center; justify-content: space-between; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 .3rem; flex: none; }
+.tt-kanban-zone-label { display: flex; align-items: center; justify-content: space-between; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding-bottom: .3rem; flex: none; }
 /* Hidden until the zone it clears is hovered (its label row, or the body of cards under it), or the button is focused. */
 .tt-kanban-zone-trash { border: none; background: transparent; opacity: 0; cursor: pointer; }
 .tt-kanban-zone-label:hover .tt-kanban-zone-trash, .tt-kanban-zone-label:has(+ .tt-kanban-col-body-wrap:hover) .tt-kanban-zone-trash, .tt-kanban-zone-trash:focus { opacity: 1; }
@@ -1729,9 +1729,9 @@ body { background: var(--bg); color: var(--fg); }
    (confirmable via document.activeElement) with no *visible* cue, reading as
    "selection lost" after closing the edit modal or context menu. */
 .tt-kanban-card-head { position: relative; }
-/* Hidden until the card is hovered (or the button focused), so it takes no room at rest; it floats over the title's end with the card's own fill behind it. */
+/* Hidden until the card is hovered or has keyboard focus (the button is out of the tab order; the arrows walk the cards), or the button itself is focused, so it takes no room at rest; it floats over the title's end with the card's own fill behind it. */
 .tt-kanban-edit-btn { position: absolute; top: .25rem; right: .4rem; opacity: 0; border: none; background: var(--card-hover); border-radius: var(--r-sm); cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
-.tt-kanban-card:hover .tt-kanban-edit-btn, .tt-kanban-edit-btn:focus { opacity: 1; }
+.tt-kanban-card:hover .tt-kanban-edit-btn, .tt-kanban-card:focus-visible .tt-kanban-edit-btn, .tt-kanban-edit-btn:focus { opacity: 1; }
 .tt-kanban-card.tt-kanban-drop-before { box-shadow: inset 0 2px 0 0 var(--accent); }
 .tt-kanban-card.tt-kanban-drop-after { box-shadow: inset 0 -2px 0 0 var(--accent); }
 
@@ -1897,12 +1897,12 @@ body { background: var(--bg); color: var(--fg); }
    `.tt-milestone-title-input`'s `flex: 1`, shifting the title width row to
    row depending on whether it has a mention. */
 .tt-milestone-row .tt-backlinks-chip, .tt-milestone-row .tt-backlinks-chip-slot { flex: none; width: 2.6rem; text-align: center; }
-/* Expand is a state indicator (the chevron) and rests at .38; Delete is a row action, hidden until its row is hovered or it is focused. */
+/* Expand is a state indicator (the chevron) and rests at .38; Delete is a row action, hidden until its row is hovered or has keyboard focus (the button is out of the tab order, so the row's :focus-visible is the keyboard's reveal), or it is focused. */
 .tt-milestone-expand-btn, .tt-milestone-delete-btn { flex: none; border: none; background: transparent; }
 .tt-milestone-expand-btn { opacity: .38; }
 .tt-milestone-delete-btn { opacity: 0; }
 .tt-milestone-row:hover .tt-milestone-expand-btn, .tt-milestone-expand-btn:focus,
-.tt-milestone-row:hover .tt-milestone-delete-btn, .tt-milestone-delete-btn:focus { opacity: 1; }
+.tt-milestone-row:hover .tt-milestone-delete-btn, .tt-milestone-row:focus-visible .tt-milestone-delete-btn, .tt-milestone-delete-btn:focus { opacity: 1; }
 .tt-milestone-row.tt-milestone-done-row .tt-milestone-title-input { text-decoration: line-through; color: var(--muted); }
 .tt-milestone-followup-row { padding: 0 0 .5rem .4rem; }
 .tt-milestone-followup-row .tt-editor { height: auto; border: 1px solid var(--border); border-radius: var(--r-md); overflow: clip; }
@@ -2128,13 +2128,13 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-risk-exposure-low { color: var(--ok-text); }
 .tt-risk-exposure-medium { color: var(--brass-text); }
 .tt-risk-exposure-high { color: var(--danger-text); }
-/* Expand and Close/Reopen rest at .38 (the chevron is state; Close shows its word on hover below). Delete is a row action, hidden until its row is hovered or it is focused; the keyboard reaches it through the row's Delete key and context menu (see the row builders). The header reserves the width with blank spacers, so nothing shifts. */
+/* Expand and Close/Reopen rest at .38 (the chevron is state; Close shows its word on hover below). Delete is a row action, hidden until its row is hovered or has keyboard focus (an open row's button is out of the tab order, so the row's :focus-visible is the keyboard's reveal), or it is focused; the keyboard reaches it through the row's Delete key and context menu (see the row builders). The header reserves the width with blank spacers, so nothing shifts. */
 .tt-risk-expand-btn, .tt-risk-close-btn, .tt-risk-delete-btn { border: none; background: transparent; }
 .tt-risk-expand-btn, .tt-risk-close-btn { opacity: .38; }
 .tt-risk-delete-btn { opacity: 0; }
 .tt-risk-row:hover .tt-risk-expand-btn, .tt-risk-expand-btn:focus,
 .tt-risk-row:hover .tt-risk-close-btn, .tt-risk-close-btn:focus,
-.tt-risk-row:hover .tt-risk-delete-btn, .tt-risk-delete-btn:focus { opacity: 1; }
+.tt-risk-row:hover .tt-risk-delete-btn, .tt-risk-row:focus-visible .tt-risk-delete-btn, .tt-risk-delete-btn:focus { opacity: 1; }
 /* Close / Reopen: the icon sits quiet in its column; on row hover or focus the word appears beside it and the button gets a green outline. The slot is a fixed width, so nothing shifts when the label fades in. */
 .tt-risk-header-close, .tt-risk-close-btn { width: 5.6rem; }
 /* Icon and label, so not a tier-3 square, but the tier-3 height of the row actions beside it. */

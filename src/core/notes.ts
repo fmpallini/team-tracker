@@ -24,14 +24,46 @@ export type NoteOwner =
   | { kind: 'team'; teamId: string }
   | { kind: 'person'; teamId: string; personId: string; group: 'stakeholders' | 'members' }
 
+/** A person's notes as an owner. */
+export type PersonNoteOwner = Extract<NoteOwner, { kind: 'person' }>
+
 const byOrder = <T extends { order: number }>(items: readonly T[]): T[] => [...items].sort((a, b) => a.order - b.order)
 const isFolder = (n: NoteNode): boolean => n.kind === 'folder'
 
-function ownerPerson(team: Team, owner: Extract<NoteOwner, { kind: 'person' }>): Person | undefined {
+// --- owners ---------------------------------------------------------------
+
+/** The person a person owner names (by group and id in `team`), or undefined when they are gone. */
+export function ownerPerson(team: Team, owner: PersonNoteOwner): Person | undefined {
   return team[owner.group].find((p) => p.id === owner.personId)
 }
 
-// --- owners ---------------------------------------------------------------
+/** Whether the owner is still in `team`: a team always is, a person until they are deleted or moved out. */
+export function ownerPresent(team: Team, owner: NoteOwner): boolean {
+  return owner.kind === 'team' || ownerPerson(team, owner) !== undefined
+}
+
+/** The owner of person `personId`'s notes in `team`, whichever group they are in; undefined when they are not in it. */
+export function personOwner(team: Team, personId: string): PersonNoteOwner | undefined {
+  for (const group of ['stakeholders', 'members'] as const) {
+    if (team[group].some((p) => p.id === personId)) return { kind: 'person', teamId: team.id, personId, group }
+  }
+  return undefined
+}
+
+/**
+ * Who in `team` holds person-note node `id` in their own notes, with the node (a folder too: the caller decides
+ * what one means). A move between people of a team keeps the id, so this is how a mention or an open pane finds
+ * a note after it moved. Undefined when no one in the team holds it.
+ */
+export function personNoteOwner(team: Team, id: string): { owner: PersonNoteOwner; node: NoteNode } | undefined {
+  for (const group of ['stakeholders', 'members'] as const) {
+    for (const p of team[group]) {
+      const node = findPersonNote(p, id)
+      if (node) return { owner: { kind: 'person', teamId: team.id, personId: p.id, group }, node }
+    }
+  }
+  return undefined
+}
 
 /** The owner's live node array, or undefined when it has none (or the person is gone). Never creates one. */
 export function ownerNodes(team: Team, owner: NoteOwner): NoteNode[] | undefined {
@@ -51,6 +83,16 @@ export function ownerOfLoc(loc: Loc): NoteOwner | null {
   if (ref.kind === 'person') return { kind: 'person', teamId: loc.teamId, personId: ref.personId, group: ref.group }
   if (ref.kind === 'general') return { kind: 'team', teamId: loc.teamId }
   return null
+}
+
+/**
+ * The loc that opens note `noteId` of `owner`; undefined opens its fixed note (Main / Team notes), whose ref carries
+ * no `noteId` key at all. The inverse of ownerOfLoc, and the one place an owner becomes a loc.
+ */
+export function noteLoc(owner: NoteOwner, noteId?: string): Loc {
+  const id = noteId === undefined ? {} : { noteId }
+  if (owner.kind === 'team') return { teamId: owner.teamId, ref: { kind: 'general', ...id } }
+  return { teamId: owner.teamId, ref: { kind: 'person', personId: owner.personId, group: owner.group, ...id } }
 }
 
 /** The node with this id (the first, when a damaged file repeats one). */
@@ -286,11 +328,8 @@ export function resolveNoteLoc(doc: Doc, loc: Loc): Loc {
   if ((ref.kind !== 'person' && ref.kind !== 'general') || ref.noteId === undefined) return loc
   const team = findTeam(doc, loc.teamId)
   const owner = ownerOfLoc(loc)
-  if (!team || !owner || (owner.kind === 'person' && !ownerPerson(team, owner))) return loc
+  if (!team || !owner || !ownerPresent(team, owner)) return loc
   const node = owner.kind === 'team' && ref.noteId === TEAM_MAIN_NOTE ? undefined : findNode(ownerNodes(team, owner), ref.noteId)
   if (node && !isFolder(node)) return loc
-  return {
-    teamId: loc.teamId,
-    ref: ref.kind === 'person' ? { kind: 'person', personId: ref.personId, group: ref.group } : { kind: 'general' },
-  }
+  return noteLoc(owner)
 }

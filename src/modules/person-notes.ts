@@ -23,7 +23,7 @@ import { buildOneOnOne } from '../core/one-on-one'
 import { effectiveCadenceDays, isIsoDate, oneOnOneOverdueDays } from '../core/cadence'
 import { diffDays } from '../core/date'
 import { isOneOnOneCandidate } from '../core/templates'
-import { findPersonNote, resolveNoteLoc } from '../core/notes'
+import { findPersonNote, noteLoc, ownerPerson, personNoteOwner, resolveNoteLoc, type PersonNoteOwner } from '../core/notes'
 import { rowsUnchangedBy } from '../ui/notes-list'
 import { mountNoteTreePanel } from '../ui/note-tree-panel'
 
@@ -32,12 +32,15 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
   const { personId, group } = loc.ref
   const teamId = loc.teamId
   const lc = ctx.locale
+  /** Whose notes this pane shows: the side list's owner, and what every loc below is built from (noteLoc). */
+  const owner: PersonNoteOwner = { kind: 'person', teamId, personId, group }
 
   function findTeam(): Team | undefined {
     return docFindTeam(ctx.store.doc, teamId)
   }
   function findPerson(): Person | undefined {
-    return findTeam()?.[group].find((p) => p.id === personId)
+    const tm = findTeam()
+    return tm && ownerPerson(tm, owner)
   }
 
   function showPlaceholder(text: string): void {
@@ -56,21 +59,8 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
   const requested = loc.ref.noteId === undefined ? undefined : findPersonNote(person, loc.ref.noteId)
   const noteId = requested && requested.kind !== 'folder' ? requested.id : undefined
   const isMain = noteId === undefined
-  /** This person's note `id` (undefined = Main) as a loc. */
-  function locFor(id: string | undefined): Loc {
-    return { teamId, ref: id === undefined ? { kind: 'person', personId, group } : { kind: 'person', personId, group, noteId: id } }
-  }
   function findNote(p: Person | undefined): PersonNote | undefined {
     return p && noteId !== undefined ? findPersonNote(p, noteId) : undefined
-  }
-  /** Whoever in this team holds note `id` now (a move within the team keeps the id). */
-  function findNoteOwner(id: string): { person: Person; group: 'stakeholders' | 'members' } | undefined {
-    const tm = findTeam()
-    for (const g of ['members', 'stakeholders'] as const) {
-      const p = tm?.[g].find((pp) => findPersonNote(pp, id))
-      if (p) return { person: p, group: g }
-    }
-    return undefined
   }
 
   const headerTitleEl = el('span', { class: 'tt-person-header-title' })
@@ -256,7 +246,7 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
       return
     }
     if (torn || ctx.store.readOnly) return
-    ctx.pm.openInPane(ctx.paneIdx, locFor(undefined))
+    ctx.pm.openInPane(ctx.paneIdx, noteLoc(owner))
     if (torn) container.dispatchEvent(new CustomEvent(NEW_ONE_ON_ONE_EVENT))
     else if (ctx.store.doc.nav.focusedPane !== ctx.paneIdx) requestNewOneOnOne(ctx.store.doc.nav.focusedPane)
   }
@@ -270,12 +260,11 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
   // (NEW_NOTE_EVENT, NEW_ITEM_EVENT, REVEAL_NOTE_FOLDER_EVENT), exactly as a team's, and the open
   // note's backlinks chip (on Main the person's: mentions of them), on its row.
   const panel = mountNoteTreePanel(container, ctx, {
-    owner: { kind: 'person', teamId, personId, group },
+    owner,
     noteId,
     heading: headingFor(person),
     mainTitle: t(lc, 'notes_person_main'),
     mainBadge: t(lc, 'notes_person_main_badge'),
-    locFor,
     focusEditor: () => editor.focus(),
     leave: (text) => leave(text),
   })
@@ -329,10 +318,10 @@ export const renderPersonNotes = withDisposal((container: HTMLElement, loc: Loc,
     // its id, so it is looked for there first and the pane follows it. Moved to another team, it is gone from
     // this one, and the pane goes to this person's Main like a deleted note.
     if (!isMain && !findNote(currentPerson)) {
-      const owner = findNoteOwner(noteId)
-      ctx.pm.openInPane(ctx.paneIdx, owner
-        ? { teamId, ref: { kind: 'person', personId: owner.person.id, group: owner.group, noteId } }
-        : resolveNoteLoc(ctx.store.doc, locFor(noteId)))
+      // Whoever in this team holds it now (personNoteOwner): a move within the team keeps the id.
+      const tm = findTeam()
+      const holder = tm && personNoteOwner(tm, noteId)
+      ctx.pm.openInPane(ctx.paneIdx, holder ? noteLoc(holder.owner, noteId) : resolveNoteLoc(ctx.store.doc, noteLoc(owner, noteId)))
       if (!torn) leave(t(lc, 'notes_note_gone'))
       return
     }

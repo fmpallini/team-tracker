@@ -1031,6 +1031,9 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       const { store, pm } = withNotes()
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } })
       const tail = [t('en-US', 'notes_reveal_in_list'), t('en-US', 'notes_new_note_here')]
+      // The same words in both locales: it shows the folder in the list, it does not "reveal" anything else.
+      expect(tail[0]).toBe('Show in list')
+      expect(t('pt-BR', 'notes_reveal_in_list')).toBe('Mostrar na lista')
       child().querySelector<HTMLButtonElement>('.tt-pane-crumbs-full .tt-pane-crumb-folder')!.click()
       expect(menuLabels()).toEqual(['Ingress', 'Overview', ...tail])
       pickMenu('Ingress') // a sub-folder shows its own contents in the same menu
@@ -1080,7 +1083,7 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       expect(creates).toEqual([{ parentId: 'pf1' }, { parentId: 'f1' }])
     })
 
-    test('Reveal in list dispatches REVEAL_NOTE_FOLDER_EVENT with the folder id', () => {
+    test('Show in list dispatches REVEAL_NOTE_FOLDER_EVENT with the folder id', () => {
       const { pm } = withNotes()
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n1' } })
       const body = document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-body')!
