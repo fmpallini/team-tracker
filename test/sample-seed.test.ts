@@ -49,6 +49,20 @@ test('Mei is overdue for a 1:1 and has open items to carry forward', () => {
   expect(mei.notes).toMatch(/^- \[ \] \S/m)
 })
 
+// The notes screenshots and the tour's notes beat open Runbooks › Cutover plan and Mei's side list.
+test('the star team and Mei have notes in folders, and a note mentions another', () => {
+  const doc = parsePlain(buildSampleBytes())!
+  const team = doc.teams[0]!
+  const runbooks = team.noteTree!.find((n) => n.kind === 'folder' && n.title === 'Runbooks')!
+  const cutover = team.noteTree!.find((n) => n.title === 'Cutover plan')!
+  expect(cutover.parentId).toBe(runbooks.id)
+  const mei = team.members.find((p) => p.name === 'Mei Chen')!
+  const capacity = mei.notePages!.find((n) => n.title === 'Capacity numbers')!
+  expect(mei.notePages!.find((n) => n.id === capacity.parentId)?.kind).toBe('folder')
+  expect(cutover.body).toContain(`(pnote:${capacity.id})`)
+  expect(doc.nav.sideCollapsed).toEqual([false, false])
+})
+
 test('the sample keeps the .tmv extension the README link advertises', () => {
   expect(SAMPLE_FILENAME).toMatch(/\.tmv$/)
 })

@@ -172,6 +172,60 @@ function meiNotes() {
   ].join('\n')
 }
 
+/**
+ * A note tree (Person.notePages / Team.noteTree) from `rows`: [id, kind, title, parentId | null, body?], ordered
+ * among their siblings by position, folders and notes sharing one order.
+ */
+function noteTree(rows) {
+  const seen = new Map()
+  return rows.map(([id, kind, title, parentId, body = '']) => {
+    const order = seen.get(parentId) ?? 0
+    seen.set(parentId, order + 1)
+    return { id, kind, title, parentId, order, body: kind === 'folder' ? '' : body }
+  })
+}
+
+// Mei's pages beside her Main (the 1:1 page): the person-notes screenshot shows her side list, and the team's
+// Cutover plan mentions "Capacity numbers", so that note carries a backlink.
+function meiPages() {
+  return noteTree([
+    ['pn-mei-career', 'note', 'Career plan', null, [
+      '**Goal:** join the on-call rotation by next quarter.',
+      '- [x] Shadow two SRE incidents',
+      '- [ ] Pair with Aisha on the rollback rehearsal',
+      '- [ ] Lead the wave 2 dry run',
+    ].join('\n')],
+    ['pf-mei-loadtest', 'folder', 'Load test', null],
+    ['pn-mei-capacity', 'note', 'Capacity numbers', 'pf-mei-loadtest', [
+      '**Peak, measured on staging**',
+      '- Ingress: 42k rps, 35% headroom',
+      '- Auth: 9k rps, 60% headroom',
+      '',
+      'Ingress needs one more node before wave 2.',
+    ].join('\n')],
+    ['pn-mei-scenarios', 'note', 'Scenarios', 'pf-mei-loadtest', '- Steady 2× peak for 30 min\n- Spike to 5× for 2 min\n- Auth token storm'],
+  ])
+}
+
+// The team's notes beside Team notes: folders for the README's notes screenshots and the tour's notes beat.
+function platformNoteTree() {
+  return noteTree([
+    ['f-runbooks', 'folder', 'Runbooks', null],
+    ['n-cutover', 'note', 'Cutover plan', 'f-runbooks', [
+      '## Wave 1 cutover',
+      '1. Freeze deploys at 01:30 UTC',
+      '2. Drain the legacy ingress',
+      '3. Flip DNS, watch error rates for 15 min',
+      '',
+      'Sized from @[Capacity numbers](pnote:pn-mei-capacity). Rollback lives in its own note.',
+    ].join('\n')],
+    ['n-rollback', 'note', 'Rollback', 'f-runbooks', '```\nkubectl rollout undo deploy/auth -n platform\n```'],
+    ['f-decisions', 'folder', 'Decisions', null],
+    ['n-adr-ingress', 'note', 'ADR-012 Ingress vendor', 'f-decisions', '**Decision:** stay on the managed ingress; revisit after wave 3.'],
+    ['n-retro', 'note', 'Wave 1 retro', null, '**Went well**\n- Dry run caught the vault gap\n\n**To change**\n- Second rollback rehearsal'],
+  ])
+}
+
 function buildStarTeam() {
   const team = emptyTeam('t-plat', 'Platform Engineering', '🚀')
 
@@ -187,6 +241,8 @@ function buildStarTeam() {
     ['m-diego', 'Diego Silva', 'Associate Platform Engineer', 'm-mei', '', -3],
     ['m-tom', 'Tom Becker', 'Site Reliability Engineer', 'm-aisha'],
   ])
+  team.members.find((p) => p.id === 'm-mei').notePages = meiPages()
+  team.noteTree = platformNoteTree()
   team.stakeholders = people([['s-priya', 'Priya Anand', 'Engineering Manager', null]])
 
   // 'todo' / 'done' / 'cancelled' are the fixed columns; the middle ones
@@ -404,6 +460,7 @@ function buildGeneral() {
     '- **Org chart** — open *Platform Engineering → Members* and drag a person onto another to re-organise the tree.',
     '- **1:1s** — double-click *Mei Chen*: her 1:1 is overdue. Press **+ New 1:1** (`Alt+O`) and her open items carry over.',
     '- **Checklists** — type `[]` or press `Ctrl+Enter` in any note, then click a box to tick it.',
+    '- **Notes** — the team and every person keep several notes, in folders, in a side list: `Alt+N` adds one, `Alt+C` hides the list, and `@` links to a note.',
     '- **Tasks** — drag cards between columns, add a column, filter by tag.',
     '- **Risks** — drag a risk on the chance × impact chart to re-score it.',
     '- **Milestones** — switch between the timeline and the list.',
@@ -440,7 +497,8 @@ export function buildSampleDoc() {
       ],
       teamSplit: { [star.id]: true },
       sidebarCollapsed: false,
-      calendarCollapsed: false,
+      sideCollapsed: [false, false],
+      collapsedNoteFolders: [],
     },
     teams: [star, buildDesign(), buildData(), buildMarketing(), buildGeneral()],
     // Starred panes in three teams, so Fast Switch opens on a Favorites group

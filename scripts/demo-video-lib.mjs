@@ -1,5 +1,5 @@
 // scripts/demo-video-lib.mjs — shared plumbing for the README media:
-// generate-demo-video-short.mjs (the ~75s feature tour) and
+// generate-demo-video-short.mjs (the ~95s feature tour) and
 // generate-screenshots.mjs. Not itself runnable.
 //
 // Both open the sample workspace (sample-seed.mjs) through withSeededApp(),

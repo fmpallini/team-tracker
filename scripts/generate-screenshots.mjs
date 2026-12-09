@@ -34,6 +34,9 @@ const SCREENSHOTS = [
   { file: 'person-notes.png', theme: 'dark', palette: 'forest', view: 'person-notes' },
   { file: 'command-palette.png', theme: 'dark', palette: 'cosmic', view: 'command-palette' },
   { file: 'global-search.png', theme: 'light', palette: 'verdant', view: 'global-search' },
+  // Last: the mention shot leaves the window split, which the single-pane shots above must not inherit.
+  { file: 'notes-folders.png', theme: 'light', palette: 'citrus', view: 'notes-folders' },
+  { file: 'note-mentions.png', theme: 'dark', palette: 'graphite', view: 'note-mentions' },
 ]
 
 // What the fast-switch screenshot types into the box (see the 'command-palette' view).
@@ -133,6 +136,26 @@ async function showView(page, view) {
       await page.waitForTimeout(400)
       await expect(page.locator('.tt-search-dropdown')).toHaveClass(/open/)
       break
+    case 'notes-folders':
+      // The team's notes in folders: open Runbooks › Cutover plan from the side list, then the breadcrumb's
+      // folder step lists the folder's notes and offers Show in list / New note here.
+      // The search shot before this one left "migration" in the header field, which keeps it open: empty it, then
+      // Escape folds it back to its magnifier.
+      await page.locator('.tt-search-input').fill('')
+      await page.locator('.tt-search-input').press('Escape')
+      await switchPaneModule(page, 0, /General/i)
+      await unsplitIfSplit(page)
+      await pane(page, 0).locator('.tt-notes-list-row', { hasText: 'Cutover plan' }).click()
+      await pane(page, 0).locator('.tt-pane-crumb-folder', { hasText: 'Runbooks' }).click()
+      await expect(page.locator('.tt-context-menu-item, .tt-pane-menu-item', { hasText: 'New note here' })).toBeVisible()
+      break
+    case 'note-mentions':
+      // Ctrl+click the Cutover plan's mention of Mei's "Capacity numbers": it opens in the second pane, in her
+      // Load test folder, with the backlinks chip on its row.
+      await pane(page, 0).locator('.editor a.ref', { hasText: 'Capacity numbers' }).click({ modifiers: ['Control'] })
+      await expect(pane(page, 1).locator('.tt-person-notes')).toBeVisible({ timeout: 5000 })
+      await blurAway(page)
+      break
     default:
       throw new Error(`Unknown view: ${view}`)
   }
@@ -147,7 +170,7 @@ await withSeededApp({ port: PORT, viewport: VIEWPORT, seed: { filename: SAMPLE_F
     await setThemePalette(page, shot.theme, shot.palette)
     await showView(page, shot.view)
     await shoot(page, shot.file)
-    if (shot.view === 'command-palette') await page.keyboard.press('Escape')
+    if (shot.view === 'command-palette' || shot.view === 'notes-folders') await page.keyboard.press('Escape')
   }
   console.log('Done.')
 })

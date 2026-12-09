@@ -10,19 +10,20 @@ your browser, nothing to install. No data yet? Download the
 made-up teams, no password) and open it from the start screen to see the app
 with a populated workspace.
 
-### A one-minute tour
+### A short tour
 
 Re-organise an org chart by drag, open a person whose 1:1 is overdue and start
 a new one that carries the open checklist items forward, tick them off, write
-rich text with shortcuts or markdown, keep several notes per person and
-folders of notes per team, switch between fully separate teams,
+rich text with shortcuts or markdown, keep notes in folders for the team and
+for each person (`@`-mention a note to link it; its backlinks show in the side
+list, which `Alt+C` folds), switch between fully separate teams,
 follow `@`-references (plain click jumps to the item, `Ctrl`+click opens it in
 the second pane), drop in one-key templates, switch modules with `F2`–`F8`,
 run a kanban board with custom columns, star favorites and jump to them — or to
 any item or command in any team — with Fast Switch (`Ctrl+Shift+K`), drag a
 risk on the chance × impact chart to re-score it, and switch to dark mode.
 
-![One-minute tour of Team Tracker: org chart re-org, 1:1 with carried-over checklist items, rich text, team switching, @-references, templates, module tabs, custom kanban columns, favorites, Fast Switch, risk scoring, and dark mode](docs/videos/feature-tour-short.gif)
+![Short tour of Team Tracker: org chart re-org, 1:1 with carried-over checklist items, rich text, notes in folders with note mentions and backlinks, team switching, @-references, templates, module tabs, custom kanban columns, favorites, Fast Switch, risk scoring, and dark mode](docs/videos/feature-tour-short.gif)
 
 [▶ Watch with sound](https://github.com/fmpallini/team-tracker/blob/main/docs/videos/feature-tour-short.webm)
 (the GIF is silent; GitHub can't embed `<video>` in a README, so this link
@@ -33,14 +34,16 @@ opens the same clip in its own player).
 
 | | |
 |---|---|
-| ![Team Tracker screenshot — daily notes and team hierarchy side by side](docs/screenshots/daily-notes-and-org.png) | ![Rich-text note with a heading, blockquote, fenced code block, and link](docs/screenshots/rich-text-editor.png) |
+| ![Team Tracker screenshot — daily notes and team hierarchy side by side](docs/screenshots/daily-notes-and-org.png) | ![Team notes with a heading, blockquote, fenced code block and link, beside the side list of the team's notes and folders](docs/screenshots/rich-text-editor.png) |
 | Daily notes + team hierarchy | Rich text — shortcuts + markdown |
 | ![Tasks kanban board with a custom column, tags, due dates, and assignees](docs/screenshots/action-items-kanban.png) | ![Milestones timeline and list, with a done and an overdue item](docs/screenshots/milestones.png) |
 | Tasks — kanban with custom columns | Milestones — timeline + list |
-| ![Risks matrix with chance/impact/exposure and mitigation plans](docs/screenshots/risks.png) | ![A person's notes page: last 1:1 and cadence in the header, and a New 1:1 that carried the open checklist items over from the previous one](docs/screenshots/person-notes.png) |
+| ![Risks matrix with chance/impact/exposure and mitigation plans](docs/screenshots/risks.png) | ![A person's notes page: their notes and folders in the side list, last 1:1 and cadence in the header, and a New 1:1 that carried the open checklist items over from the previous one](docs/screenshots/person-notes.png) |
 | Risks — chance × impact exposure | Per-person notes + New 1:1 |
 | ![Ctrl+Shift+K fast switch for jumping to any module, item, favorite or due item in any team](docs/screenshots/command-palette.png) | ![Ctrl+Shift+F cross-team search with highlighted matches](docs/screenshots/global-search.png) |
 | `Ctrl+Shift+K` fast switch (`>` for commands) | `Ctrl+Shift+F` search across every team |
+| ![A team note inside a Runbooks folder, its breadcrumb step open on the folder's notes, Show in list and New note here](docs/screenshots/notes-folders.png) | ![Split view: a team note mentions a person's note, opened beside it in that person's folder with a backlink on its row](docs/screenshots/note-mentions.png) |
+| Team notes in folders — the breadcrumb navigates or creates | `@`-mention a note — it opens beside, with its backlinks |
 
 </details>
 
@@ -70,7 +73,8 @@ your machine. Team Tracker doesn't:
   ([why that matters](#zero-runtime-dependencies)).
 - ⌨️ **Keyboard-first** — `Ctrl+Shift+K` fast switch (type `>` for every
   command), `Ctrl+F` / `Ctrl+Shift+F` search, `Alt+1`…`Alt+9` teams, `F2`…`F8`
-  modules, `F1` help, `Alt+Shift+←/→` pane history, split-view panes, and
+  modules, `F1` help, `Alt+Shift+←/→` pane history, `Alt+N` new item, `Alt+C`
+  side panel, split-view panes, and
   anything you can drag also moves with `Ctrl`+arrows. Built for desktop
   Chromium browsers ([requirements](#getting-started)).
 - 🎨 **Yours to tune** — 12 color palettes (high-contrast and colorblind-safe
@@ -238,10 +242,14 @@ Global search (`Ctrl+F`, or all teams with `Ctrl+Shift+F`) finds it alongside
 everything else.
 
 **Can a person or a team have more than one note?**
-Yes. Every person has a fixed **Main** note (where the 1:1s go) plus as many extra
-notes as you like; every team has a fixed **Team notes** note plus folders and notes
-nested to any depth. Both sit in a list beside the editor: duplicate, copy or move a
-note to another person or team, drag to reorder, and `@`-mention a note from any text.
+Yes. Every person has a fixed **Main** note (where the 1:1s go) and every team a
+fixed **Team notes** note; both then take as many notes and folders as you like,
+nested to any depth. They sit in a list beside the editor: `Alt+N` adds a note,
+a folder's menu adds a note or subfolder inside it, duplicate a note or folder, or
+copy or move it to another person's notes or another team's notes, drag to
+reorder, and `@`-mention a note from
+any text. `Alt+C` shows or hides the list; the choice is kept per side of the
+window and shared with the daily-notes calendar on that side.
 `Ctrl+Shift+K` finds notes by name or folder path.
 
 **Can I use this for just myself, not an actual "team"?**
