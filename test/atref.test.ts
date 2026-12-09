@@ -1,6 +1,7 @@
 import { createEditor, type Editor, type EditorHooks } from '../src/ui/editor'
 import { attachAtAutocomplete, filterAtItems, makeRefClickHandler, makeRefLabelResolver, navigateToLoc, type AtItem, type AtAutocompleteHandle } from '../src/ui/atref'
 import type { RefCandidate } from '../src/core/search'
+import type { LabelResolver } from '../src/core/markdown'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 import { createShell, type Shell } from '../src/ui/shell'
@@ -34,7 +35,7 @@ function makeHooks(): EditorHooks {
 }
 
 function candidates(overrides: Partial<Parameters<typeof filterAtItems>[0]> = {}): Parameters<typeof filterAtItems>[0] {
-  return { people: [], actionItems: [], milestones: [], risks: [], ...overrides }
+  return { people: [], actionItems: [], milestones: [], risks: [], personNotes: [], teamNotes: [], ...overrides }
 }
 
 describe('filterAtItems', () => {
@@ -125,10 +126,62 @@ describe('filterAtItems', () => {
       actionItems: [{ id: 'a1', title: 'Fix regression' }],
       milestones: [{ id: 'm1', title: 'Release v2' }],
       risks: [{ id: 'r1', title: 'Vendor delay' }],
+      personNotes: [],
+      teamNotes: [],
     }, 'e', 'pt-BR') // 'e' matches Eva and all three items; unlike 'a' (which also
     // startsWith-matches pt-BR's "amanhã" -> normalized "amanha"), no relative-day
     // word (hoje/ontem/amanhã) starts with 'e', so no 'day' item leaks into the group order.
     expect(items.map((i) => i.kind)).toEqual(['person', 'action', 'milestone', 'risk'])
+  })
+
+  describe('person and team notes', () => {
+    const personNotes = [
+      { id: 'pn1', title: 'Career plan', path: 'Mei Chen › Career plan', personId: 'p1', group: 'members' as const },
+      { id: 'pn2', title: 'Career plan', path: 'Ana Lopes › Career plan', personId: 'p2', group: 'stakeholders' as const },
+      { id: 'pn3', title: 'Goals', path: 'Mei Chen › Goals', personId: 'p1', group: 'members' as const },
+    ]
+    const teamNotes = [
+      { id: 'main', title: 'Team notes', path: '' },
+      { id: 'tn1', title: 'Q1 kickoff', path: 'Projects' },
+    ]
+
+    test("'career' lists the Career plan notes of two people, each with its path", () => {
+      const items = filterAtItems(candidates({ personNotes, teamNotes }), 'career', 'en-US')
+      expect(items.filter((i) => i.kind === 'pnote')).toEqual([
+        { kind: 'pnote', id: 'pn1', title: 'Career plan', path: 'Mei Chen › Career plan' },
+        { kind: 'pnote', id: 'pn2', title: 'Career plan', path: 'Ana Lopes › Career plan' },
+      ])
+    })
+
+    test("'mei' lists Mei's notes through their path", () => {
+      const items = filterAtItems(candidates({ personNotes, teamNotes }), 'mei', 'en-US')
+      expect(items.filter((i) => i.kind === 'pnote').map((i) => (i as { id: string }).id)).toEqual(['pn1', 'pn3'])
+    })
+
+    test('team notes match on title or path; Team notes leads the group on a bare @', () => {
+      const bare = filterAtItems(candidates({ personNotes, teamNotes }), '', 'en-US')
+      expect(bare.filter((i) => i.kind === 'tnote')).toEqual([
+        { kind: 'tnote', id: 'main', title: 'Team notes', path: '' },
+        { kind: 'tnote', id: 'tn1', title: 'Q1 kickoff', path: 'Projects' },
+      ])
+      const byPath = filterAtItems(candidates({ personNotes, teamNotes }), 'project', 'en-US')
+      expect(byPath.filter((i) => i.kind === 'tnote').map((i) => (i as { id: string }).id)).toEqual(['tn1'])
+    })
+
+    test('order: people, days, person notes, team notes, then actions, milestones, risks; each note group capped', () => {
+      const many = Array.from({ length: 8 }, (_, i) => ({ id: `pn${i}`, title: `Note ${i}`, path: `Eva › Note ${i}`, personId: 'p1', group: 'members' as const }))
+      const items = filterAtItems({
+        people: [{ id: 'p1', title: 'Eva' }],
+        actionItems: [{ id: 'a1', title: 'Eva action' }],
+        milestones: [{ id: 'm1', title: 'Eva milestone' }],
+        risks: [{ id: 'r1', title: 'Eva risk' }],
+        personNotes: many,
+        teamNotes: [{ id: 'main', title: 'Team notes', path: '' }, { id: 'tn1', title: 'Eva kickoff', path: '' }],
+      }, 'eva', 'en-US')
+      const kinds = items.map((i) => i.kind)
+      expect(kinds.filter((k) => k === 'pnote')).toHaveLength(5)
+      expect([...new Set(kinds)]).toEqual(['person', 'pnote', 'tnote', 'action', 'milestone', 'risk'])
+    })
   })
 
   test('caps each group at 5 results', () => {
@@ -143,6 +196,8 @@ describe('filterAtItems', () => {
       actionItems: [{ id: 'a1', title: 'Fix login bug' }, { id: 'a2', title: 'Ship release' }],
       milestones: [{ id: 'm1', title: 'Beta launch' }],
       risks: [{ id: 'r1', title: 'Vendor delay' }],
+      personNotes: [],
+      teamNotes: [],
     }, 'bug', 'pt-BR')
     expect(items).toEqual([{ kind: 'action', id: 'a1', title: 'Fix login bug' }])
   })
@@ -162,15 +217,18 @@ describe('attachAtAutocomplete', () => {
     people: RefCandidate[] = [
       { id: 'ana-id', title: 'Ana' },
       { id: 'bruno-id', title: 'Bruno' },
-    ]
+    ],
+    extra: Partial<Parameters<typeof filterAtItems>[0]> = {},
+    resolveRef?: LabelResolver
   ): { editorEl: HTMLElement; picks: AtItem[]; handle: AtAutocompleteHandle } {
     const picks: AtItem[] = []
     editor = createEditor(makeHooks(), locale)
     document.body.appendChild(editor.root)
     const handle = attachAtAutocomplete(editor, {
-      getRefCandidates: () => ({ people, actionItems: [], milestones: [], risks: [] }),
+      getRefCandidates: () => ({ people, actionItems: [], milestones: [], risks: [], personNotes: [], teamNotes: [], ...extra }),
       locale,
       onPick: (item) => picks.push(item),
+      ...(resolveRef ? { resolveRef } : {}),
     })
     const editorEl = editor.root.querySelector('.editor') as HTMLElement
     return { editorEl, picks, handle }
@@ -327,6 +385,55 @@ describe('attachAtAutocomplete', () => {
     preCaret.selectNodeContents(editorEl.firstElementChild as HTMLElement)
     preCaret.setEnd(caretRange.startContainer, caretRange.startOffset)
     expect(preCaret.toString()).toBe('@Ana ')
+  })
+
+  test('a person note row shows its path muted after the title and inserts @[title](pnote:id)', () => {
+    const { editorEl, picks } = setup('en-US', [], {
+      personNotes: [{ id: 'pn1', title: 'Career plan', path: 'Mei Chen › Career plan', personId: 'p1', group: 'members' }],
+    })
+    setBlockText(editorEl, '@')
+    fireInput(editorEl)
+    setBlockText(editorEl, '@career')
+    fireInput(editorEl)
+    const row = document.querySelector('.tt-atref-item')!
+    expect(row.firstChild!.textContent).toBe('Career plan')
+    expect(row.querySelector('.tt-atref-path')!.textContent).toBe('Mei Chen › Career plan')
+
+    fireKey(editorEl, 'Enter')
+    const chip = editorEl.querySelector('a.ref') as HTMLAnchorElement
+    expect(chip.dataset.ref).toBe('pnote:pn1')
+    expect(chip.textContent).toBe('@Career plan')
+    expect(picks).toEqual([{ kind: 'pnote', id: 'pn1', title: 'Career plan', path: 'Mei Chen › Career plan' }])
+  })
+
+  // A chip picked from the list carries its path on hover at once, as one rendered from markdown does: the editor's
+  // own refresh never runs for a note-body keystroke, so a tooltip without it stayed the bare hint until a reopen.
+  test("a picked note chip's tooltip is the resolver's path, then the hint", () => {
+    const resolve: LabelResolver = (target) =>
+      target.kind === 'tnote' && target.id === 'tn1' ? { label: 'Q1 kickoff', path: 'Projects › Q1 kickoff' } : null
+    const { editorEl } = setup('en-US', [], { teamNotes: [{ id: 'tn1', title: 'Q1 kickoff', path: 'Projects' }] }, resolve)
+    setBlockText(editorEl, '@')
+    fireInput(editorEl)
+    setBlockText(editorEl, '@q1')
+    fireInput(editorEl)
+    fireKey(editorEl, 'Enter')
+    const chip = editorEl.querySelector('a.ref') as HTMLAnchorElement
+    expect(chip.dataset.ref).toBe('tnote:tn1')
+    expect(chip.title).toBe(`Projects › Q1 kickoff
+${t('en-US', 'editor_ref_hint')}`)
+  })
+
+  test('the Team notes row is the title only and inserts tnote:main', () => {
+    const { editorEl } = setup('en-US', [], { teamNotes: [{ id: 'main', title: 'Team notes', path: '' }] })
+    setBlockText(editorEl, '@')
+    fireInput(editorEl)
+    setBlockText(editorEl, '@team')
+    fireInput(editorEl)
+    const row = document.querySelector('.tt-atref-item')!
+    expect(row.querySelector('.tt-atref-path')).toBeNull()
+    expect(row.textContent).toBe('Team notes')
+    fireKey(editorEl, 'Enter')
+    expect((editorEl.querySelector('a.ref') as HTMLAnchorElement).dataset.ref).toBe('tnote:main')
   })
 
   test('a dropdown left open when the editor goes read-only inserts no chip on Enter', () => {
@@ -568,6 +675,32 @@ describe('makeRefClickHandler', () => {
 
     expect(pm.calls).toEqual([])
     expect(document.querySelector('.tt-toast')).toBeNull()
+  })
+
+  test('pnote opens its owner at that note; tnote opens the team notes (main = no noteId); a dangling pnote does nothing', () => {
+    const store = setupStore()
+    store.update((d) => { d.teams[0]!.members[0]!.notePages = [{ id: 'pn1', kind: 'note', title: 'Plan', parentId: null, body: '', order: 0 }] })
+    const pm = fakePM()
+    const handler = makeRefClickHandler(store, pm, 0, 'pt-BR', 'T1')
+
+    handler({ kind: 'pnote', id: 'pn1' }, { secondary: false })
+    handler({ kind: 'pnote', id: 'gone' }, { secondary: false })
+    handler({ kind: 'tnote', id: 'n1' }, { secondary: false })
+    handler({ kind: 'tnote', id: 'main' }, { secondary: false })
+
+    expect(pm.calls.map((c) => c.loc.ref)).toEqual([
+      { kind: 'person', personId: 'mem-1', group: 'members', noteId: 'pn1' },
+      { kind: 'general', noteId: 'n1' },
+      { kind: 'general' },
+    ])
+  })
+
+  test('pnote of a stakeholder opens the owner in the stakeholders group with noteId', () => {
+    const store = setupStore()
+    store.update((d) => { d.teams[0]!.stakeholders[0]!.notePages = [{ id: 'pn9', kind: 'note', title: 'Plan', parentId: null, body: '', order: 0 }] })
+    const pm = fakePM()
+    makeRefClickHandler(store, pm, 1, 'pt-BR', 'T1')({ kind: 'pnote', id: 'pn9' }, { secondary: false })
+    expect(pm.calls).toEqual([{ idx: 1, loc: { teamId: 'T1', ref: { kind: 'person', personId: 'stk-1', group: 'stakeholders', noteId: 'pn9' } } }])
   })
 
   test('day -> openInPane with the daily note Loc for the team parameter', () => {
@@ -959,15 +1092,15 @@ describe('makeRefLabelResolver', () => {
 
   test('resolves the current name/title for each kind', () => {
     const resolve = makeRefLabelResolver(setupStore(), 'T1')
-    expect(resolve({ kind: 'person', id: 's1' })).toBe('Carla')
-    expect(resolve({ kind: 'action', id: 'a1' })).toBe('Fix bug')
-    expect(resolve({ kind: 'milestone', id: 'm1' })).toBe('Ship v2')
-    expect(resolve({ kind: 'risk', id: 'r1' })).toBe('Vendor delay')
+    expect(resolve({ kind: 'person', id: 's1' })).toEqual({ label: 'Carla' })
+    expect(resolve({ kind: 'action', id: 'a1' })).toEqual({ label: 'Fix bug' })
+    expect(resolve({ kind: 'milestone', id: 'm1' })).toEqual({ label: 'Ship v2' })
+    expect(resolve({ kind: 'risk', id: 'r1' })).toEqual({ label: 'Vendor delay' })
   })
 
   test('resolves day to the formatted date in the store\'s current locale', () => {
     const resolve = makeRefLabelResolver(setupStore(), 'T1')
-    expect(resolve({ kind: 'day', date: '2026-07-02' })).toBe(formatDateWithWeekday('2026-07-02', 'pt-BR'))
+    expect(resolve({ kind: 'day', date: '2026-07-02' })).toEqual({ label: formatDateWithWeekday('2026-07-02', 'pt-BR') })
   })
 
   test('returns null for an id that no longer exists', () => {
@@ -978,8 +1111,43 @@ describe('makeRefLabelResolver', () => {
   test('renaming an item changes what the resolver returns on the next call (live, not cached)', () => {
     const store = setupStore()
     const resolve = makeRefLabelResolver(store, 'T1')
-    expect(resolve({ kind: 'action', id: 'a1' })).toBe('Fix bug')
+    expect(resolve({ kind: 'action', id: 'a1' })).toEqual({ label: 'Fix bug' })
     store.update((d) => { d.teams[0]!.actionItems[0]!.summary = 'Fix login bug' })
-    expect(resolve({ kind: 'action', id: 'a1' })).toBe('Fix login bug')
+    expect(resolve({ kind: 'action', id: 'a1' })).toEqual({ label: 'Fix login bug' })
+  })
+
+  test('resolves a person note (path: the owner) and a team note (path: its folders), stopping at a cyclic parent', () => {
+    const store = setupStore()
+    store.update((d) => {
+      const tm = d.teams[0]!
+      tm.stakeholders[0]!.notePages = [{ id: 'pn1', kind: 'note', title: 'Career plan', parentId: null, body: '', order: 0 }]
+      tm.noteTree = [
+        { id: 'f1', kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' },
+        { id: 'n1', kind: 'note', title: 'Q1 kickoff', parentId: 'f1', order: 0, body: '' },
+        { id: 'c1', kind: 'note', title: 'Loop', parentId: 'c2', order: 0, body: '' },
+        { id: 'c2', kind: 'folder', title: 'Loop folder', parentId: 'c1', order: 0, body: '' },
+      ]
+    })
+    const resolve = makeRefLabelResolver(store, 'T1')
+    expect(resolve({ kind: 'pnote', id: 'pn1' })).toEqual({ label: 'Career plan', path: 'Carla › Career plan' })
+    expect(resolve({ kind: 'tnote', id: 'n1' })).toEqual({ label: 'Q1 kickoff', path: 'Projects › Q1 kickoff' })
+    expect(resolve({ kind: 'tnote', id: 'main' })).toEqual({ label: t('pt-BR', 'notes_team_main') })
+    // c1 and c2 parent each other, so the list shows both at top level: the hover path says the same.
+    expect(resolve({ kind: 'tnote', id: 'c1' })).toEqual({ label: 'Loop', path: 'Loop' })
+    expect(resolve({ kind: 'pnote', id: 'gone' })).toBeNull()
+    expect(resolve({ kind: 'tnote', id: 'gone' })).toBeNull()
+  })
+
+  test('a person note in a folder hovers with the folder chain; a person folder resolves to nothing', () => {
+    const store = setupStore()
+    store.update((d) => {
+      d.teams[0]!.stakeholders[0]!.notePages = [
+        { id: 'pf', kind: 'folder', title: '1:1 prep', parentId: null, body: '', order: 0 },
+        { id: 'pq', kind: 'note', title: 'Q1', parentId: 'pf', body: '', order: 0 },
+      ]
+    })
+    const resolve = makeRefLabelResolver(store, 'T1')
+    expect(resolve({ kind: 'pnote', id: 'pq' })).toEqual({ label: 'Q1', path: 'Carla › 1:1 prep › Q1' })
+    expect(resolve({ kind: 'pnote', id: 'pf' })).toBeNull()
   })
 })

@@ -1,6 +1,6 @@
 import { resolveAppHotkey, isBrowserSaveChord, isBrowserUndoChord, type AppHotkeyAction, type AppHotkeyContext } from '../src/ui/app-hotkeys'
 
-const CTX: AppHotkeyContext = { teamCount: 3, focusedPaneShowsDailyNote: false, focusedPaneShowsPerson: false, undoOfferLive: false }
+const CTX: AppHotkeyContext = { teamCount: 3, focusedPaneShowsDailyNote: false, focusedPaneHasSideColumn: false, focusedPaneShowsPerson: false, undoOfferLive: false }
 const ctx = (over: Partial<AppHotkeyContext> = {}): AppHotkeyContext => ({ ...CTX, ...over })
 
 function key(init: KeyboardEventInit): KeyboardEvent {
@@ -181,10 +181,14 @@ describe('Alt+[ / Alt+] / Alt+T — daily-note day nav', () => {
   })
 })
 
-describe('Alt+C — show/hide the daily-notes calendar', () => {
-  test('claimed only when the focused pane shows a daily note', () => {
-    expect(resolve({ key: 'c', code: 'KeyC', altKey: true }, { focusedPaneShowsDailyNote: true })).toEqual({ type: 'toggleCalendar' })
-    expect(resolve({ key: 'c', code: 'KeyC', altKey: true }, { focusedPaneShowsDailyNote: false })).toBeNull()
+describe('Alt+C — show/hide the focused pane\'s side column (the calendar, the notes list)', () => {
+  test('Alt+C toggles the side column when the focused pane has one, and does nothing otherwise', () => {
+    expect(resolve({ key: 'c', code: 'KeyC', altKey: true }, { focusedPaneHasSideColumn: true })).toEqual({ type: 'toggleSideColumn' })
+    expect(resolve({ key: 'c', code: 'KeyC', altKey: true }, { focusedPaneHasSideColumn: false })).toBeNull()
+  })
+
+  test('a daily note alone no longer gates it: the side-column flag does', () => {
+    expect(resolve({ key: 'c', code: 'KeyC', altKey: true }, { focusedPaneShowsDailyNote: true, focusedPaneHasSideColumn: false })).toBeNull()
   })
 })
 

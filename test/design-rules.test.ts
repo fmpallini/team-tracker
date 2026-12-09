@@ -1,5 +1,6 @@
 import css from '../styles.css?raw'
 import { readdirSync, readFileSync } from 'node:fs'
+import { REF_KIND_LIST } from '../src/core/refs'
 
 // The design rules the app's screens agree on, as failing tests, so a new rule
 // or screen that drifts is caught in pre-push and CI instead of in a review.
@@ -141,6 +142,13 @@ describe('stylesheet: surfaces', () => {
   })
 })
 
+describe('stylesheet: mention chips', () => {
+  // A ref kind without a glyph rule paints its ::before as a plain block (round 1's pnote:/tnote: did).
+  test('every ref kind has a mention-chip glyph', () => {
+    for (const kind of REF_KIND_LIST) expect(css).toContain(`.editor a.ref[data-ref^="${kind}:"] { --ref-glyph:`)
+  })
+})
+
 describe('stylesheet: focus', () => {
   test('removing the outline on :focus-visible comes with an inset ring', () => {
     const bad: string[] = []
@@ -149,6 +157,76 @@ describe('stylesheet: focus', () => {
       if (!/inset/.test(decls.get('box-shadow') ?? '')) bad.push(selector)
     }
     expect(offenders(bad)).toEqual([])
+  })
+})
+
+describe('stylesheet: row actions', () => {
+  // Actions on a row, column or section (⋯, edit, delete) rest hidden and come up on hover of what they act on, or on keyboard focus.
+  // Indicators that show state (the expand chevron) are not here: they stay visible.
+  const HIDDEN_ROW_ACTIONS = ['.tt-notes-list-more-btn', '.tt-milestone-delete-btn', '.tt-risk-delete-btn',
+    '.tt-kanban-col-delete-btn', '.tt-kanban-zone-trash', '.tt-risks-clear-closed-btn', '.tt-team-edit-btn',
+    '.tt-people-more-btn', '.tt-kanban-edit-btn']
+
+  const parts = (selector: string): string[] => selector.split(/,(?![^(]*\))/).map((p) => p.trim())
+  const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+  /** The opacity the button rests at: the last rule (cascade order) naming exactly this selector. */
+  const restingOpacity = (sel: string): string | undefined =>
+    rules.filter((r) => parts(r.selector).includes(sel) && r.decls.has('opacity')).map((r) => r.decls.get('opacity')).pop()
+
+  /** Hover must sit on a container ahead of the button (an ancestor, or a `:has` sibling), never on the button itself: a button revealed only by its own hover is invisible until the pointer happens to land on it. */
+  const hoveredByContainer = (p: string, sel: string): boolean => {
+    const at = p.lastIndexOf(sel)
+    return at > 0 && /^(:[\w-]+)*$/.test(p.slice(at + sel.length)) && !p.slice(at + sel.length).includes(':hover') && p.slice(0, at).includes(':hover')
+  }
+
+  /** A rule that sets opacity: 1 with the selector as its subject, under a container's `:hover` or `:focus` / `:focus-visible` on the button itself. */
+  const hasRevealRule = (sel: string, kind: ':hover' | ':focus'): boolean =>
+    rules.some((r) => r.decls.get('opacity') === '1' && parts(r.selector).some((p) =>
+      kind === ':hover' ? hoveredByContainer(p, sel) : new RegExp(`${esc(sel)}:focus(-visible)?$`).test(p)))
+
+  test.each(HIDDEN_ROW_ACTIONS)('%s rests hidden and has a hover and a focus reveal', (sel) => {
+    expect(restingOpacity(sel)).toBe('0')
+    expect(hasRevealRule(sel, ':hover')).toBe(true)
+    expect(hasRevealRule(sel, ':focus')).toBe(true)
+  })
+
+  // The row actions the markup takes out of the tab order (`tabindex: '-1'`): the keyboard lands on their row or card
+  // (rovingRows), never on the button, so the button's own :focus cannot fire and the row's focus must reveal it.
+  // The stylesheet cannot know tabindex, so this list is kept by hand; the source check below keeps it honest.
+  // The others (column delete, zone trash, Delete all closed, the team pencil) are Tab stops and reveal on their own :focus.
+  const ROW_FOCUS_REVEALED = ['.tt-notes-list-more-btn', '.tt-milestone-delete-btn', '.tt-risk-delete-btn',
+    '.tt-people-more-btn', '.tt-kanban-edit-btn']
+
+  /** `:focus-visible` / `:focus-within` on a container ahead of the button, the button itself the subject: `.row:focus-visible .btn`. */
+  const focusedByContainer = (p: string, sel: string): boolean => {
+    const at = p.lastIndexOf(sel)
+    const after = p.slice(at + sel.length)
+    return at > 0 && /^(:[\w-]+)*$/.test(after) && !after.includes(':focus') && /:focus-(visible|within)/.test(p.slice(0, at))
+  }
+
+  test.each(ROW_FOCUS_REVEALED)('%s, out of the tab order, also reveals on its row\'s or card\'s keyboard focus', (sel) => {
+    expect(rules.some((r) => r.decls.get('opacity') === '1' && parts(r.selector).some((p) => focusedByContainer(p, sel)))).toBe(true)
+  })
+
+  test('the row-focus list is exactly the row actions the markup gives tabindex -1', () => {
+    const found = new Set<string>()
+    for (const { text } of sources) {
+      for (const line of text.split('\n')) {
+        if (!/tabindex:\s*'-1'/.test(line)) continue
+        for (const sel of HIDDEN_ROW_ACTIONS) if (line.includes(`'${sel.slice(1)}'`)) found.add(sel)
+      }
+    }
+    expect([...found].sort()).toEqual([...ROW_FOCUS_REVEALED].sort())
+  })
+
+  test('no row action rests faint at .38', () => {
+    const faint = rules.filter((r) => r.decls.get('opacity') === '.38' && parts(r.selector).some((p) => HIDDEN_ROW_ACTIONS.includes(p)))
+    expect(faint.map((r) => r.selector)).toEqual([])
+  })
+
+  test('the state indicators beside them stay visible', () => {
+    for (const sel of ['.tt-milestone-expand-btn', '.tt-risk-expand-btn']) expect(restingOpacity(sel)).toBe('.38')
   })
 })
 

@@ -75,6 +75,58 @@ describe('titleFor', () => {
     expect(titleFor(doc, { teamId: 'gone', ref: { kind: 'person', personId: 'm1', group: 'members' } }, 'en-US')).toBe(t('en-US', 'module_person'))
   })
 
+  test('person extra note: "Name › Note"; Main and a dangling noteId show the bare name', () => {
+    const doc = docWithPerson()
+    doc.teams[0]!.members[0]!.notePages = [{ id: 'n1', kind: 'note', title: 'Career plan', parentId: null, body: '', order: 0 }]
+    const at = (noteId?: string) => ({ teamId: 't1', ref: { kind: 'person' as const, personId: 'm1', group: 'members' as const, ...(noteId ? { noteId } : {}) } })
+    expect(titleFor(doc, at('n1'), 'en-US')).toBe('Bruno › Career plan')
+    expect(titleFor(doc, at(), 'en-US')).toBe('Bruno')
+    expect(titleFor(doc, at('gone'), 'en-US')).toBe('Bruno')
+  })
+
+  test('person note in a folder: "Name › Folder › Note"; the folder itself shows the bare name', () => {
+    const doc = docWithPerson()
+    doc.teams[0]!.members[0]!.notePages = [
+      { id: 'f1', kind: 'folder', title: '1:1 prep', parentId: null, body: '', order: 0 },
+      { id: 'n1', kind: 'note', title: 'Q1', parentId: 'f1', body: '', order: 0 },
+    ]
+    const at = (noteId: string) => ({ teamId: 't1', ref: { kind: 'person' as const, personId: 'm1', group: 'members' as const, noteId } })
+    expect(titleFor(doc, at('n1'), 'en-US')).toBe('Bruno › 1:1 prep › Q1')
+    expect(titleFor(doc, at('f1'), 'en-US')).toBe('Bruno')
+  })
+
+  test('team note: "General notes › Title"; Team notes, the reserved id, a folder and a dangling id show the bare title', () => {
+    const doc = docWithPerson()
+    doc.teams[0]!.noteTree = [
+      { id: 'f1', kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' },
+      { id: 'n1', kind: 'note', title: 'Q1 kickoff', parentId: 'f1', order: 0, body: '' },
+      { id: 'n2', kind: 'note', title: 'Loose', parentId: null, order: 1, body: '' },
+    ]
+    const at = (noteId?: string) => ({ teamId: 't1', ref: noteId ? { kind: 'general' as const, noteId } : { kind: 'general' as const } })
+    const base = t('en-US', 'module_general_notes')
+    expect(titleFor(doc, at('n2'), 'en-US')).toBe(`${base} › Loose`)
+    expect(titleFor(doc, at(), 'en-US')).toBe(base)
+    expect(titleFor(doc, at('main'), 'en-US')).toBe(base)
+    expect(titleFor(doc, at('f1'), 'en-US')).toBe(base)
+    expect(titleFor(doc, at('gone'), 'en-US')).toBe(base)
+  })
+
+  test('titleFor includes the folder path for person and team notes', () => {
+    const doc = docWithPerson()
+    doc.teams[0]!.members[0]!.name = 'Mei Chen'
+    doc.teams[0]!.members[0]!.notePages = [
+      { id: 'pf', kind: 'folder', title: '1:1 prep', parentId: null, body: '', order: 0 },
+      { id: 'pq', kind: 'note', title: 'Q1', parentId: 'pf', body: '', order: 0 },
+    ]
+    doc.teams[0]!.noteTree = [
+      { id: 'f1', kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' },
+      { id: 'n1', kind: 'note', title: 'Q1 kickoff', parentId: 'f1', order: 0, body: '' },
+    ]
+    expect(titleFor(doc, { teamId: 't1', ref: { kind: 'person', personId: 'm1', group: 'members', noteId: 'pq' } }, 'en-US')).toBe('Mei Chen › 1:1 prep › Q1')
+    expect(titleFor(doc, { teamId: 't1', ref: { kind: 'general', noteId: 'n1' } }, 'en-US')).toBe('General notes › Projects › Q1 kickoff')
+    expect(titleFor(doc, { teamId: 't1', ref: { kind: 'general', noteId: 'n1' } }, 'pt-BR')).toBe(`${t('pt-BR', 'module_general_notes')} › Projects › Q1 kickoff`)
+  })
+
   test('whole-board kinds use their module titles', () => {
     const doc = docWithPerson()
     expect(titleFor(doc, { teamId: 't1', ref: { kind: 'risks' } }, 'en-US')).toBe(t('en-US', 'module_risks'))

@@ -471,7 +471,7 @@ export function showStartScreen(
   }) as HTMLInputElement
   const autoLoadRow = el('label', { class: 'tt-start-autoload' }, autoLoadCheckbox, ' ' + t(locale, 'start_auto_load_last'))
   // Ticked, but the browser did not keep this page's access to the file since last time, so it cannot open by itself.
-  const autoLoadHint = el('p', { class: 'tt-start-autoload-hint' }, t(locale, 'start_auto_load_needs_grant'))
+  const autoLoadHint = el('p', { class: 'tt-start-autoload-hint' }, icon('tip', 14), el('span', {}, t(locale, 'start_auto_load_needs_grant')))
   /** Whether the browser still lets this page read and write the last file; null until the check answers. */
   let accessKept: boolean | null = null
   /**
@@ -480,7 +480,8 @@ export function showStartScreen(
    * visit" lives in the prompt no longer shown.
    */
   let promptCrash: PromptCrash | null = null
-  const crashNote = el('p', { class: 'tt-start-crash-note' })
+  const crashText = el('span')
+  const crashNote = el('p', { class: 'tt-start-crash-note' }, icon('alert', 14), crashText)
   const syncAutoLoadHint = (): void => {
     autoLoadHint.style.display = autoLoadCheckbox.checked && accessKept === false && !promptCrash ? '' : 'none'
     crashNote.style.display = promptCrash && accessKept === false ? '' : 'none'
@@ -522,7 +523,7 @@ export function showStartScreen(
     reopenRow.style.display = ''
     if (document.activeElement === openBtn) reopenBtn.focus()
     ;[accessKept, promptCrash] = await Promise.all([hasReadWriteAccess(handle), promptCrashHere()])
-    if (promptCrash) crashNote.textContent = t(locale, 'start_prompt_crash_note', { browser: promptCrash.browser })
+    if (promptCrash) crashText.textContent = t(locale, 'start_prompt_crash_note', { browser: promptCrash.browser })
     syncAutoLoadHint()
     // skipAutoLoad: this render came from closeFile() (main.ts) — the user just chose to leave this exact file, so
     // re-opening it right back would trap them. And an open the user (or the OS launch) already started wins outright.

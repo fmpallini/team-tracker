@@ -30,9 +30,27 @@ export interface Prefs {
   /** The template the 1:1 flow inserts; null when none is set. */
   oneOnOneTemplateId: string | null
 }
+/**
+ * A node of a note tree (schema 21), one shape for both owners: a person's `notePages` and a team's `noteTree`.
+ * A folder holding nodes, or a note. The owner's fixed note (`Person.notes` = "Main", `Team.generalNotes` =
+ * "Team notes") is never a node.
+ */
+export interface NoteNode {
+  id: string; kind: 'folder' | 'note'; title: string
+  /** A folder id in the same owner's list, or null = top level. A folder only ever holds other nodes; a note's `body` is its text, a folder's stays ''. */
+  parentId: string | null
+  /** Among siblings: folders and notes share one manual order. */
+  order: number; body: string
+}
+/** A node of a person's note tree (`Person.notePages`). */
+export type PersonNote = NoteNode
+/** A node of a team's note tree (`Team.noteTree`). */
+export type TeamNoteNode = NoteNode
 export interface Person {
   id: string; name: string; role: string
   parentId: string | null; order: number; notes: string
+  /** Folders and notes beside `notes` (Main), schema 21. Absent means none. */
+  notePages?: NoteNode[]
   /** Date of the last 1:1, ISO `YYYY-MM-DD`. */
   lastOneOnOne?: string
   /** This person's own 1:1 cadence in days: absent means the group default, null means none. */
@@ -67,6 +85,8 @@ export interface Team {
   actionTagNames?: Partial<Record<ActionItemColor, string>>
   actionColumns?: ActionColumn[]
   generalNotes?: string
+  /** Notes and folders beside `generalNotes` (Team notes), schema 21. Absent means none. */
+  noteTree?: NoteNode[]
 }
 export interface Template {
   id: string; name: string
@@ -80,8 +100,8 @@ export interface Template {
 }
 export type ModuleRef =
   | { kind: 'daily'; date: string }
-  | { kind: 'general' }
-  | { kind: 'person'; personId: string; group: 'stakeholders' | 'members' }
+  | { kind: 'general'; noteId?: string }
+  | { kind: 'person'; personId: string; group: 'stakeholders' | 'members'; noteId?: string }
   | { kind: 'stakeholders' } | { kind: 'members' }
   | { kind: 'actions'; itemId?: string } | { kind: 'milestones'; itemId?: string } | { kind: 'risks'; itemId?: string }
 export interface Loc { teamId: string; ref: ModuleRef }
@@ -93,8 +113,15 @@ export interface NavState {
   teamSplit: Record<string, boolean>
   /** Manual sidebar collapse — a global layout choice (not per-team), toggled from the sidebar's own collapse button. */
   sidebarCollapsed: boolean
-  /** Manual daily-notes calendar collapse — a global layout choice (not per-team), toggled from the calendar's own toggle button. */
-  calendarCollapsed: boolean
+  /**
+   * The side column beside a note editor is collapsed, per pane slot (left = 0, right = 1; indexed by
+   * `ModuleCtx.paneIdx`, so swapping sides does not move it): the daily-notes calendar and the person/team notes
+   * list share their side's state. A global layout choice (not per team), toggled through ui/side-column.ts.
+   * Schema 21; replaced `calendarCollapsed` (schema 12–20) and round 1's unreleased `notesListCollapsed`.
+   */
+  sideCollapsed: [boolean, boolean]
+  /** Ids of the team-note folders the user closed (open is the default). Schema 21. */
+  collapsedNoteFolders: string[]
 }
 /** A starred pane location (see core/favorites.ts). `ref` never carries an `itemId`: a favorite opens the module, not one card. */
 export interface Favorite { teamId: string; ref: ModuleRef }

@@ -4,13 +4,15 @@
 // module, not a card. No DOM, no store: callers wrap mutations in store.update.
 import type { Doc, Favorite, Loc, ModuleRef } from './types'
 import { findTeam } from './document'
+import { TEAM_MAIN_NOTE } from './notes'
 
 /** The ref a favorite stores: `itemId` removed, everything else kept. */
 export function normalizeRef(ref: ModuleRef): ModuleRef {
   switch (ref.kind) {
     case 'daily': return { kind: 'daily', date: ref.date }
-    case 'person': return { kind: 'person', personId: ref.personId, group: ref.group }
-    case 'general': return { kind: 'general' }
+    case 'person': return ref.noteId === undefined ? { kind: 'person', personId: ref.personId, group: ref.group } : { kind: 'person', personId: ref.personId, group: ref.group, noteId: ref.noteId }
+    // The reserved id is the fixed Team notes, which is a bare `general`.
+    case 'general': return ref.noteId === undefined || ref.noteId === TEAM_MAIN_NOTE ? { kind: 'general' } : { kind: 'general', noteId: ref.noteId }
     case 'stakeholders': return { kind: 'stakeholders' }
     case 'members': return { kind: 'members' }
     case 'actions': return { kind: 'actions' }
@@ -22,7 +24,11 @@ export function normalizeRef(ref: ModuleRef): ModuleRef {
 /** The single place that decides whether two locations are "the same favorite". */
 export function favoriteKey(loc: Loc): string {
   const r = loc.ref
-  const detail = r.kind === 'daily' ? r.date : r.kind === 'person' ? r.personId : ''
+  // One favorite per note: `personId[:noteId]` / `noteId`. A missing id (the fixed note) keys as before.
+  const detail = r.kind === 'daily' ? r.date
+    : r.kind === 'person' ? (r.noteId === undefined ? r.personId : `${r.personId}:${r.noteId}`)
+    : r.kind === 'general' ? (r.noteId === undefined || r.noteId === TEAM_MAIN_NOTE ? '' : r.noteId)
+    : ''
   return `${loc.teamId}|${r.kind}|${detail}`
 }
 

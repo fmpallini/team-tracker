@@ -4,6 +4,20 @@ All notable changes to Team Tracker are documented here, written for people usin
 
 See [CLAUDE.md](CLAUDE.md#changelog) for how and when to update this file.
 
+## [4.1.0] - 2026-12-09
+
+### Added
+- Several notes per person and per team, in folders, listed beside the editor. The breadcrumb moves between them and creates new ones; the list renames, moves, duplicates and deletes.
+- `@`-mention a note to link it, and see its backlinks in the list. Fast Switch finds notes, and notes and folders can be copied or moved to another person or team.
+- `Alt+N` adds a note and `Alt+C` hides the notes list, as it does the calendar. Each side of a split keeps its own choice, and a narrow pane folds it on its own.
+
+### Changed
+- Row buttons (⋯, edit, delete) now appear when you hover a row or reach it with the keyboard, instead of resting faint.
+- The sample file shows notes in folders and a note mention.
+
+### Fixed
+- Hiding the calendar with `Alt+C` while you were in it no longer loses keyboard focus.
+
 ## [4.0.2] - 2026-11-29
 
 ### Fixed

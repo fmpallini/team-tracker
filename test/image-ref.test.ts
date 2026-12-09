@@ -49,6 +49,18 @@ describe('image refs', () => {
     expect([...collectImageRefs(docWith())].sort()).toEqual([A, B, C, D])
   })
 
+  it('collectImageRefs sees images in person extra notes and team notes', () => {
+    const doc = createEmptyDocument('en-US')
+    const team = createEmptyTeam('T1', 'Team', '', 'en-US')
+    team.members.push({ id: 'p1', name: 'Ana', role: '', parentId: null, order: 0, notes: '', notePages: [{ id: 'pn1', kind: 'note', title: 'Plan', parentId: null, body: ref(A), order: 0 }] })
+    team.noteTree = [
+      { id: 'f1', kind: 'folder', title: 'Dir', parentId: null, order: 0, body: '' },
+      { id: 'n1', kind: 'note', title: 'Kickoff', parentId: 'f1', order: 0, body: ref(B) },
+    ]
+    doc.teams.push(team)
+    expect([...collectImageRefs(doc)].sort()).toEqual([A, B])
+  })
+
   it('collectImageRefs ignores an id mentioned inline and counts duplicates once', () => {
     const doc = docWith()
     doc.teams[0]!.generalNotes = `look at ![x](img:${'e'.repeat(32)}) inline\n\n${ref(A)}`

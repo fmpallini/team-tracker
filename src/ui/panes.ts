@@ -2,10 +2,11 @@
 import type { Store } from '../core/store'
 import { findTeam as docFindTeam } from '../core/document'
 import type { Shell, SaveStatusInfo } from './shell'
-import type { Loc, ModuleRef } from '../core/types'
-import { currentLoc, lastLocForTeam, latestReachableIndex, locsConflict, navigateHistory, openLoc, pruneEmptyDailies, reachableHistory } from '../core/nav'
+import type { Doc, Loc, ModuleRef, NoteNode, Person, Team } from '../core/types'
+import { currentLoc, lastLocForTeam, latestReachableIndex, locsConflict, navigateHistory, openLoc, pruneEmptyDailies, reachableHistory, sameLoc } from '../core/nav'
 import { isFavorite, toggleFavorite } from '../core/favorites'
 import { FIXED_MODULE_KEYS, titleFor } from '../core/module-items'
+import { TEAM_MAIN_NOTE, noteLoc, ownerTree, resolveNoteLoc, type NoteOwner, type NoteTree } from '../core/notes'
 import { createPaneLayout, type PaneLayout } from '../core/pane-layout'
 import { t, todayIso, type Locale, type MsgKey } from '../core/i18n'
 import { createSearchIndex, type SearchIndex } from '../core/search'
@@ -59,7 +60,12 @@ export type AppPaneManager = PaneManager & {
 }
 
 export interface PaneManager {
-  openInPane(paneIdx: 0 | 1, loc: Loc, opts?: { force?: boolean; flashTitle?: boolean }): void
+  /**
+   * `keepFocus`: the navigation is a side effect of an action taken in another pane (a note deleted from pane 0's
+   * list that pane 1 was showing), so `nav.focusedPane` stays where it was — and with it the keyboard, since a
+   * module takes DOM focus on mount only in the focused pane.
+   */
+  openInPane(paneIdx: 0 | 1, loc: Loc, opts?: { force?: boolean; flashTitle?: boolean; keepFocus?: boolean }): void
   /**
    * Writes both panes' targets in one store update and renders once —
    * for programmatic full-layout writes (team switch, first-visit default
@@ -346,7 +352,10 @@ export function focusPaneBar(from: HTMLElement): void {
   if (document.activeElement !== tab) bar.querySelector<HTMLElement>('.tt-pane-modules-btn')?.focus()
 }
 
-/** Dispatched on a pane's body for Alt+N and the palette's "Add" commands. A module that holds items listens on its container; note modules have none to add. */
+/**
+ * Dispatched on a pane's body for Alt+N and the palette's "Add" commands. A module that holds items listens on its
+ * container; the notes modules' side list (ui/note-tree-panel.ts) answers with its New note.
+ */
 export const NEW_ITEM_EVENT = 'tt-new-item'
 
 export function requestNewItem(paneIdx: 0 | 1): void {
@@ -360,8 +369,82 @@ export function requestNewOneOnOne(paneIdx: 0 | 1): void {
   document.querySelectorAll<HTMLElement>('.tt-pane-body')[paneIdx]?.dispatchEvent(new CustomEvent(NEW_ONE_ON_ONE_EVENT))
 }
 
+/**
+ * Dispatched on a pane's body by the breadcrumb's "Show in list" (a folder step's menu), with the folder's
+ * id. The notes module mounted there listens through its side list (ui/note-tree-panel.ts): it unfolds the list, opens
+ * every folder above the folder (the folder itself keeps its own open/closed state), and scrolls the folder's row
+ * into view, focused and picked.
+ */
+export const REVEAL_NOTE_FOLDER_EVENT = 'tt-reveal-note-folder'
+
+/**
+ * Dispatched on a pane's body by a breadcrumb folder step's "New note here". The notes module mounted there (a
+ * person's or the team's) runs its own new-note flow — the same name dialog, add and open as its list's New
+ * note button — so the bar never keeps a second copy of it. Nothing else listens: on any other module the
+ * bar has no folder steps.
+ */
+export const NEW_NOTE_EVENT = 'tt-new-note'
+
+/** NEW_NOTE_EVENT's detail: the folder the new note goes into, null meaning the owner's top level. */
+export interface NewNoteDetail { parentId: string | null }
+
 /** Where a pane's focus lands with nothing remembered: what each module focuses on mount. */
 const PANE_DEFAULT_FOCUS = '.editor, [data-item-id][tabindex="0"]'
+
+/**
+ * What the module bar's breadcrumb shows after its trail tab (buildTabs), for either owner alike: a person (below
+ * Stakeholders or Members) or the team's notes (below General notes), on the fixed note (`note` undefined: Main,
+ * Team notes) or on one of the tree's notes, which carries the folders above it (`folders`, outermost first; []
+ * on the fixed note), so both get the same folder steps and the same ▾. `tree` is the owner's tree as crumbsFor
+ * read it (a snapshot: the menus call crumbsFor again when they open).
+ */
+type Crumbs = { teamId: string; owner: NoteOwner; tree: NoteTree; note: NoteNode | undefined; folders: NoteNode[] } & (
+  | { kind: 'person'; group: 'stakeholders' | 'members'; person: Person }
+  | { kind: 'general' }
+)
+
+function crumbsFor(doc: Doc, cur: Loc | null): Crumbs | null {
+  if (!cur) return null
+  const ref = cur.ref
+  const team = docFindTeam(doc, cur.teamId)
+  if (!team) return null
+  if (ref.kind === 'person') {
+    const person = team[ref.group].find((p) => p.id === ref.personId)
+    if (!person) return null
+    const owner: NoteOwner = { kind: 'person', teamId: cur.teamId, personId: person.id, group: ref.group }
+    return { kind: 'person', group: ref.group, person, ...ownerCrumbs(team, owner, ref.noteId) }
+  }
+  if (ref.kind !== 'general') return null
+  return { kind: 'general', ...ownerCrumbs(team, { kind: 'team', teamId: cur.teamId }, ref.noteId) }
+}
+
+/**
+ * The owner-neutral part of the crumbs. A folder, a dangling id or the reserved TEAM_MAIN_NOTE is never open in a
+ * pane (resolveNoteLoc sends it to Main / Team notes): the crumbs read the fixed note, as the pane does.
+ */
+function ownerCrumbs(team: Team, owner: NoteOwner, noteId: string | undefined): Omit<Crumbs, 'kind' | 'group' | 'person'> {
+  const tree = ownerTree(team, owner)
+  const found = noteId === undefined || (owner.kind === 'team' && noteId === TEAM_MAIN_NOTE) ? undefined : tree.node(noteId)
+  const note = found?.kind === 'folder' ? undefined : found
+  return { teamId: owner.teamId, owner, tree, note, folders: note ? folderChain(tree, note) : [] }
+}
+
+/**
+ * The folders the side list shows `node` under (core/notes.ts's NoteTree, one index for the whole path): a damaged
+ * parentId (missing, a note, a cycle) ends the path at the top level, as the list shows it.
+ */
+function folderChain(tree: NoteTree, node: NoteNode): NoteNode[] {
+  return tree.path(node.id).slice(0, -1)
+}
+
+/**
+ * What a bar painted of its folder steps, so a folder renamed or a note moved to another folder (even a same-named
+ * one, whose step would otherwise keep the old folder's id) repaints it. For either owner.
+ */
+function crumbSignature(doc: Doc, cur: Loc | null): string {
+  const crumbs = crumbsFor(doc, cur)
+  return crumbs ? JSON.stringify(crumbs.folders.map((f) => [f.id, f.title])) : ''
+}
 
 /** The F-key hint of pane-menu row `i`: F1 is Help, so the rows start at F2 (app-hotkeys.ts routes the same keys). */
 const moduleFKey = (i: number): string => `F${i + MODULE_FKEY_FIRST}`
@@ -451,8 +534,10 @@ export function restoreTeamLayout(pm: PaneManager, store: Store, teamId: string)
   const landingLoc = (): Loc => ({ teamId, ref: { kind: 'general' } })
   const pane0Last = lastLocForTeam(store.doc.nav.panes[0], teamId)
   const pane1Last = lastLocForTeam(store.doc.nav.panes[1], teamId)
-  const target0 = pane0Last ?? landingLoc()
-  let target1 = pane1Last ?? { teamId, ref: { kind: 'members' } }
+  // Resolved before the clash check below: a remembered entry can name a note deleted since, which shows as
+  // that owner's Main / Team notes (resolveNoteLoc), so it must clash exactly as Main would.
+  const target0 = resolveNoteLoc(store.doc, pane0Last ?? landingLoc())
+  let target1 = resolveNoteLoc(store.doc, pane1Last ?? { teamId, ref: { kind: 'members' } })
   // Each pane's remembered Loc for this team is picked from its own
   // independent history and can coincidentally land on the same module kind
   // even though the two panes never conflicted live (e.g. pane 0 had since
@@ -490,6 +575,8 @@ export function createPaneManager(shell: Shell, store: Store): AppPaneManager {
   // see src/core/pane-layout.ts.
   const layout$ = createPaneLayout(store)
   layoutsByStore.set(store, layout$)
+  /** A loc as the pane will show it (a deleted note → its owner's Main / Team notes): what every conflict check judges. */
+  const resolveLoc = (loc: Loc): Loc => resolveNoteLoc(store.doc, loc)
 
   // One SearchIndex per document, shared by every module's backlinks-chip
   // lookups instead of each one re-walking the team's free-text fields from
@@ -522,6 +609,9 @@ export function createPaneManager(shell: Shell, store: Store): AppPaneManager {
   const unsubscribeSearchIndex = store.subscribe((scope) => {
     searchIndex.invalidate(scope)
     const dueSig = scopeTouchesSections(scope, DUE_SECTIONS) ? dueSignature(dueState(store.doc.nav.activeTeamId)) : null
+    // A note body typed anywhere is scoped { teamId, sections: ['notes'] } exactly, and moves no folder step:
+    // only other changes walk the tree for the breadcrumb's signature.
+    const notesOnly = scope?.sections?.length === 1 && scope.sections[0] === 'notes'
     for (const idx of [0, 1] as const) {
       if (idx === 1 && !effectiveSplit()) break
       if (dueSig !== null && barEls[idx].dataset.due !== dueSig) {
@@ -537,7 +627,8 @@ export function createPaneManager(shell: Shell, store: Store): AppPaneManager {
       if (
         (painted != null && painted !== titleFor(store.doc, cur, localeNow())) ||
         (paintedStar != null && paintedStar !== String(isFavorite(store.doc, cur))) ||
-        (paintedSplit != null && paintedSplit !== splitTitle(idx, localeNow()))
+        (paintedSplit != null && paintedSplit !== splitTitle(idx, localeNow())) ||
+        (!notesOnly && (barEls[idx].dataset.crumbs ?? '') !== crumbSignature(store.doc, cur))
       ) renderBar(idx)
     }
   })
@@ -763,7 +854,7 @@ ${t(lc, 'pane_history_hint')}`
   /** The pane's reachable history as a click-to-jump list (newest first, current entry ticked), anchored under `anchor`. */
   function openHistoryMenu(idx: 0 | 1, anchor: HTMLElement): void {
     const nav = store.doc.nav
-    const entries = reachableHistory(nav.panes[idx], currentLoc(nav.panes[otherPaneIdx(idx)]), nav.activeTeamId)
+    const entries = reachableHistory(nav.panes[idx], currentLoc(nav.panes[otherPaneIdx(idx)]), nav.activeTeamId, resolveLoc)
     if (entries.length < 2) return
     const items: ContextMenuItem[] = entries.map((e) => ({
       label: historyEntryLabel(e.loc),
@@ -814,8 +905,13 @@ ${t(lc, 'pane_history_hint')}`
     )
   }
 
-  function openInPane(idx: 0 | 1, target: Loc, opts?: { force?: boolean; flashTitle?: boolean }): void {
+  function openInPane(idx: 0 | 1, rawTarget: Loc, opts?: { force?: boolean; flashTitle?: boolean; keepFocus?: boolean }): void {
     clearSearchHighlight()
+    // Resolve a stale note ref (deleted note, folder) up front, so every check below judges the loc that will
+    // actually be shown: a stale ref to Mei's page next to a pane already on Mei's Main must hit the same-note
+    // block and openLoc's dedupe exactly as opening Main directly would. renderBody still resolves too, for
+    // history steps and renderAll, which never pass through here.
+    const target = resolveNoteLoc(store.doc, rawTarget)
     const nav = store.doc.nav
     const otherIdx = otherPaneIdx(idx)
     // The "same module open in both panes" conflict only makes sense while
@@ -836,7 +932,9 @@ ${t(lc, 'pane_history_hint')}`
     // Locs happen to share a kind, leaving that pane stuck on the previous
     // team while the other one switches — exactly the "mixed teams across
     // panes" bug this is guarding against.
-    const other = visibleSplit && !opts?.force ? currentLoc(nav.panes[otherIdx]) : null
+    const otherRaw = visibleSplit && !opts?.force ? currentLoc(nav.panes[otherIdx]) : null
+    // The other pane's entry is resolved too: it may still name a note deleted since, and shows its owner's Main.
+    const other = otherRaw && resolveLoc(otherRaw)
     const result = openLoc(nav.panes[idx], target, other)
     if (result.type === 'focusOther') {
       store.updateNav((d) => {
@@ -859,8 +957,8 @@ ${t(lc, 'pane_history_hint')}`
     if (!visibleSplit && idx === 0) {
       const hiddenPane = nav.panes[1]
       const hiddenCur = currentLoc(hiddenPane)
-      if (hiddenCur && locsConflict(target, hiddenCur)) {
-        const stepped = navigateHistory(hiddenPane, -1, null, hiddenCur.teamId)
+      if (hiddenCur && locsConflict(target, resolveLoc(hiddenCur))) {
+        const stepped = navigateHistory(hiddenPane, -1, null, hiddenCur.teamId, resolveLoc)
         store.updateNav((d) => {
           d.nav.panes[1] = stepped ?? { history: hiddenPane.history, index: -1 }
         })
@@ -868,7 +966,7 @@ ${t(lc, 'pane_history_hint')}`
     }
     store.updateNav((d) => {
       d.nav.panes[idx] = result.pane
-      d.nav.focusedPane = idx
+      if (!opts?.keepFocus) d.nav.focusedPane = idx
     })
     // Real navigation into pane 0 — see core/pane-layout.ts.
     if (idx === 0) layout$.noteRealNavigation(0)
@@ -914,8 +1012,9 @@ ${t(lc, 'pane_history_hint')}`
     // otherCurrent=null means locsConflict() is never true (see its own
     // `if (b === null) return false` guard), so 'focusOther' is unreachable
     // here — matches openInPane's own `force: true` semantics.
-    const result0 = openLoc(store.doc.nav.panes[0], target0, null)
-    const result1 = openLoc(store.doc.nav.panes[1], target1, null)
+    // Resolved first, as in openInPane, so openLoc's dedupe sees what will be shown.
+    const result0 = openLoc(store.doc.nav.panes[0], resolveNoteLoc(store.doc, target0), null)
+    const result1 = openLoc(store.doc.nav.panes[1], resolveNoteLoc(store.doc, target1), null)
     if (result0.type !== 'opened' || result1.type !== 'opened') return
     store.updateNav((d) => {
       d.nav.panes[0] = result0.pane
@@ -932,9 +1031,10 @@ ${t(lc, 'pane_history_hint')}`
     openInPane(store.doc.nav.focusedPane, target)
   }
 
-  function openInSecondaryPane(fromIdx: 0 | 1, target: Loc): 0 | 1 {
+  function openInSecondaryPane(fromIdx: 0 | 1, rawTarget: Loc): 0 | 1 {
+    const target = resolveNoteLoc(store.doc, rawTarget) // see openInPane: judge the loc that will be shown
     const sourceLoc = currentLoc(store.doc.nav.panes[fromIdx])
-    if (sourceLoc && locsConflict(target, sourceLoc)) {
+    if (sourceLoc && locsConflict(target, resolveLoc(sourceLoc))) {
       openInPane(fromIdx, target)
       return fromIdx
     }
@@ -1169,16 +1269,21 @@ ${t(lc, 'pane_history_hint')}`
    * the title flash also draws attention to). A pane on a person has no tab of
    * its own: the person gets a non-clickable current tab right after the
    * module its group came from (Stakeholders or Members), which stays marked
-   * as the trail leading to it.
-   * Roving tabindex: one Tab stop per strip, arrows move within it.
+   * as the trail leading to it. So does General notes for the team's notes,
+   * Team notes included. That current tab is a breadcrumb (buildCrumbs).
+   * Roving tabindex: one Tab stop per strip, arrows move within it, the
+   * breadcrumb's step buttons included.
    * A module with something due wears a dot on its icon, the current tab too.
    */
   function buildTabs(idx: 0 | 1, teamId: string | null, cur: Loc | null, flashTitle: boolean, due: DueState): HTMLElement {
     const lc = localeNow()
     const rows = paneMenuItems()
     const curKind = cur?.ref.kind
-    // A person belongs to the module its group came from: that tab stays lit (as the trail) and the person's own tab sits right after it.
-    const parentKind = cur?.ref.kind === 'person' ? cur.ref.group : null
+    const crumbs = teamId === null ? null : crumbsFor(store.doc, cur)
+    // A person belongs to the module its group came from, the team's notes (Team notes too) to General notes: that
+    // tab stays lit (as the trail) and the breadcrumb sits right after it.
+    const parentKind = cur?.ref.kind === 'person' ? cur.ref.group : crumbs?.kind === 'general' ? 'general' : null
+    const activeKind = parentKind === null ? curKind : null
     const focusKind = parentKind ?? curKind
     const hasFocus = rows.some((row) => row.kind === focusKind)
     const currentTitle = cur ? titleFor(store.doc, cur, lc) : ''
@@ -1186,7 +1291,9 @@ ${t(lc, 'pane_history_hint')}`
       el('span', { class: flash ? 'tt-pane-tab-label tt-pane-title-flash' : 'tt-pane-tab-label' }, text)
 
     const tabs: HTMLElement[] = rows.map((row, i) => {
-      const active = row.kind === curKind
+      const active = row.kind === activeKind
+      // Already showing what the tab opens: the active tab, or General notes' trail tab on Team notes.
+      const here = active || (cur !== null && teamId !== null && sameLoc({ teamId, ref: row.ref }, cur))
       const label = t(lc, row.labelKey)
       const text = active ? currentTitle : label
       const counts = due.get(row.kind)
@@ -1205,10 +1312,11 @@ ${t(lc, 'pane_history_hint')}`
           onclick: (e: Event) => {
             if (!teamId) return
             // The way back in after an editor's Escape. A remount would lose its caret and undo.
-            if (active && (e as MouseEvent).detail === 0) { focusPaneContent(idx); return }
+            if (here && (e as MouseEvent).detail === 0) { focusPaneContent(idx); return }
             openInPane(idx, { teamId, ref: row.ref })
-            // The bar is rebuilt by the navigation; a keyboard activation keeps its place.
-            if ((e as MouseEvent).detail === 0) barEls[idx].querySelector<HTMLElement>('.tt-pane-tab.active')?.focus()
+            // The bar is rebuilt by the navigation; a keyboard activation keeps its place: the strip's one Tab stop,
+            // the new active tab, or the trail tab when it leads to a breadcrumb (General notes on Team notes).
+            if ((e as MouseEvent).detail === 0) barEls[idx].querySelector<HTMLElement>('.tt-pane-tab[tabindex="0"]')?.focus()
           },
         },
         kindIconWithDue(row.kind, counts),
@@ -1219,11 +1327,14 @@ ${t(lc, 'pane_history_hint')}`
       )
     })
     if (cur && parentKind !== null) {
-      const child = el(
-        'span',
-        { class: 'tt-pane-tab active child', 'aria-current': 'true', title: currentTitle },
-        icon('chevRight', 12), kindIcon('person'), labelEl(currentTitle, flashTitle)
-      )
+      const child = crumbs
+        ? buildCrumbs(idx, crumbs, currentTitle, labelEl, flashTitle)
+        // A person not (or no longer) found: their pane's title alone, as before there were note steps.
+        : el(
+          'span',
+          { class: 'tt-pane-tab active child', 'aria-current': 'true', title: currentTitle },
+          crumbSep(), kindIcon('person'), labelEl(currentTitle, flashTitle)
+        )
       tabs.splice(rows.findIndex((row) => row.kind === parentKind) + 1, 0, child)
     }
 
@@ -1231,14 +1342,181 @@ ${t(lc, 'pane_history_hint')}`
     strip.addEventListener('keydown', (e) => {
       const key = (e as KeyboardEvent).key
       if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') return
-      const buttons = Array.from(strip.querySelectorAll<HTMLButtonElement>('button.tt-pane-tab:not(:disabled)'))
+      const buttons = Array.from(strip.querySelectorAll<HTMLButtonElement>('button.tt-pane-tab:not(:disabled), button.tt-pane-crumb:not(:disabled)'))
       const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
       if (at === -1) return
       e.preventDefault()
-      const next = key === 'Home' ? 0 : key === 'End' ? buttons.length - 1 : clampMove(at, key === 'ArrowRight' ? 1 : -1, buttons.length)
-      buttons[next]?.focus()
+      // The breadcrumb holds both its full and its folded steps and CSS shows one (buildCrumbs); a hidden
+      // button refuses focus, so the walk goes on past it to the next one that takes it.
+      const dir = key === 'ArrowRight' || key === 'End' ? 1 : -1
+      let i = key === 'Home' ? 0 : key === 'End' ? buttons.length - 1 : at + dir
+      const step = key === 'Home' ? 1 : key === 'End' ? -1 : dir
+      for (; i >= 0 && i < buttons.length && i !== at; i += step) {
+        buttons[i]!.focus()
+        if (document.activeElement === buttons[i]) return
+      }
     })
     return strip
+  }
+
+  /** The › between breadcrumb steps: decoration, the steps' own names carry the path. */
+  function crumbSep(): HTMLElement {
+    const sep = icon('chevRight', 12)
+    sep.classList.add('tt-pane-crumb-sep')
+    return sep
+  }
+
+  /** A menu's anchor below the step that opened it. */
+  function belowOf(btn: HTMLElement): { x: number; y: number } {
+    const rect = btn.getBoundingClientRect()
+    return { x: rect.left, y: rect.bottom + 2 }
+  }
+
+  /** Opens `loc` from a breadcrumb step or menu; the note already open is only focused (a remount would drop its caret and undo). */
+  function openFromCrumb(idx: 0 | 1, loc: Loc): void {
+    if (sameLoc(loc, currentLoc(store.doc.nav.panes[idx]))) { focusPaneContent(idx); return }
+    openInPane(idx, loc)
+  }
+
+  /**
+   * The current tab of a person or team-note pane, as breadcrumb steps after the trail tab:
+   * - person: `› Ana ▾` on Main; `› Ana › 1:1 prep › Q1 ▾` on another note, where the name opens Main;
+   * - team note: `› Projects › Ingress › Kickoff ▾`.
+   * Each folder step, a person's or the team's alike, opens a menu of its contents (openFolderMenu). The breadcrumb
+   * only navigates or creates: the ▾ (lastStepMenu) switches between the note's siblings. With two folders or
+   * more, a folded form of the folder steps is built too (`… › Ingress`, the `…` a menu of the hidden ones)
+   * and CSS shows one of the two by the bar's width, as it does tabs/dropdown: nothing measures, so jsdom
+   * sees both. Step buttons are tabindex -1: the strip's arrows reach them, its one Tab stop stays the trail tab.
+   */
+  function buildCrumbs(
+    idx: 0 | 1, crumbs: Crumbs, currentTitle: string,
+    labelEl: (text: string, flash: boolean) => HTMLElement, flashTitle: boolean
+  ): HTMLElement {
+    const lc = localeNow()
+    const step = (cls: string, text: string, title: string, onclick: (btn: HTMLButtonElement, e: MouseEvent) => void, menu = false): HTMLButtonElement => {
+      const btn: HTMLButtonElement = el('button', {
+        type: 'button', class: `tt-pane-crumb ${cls}`, tabindex: '-1', title,
+        ...(menu ? { 'aria-haspopup': 'menu' } : {}),
+        onclick: (e: Event) => onclick(btn, e as MouseEvent),
+      }, text)
+      return btn
+    }
+    const last = (text: string): HTMLElement => {
+      const label = labelEl(text, flashTitle)
+      label.classList.add('tt-pane-crumb-current')
+      return label
+    }
+    const menuBtn = iconButton({
+      bare: true, class: 'tt-pane-crumb tt-pane-crumb-menu', title: t(lc, 'notes_switch_title'), icon: 'chevDown', size: 12, tabindex: '-1',
+      onclick: () => {
+        // Built from the store at click time, never from `crumbs`: the bar is repainted only when what it
+        // paints changes, and a delete's Undo (core/undo-delete.ts) or a replaced document swaps in new team
+        // objects without that, so the ones captured when the bar was built can be stale copies.
+        const fresh = crumbsFor(store.doc, currentLoc(store.doc.nav.panes[idx]))
+        if (!fresh) return
+        const { x, y } = belowOf(menuBtn)
+        showContextMenu(x, y, lastStepMenu(idx, fresh))
+      },
+    })
+    menuBtn.setAttribute('aria-haspopup', 'menu')
+
+    // One folder-step builder for both owners: a step per folder, its menu read from the store when it opens.
+    const { folders, owner } = crumbs
+    const folderStep = (f: NoteNode): HTMLButtonElement =>
+      step('tt-pane-crumb-folder', f.title, `${f.title} · ${t(lc, 'notes_folder_menu_title')}`, (btn) => {
+        const { x, y } = belowOf(btn)
+        openFolderMenu(idx, owner, f.id, x, y)
+      }, true)
+    const steps = (list: readonly NoteNode[]): HTMLElement[] => list.flatMap((f) => [folderStep(f), crumbSep()])
+    const folderParts = (): HTMLElement[] => {
+      if (folders.length === 0) return []
+      if (folders.length === 1) return [el('span', { class: 'tt-pane-crumbs-steps' }, ...steps(folders))]
+      const hidden = folders.slice(0, -1)
+      const path = hidden.map((f) => f.title).join(' › ')
+      const ellipsis = step('tt-pane-crumb-ellipsis', '…', path, (btn) => {
+        const { x, y } = belowOf(btn)
+        showContextMenu(x, y, hidden.map((f): ContextMenuItem => ({
+          label: f.title, icon: icon('folder'), onClick: () => openFolderMenu(idx, owner, f.id, x, y),
+        })))
+      }, true)
+      ellipsis.setAttribute('aria-label', path)
+      return [
+        el('span', { class: 'tt-pane-crumbs-steps tt-pane-crumbs-full' }, ...steps(folders)),
+        el('span', { class: 'tt-pane-crumbs-steps tt-pane-crumbs-folded' }, ellipsis, crumbSep(), ...steps(folders.slice(-1))),
+      ]
+    }
+
+    // One path for both owners: a person's own step (their name, opening Main) when on another note, then the
+    // folder steps, then the last step — the open note, or the fixed note: the person's name, or Team notes.
+    const { note } = crumbs
+    const parts: (HTMLElement | null)[] = [crumbSep()]
+    if (crumbs.kind === 'person') {
+      const { person } = crumbs
+      parts.push(kindIcon('person'))
+      if (note) {
+        parts.push(step('tt-pane-crumb-person', person.name, `${person.name} · ${t(lc, 'notes_person_main')}`, (_btn, e) => {
+          openFromCrumb(idx, noteLoc(owner))
+          // The bar is rebuilt by the navigation; a keyboard activation stays in the strip, on the new last step.
+          if (e.detail === 0) barEls[idx].querySelector<HTMLElement>('.tt-pane-crumb-menu')?.focus()
+        }), crumbSep())
+      }
+    }
+    const fixedTitle = crumbs.kind === 'person' ? crumbs.person.name : t(lc, 'notes_team_main')
+    parts.push(...folderParts(), last(note ? note.title : fixedTitle), menuBtn)
+    return el('div', { class: 'tt-pane-tab active child tt-pane-crumbs', 'aria-current': 'true', title: currentTitle }, ...parts)
+  }
+
+  /**
+   * A folder step's menu, for a person's folder and a team's alike: the folder's sub-folders, then its notes, each in
+   * their manual order (NoteTree.children). A sub-folder shows its own contents in the same place, a note opens.
+   * Then "Show in list" asks the notes module in this pane to reveal the folder in its side list
+   * (REVEAL_NOTE_FOLDER_EVENT), and "New note here" asks it to create a note in the folder (NEW_NOTE_EVENT, its
+   * name dialog first) — the breadcrumb's one way to create, so a collapsed side list never blocks it. Read from
+   * the store when opened, so it is never staler than the click.
+   */
+  function openFolderMenu(idx: 0 | 1, owner: NoteOwner, folderId: string, x: number, y: number): void {
+    const team = docFindTeam(store.doc, owner.teamId)
+    if (!team) return
+    const lc = localeNow()
+    const kids = ownerTree(team, owner).children(folderId)
+    const items: ContextMenuItem[] = [
+      ...kids.filter((n) => n.kind === 'folder').map((f): ContextMenuItem => ({
+        label: f.title, icon: icon('folder'), onClick: () => openFolderMenu(idx, owner, f.id, x, y),
+      })),
+      ...kids.filter((n) => n.kind !== 'folder').map((n): ContextMenuItem => ({
+        label: n.title, icon: icon('note'), onClick: () => openFromCrumb(idx, noteLoc(owner, n.id)),
+      })),
+      {
+        label: t(lc, 'notes_reveal_in_list'), icon: icon('list'),
+        onClick: () => bodyEls[idx].dispatchEvent(new CustomEvent(REVEAL_NOTE_FOLDER_EVENT, { detail: { folderId } })),
+      },
+      {
+        label: t(lc, 'notes_new_note_here'), icon: icon('fileAdd'),
+        onClick: () => bodyEls[idx].dispatchEvent(new CustomEvent<NewNoteDetail>(NEW_NOTE_EVENT, { detail: { parentId: folderId } })),
+      },
+    ]
+    showContextMenu(x, y, items)
+  }
+
+  /**
+   * The ▾ menu of the breadcrumb's last step: only the notes at the open note's level (its folder's notes, or the
+   * owner's top-level notes after Main / Team notes, never a folder), the current one checked. Nothing else: the
+   * breadcrumb navigates or creates only, so a note's own actions (Duplicate, Copy to…, Move to…, Rename, Delete)
+   * live in the side list alone, and creating goes through a folder step's "New note here" (or the list, Alt+N).
+   * On Main / Team notes it is the top level's list, the fixed note checked.
+   */
+  function lastStepMenu(idx: 0 | 1, crumbs: Crumbs): ContextMenuItem[] {
+    const lc = localeNow()
+    const { owner, tree } = crumbs
+    const openId = crumbs.note?.id
+    const parentId = crumbs.folders.at(-1)?.id ?? null
+    const noteItem = (label: string, checked: boolean, loc: Loc): ContextMenuItem =>
+      ({ label, icon: icon('note'), checked, onClick: () => openFromCrumb(idx, loc) })
+    const main = t(lc, owner.kind === 'person' ? 'notes_person_main' : 'notes_team_main')
+    return [
+      ...(parentId === null ? [noteItem(main, openId === undefined, noteLoc(owner))] : []),
+      ...tree.children(parentId).filter((n) => n.kind !== 'folder').map((n) => noteItem(n.title, n.id === openId, noteLoc(owner, n.id))),
+    ]
   }
 
   /**
@@ -1270,13 +1548,13 @@ ${t(lc, 'pane_history_hint')}`
     const pane = nav.panes[idx]
     const other = currentLoc(nav.panes[otherPaneIdx(idx)])
     const cur = currentLoc(pane)
-    const backPane = navigateHistory(pane, -1, other, nav.activeTeamId)
-    const fwdPane = navigateHistory(pane, 1, other, nav.activeTeamId)
+    const backPane = navigateHistory(pane, -1, other, nav.activeTeamId, resolveLoc)
+    const fwdPane = navigateHistory(pane, 1, other, nav.activeTeamId, resolveLoc)
     const canBack = backPane !== null
     const canFwd = fwdPane !== null
     const backTarget = backPane ? (backPane.history[backPane.index] ?? null) : null
     const fwdTarget = fwdPane ? (fwdPane.history[fwdPane.index] ?? null) : null
-    const canLatest = latestReachableIndex(pane, other, nav.activeTeamId) !== -1
+    const canLatest = latestReachableIndex(pane, other, nav.activeTeamId, resolveLoc) !== -1
 
     // Consume the one-shot flash flag (set by openInPane's `flashTitle` opt).
     const flashTitle = pendingTitleFlash[idx]
@@ -1313,6 +1591,7 @@ ${t(lc, 'pane_history_hint')}`
     const teamId = nav.activeTeamId
     const due = dueState(teamId)
     barEl.dataset.due = dueSignature(due)
+    barEl.dataset.crumbs = crumbSignature(store.doc, cur)
     // Dots sit only on the module that has the due items. The closed dropdown
     // shows the current module, so it carries that module's dot, as its tab does.
     const curDue = cur ? due.get(cur.ref.kind) : undefined
@@ -1400,7 +1679,34 @@ ${t(lc, 'pane_history_hint')}`
     disposeContainer(container)
     container.innerHTML = ''
     const lc = localeNow()
-    const loc = currentLoc(store.doc.nav.panes[idx])
+    let loc = currentLoc(store.doc.nav.panes[idx])
+    if (loc) {
+      // A favorite, history entry or mention can name a note deleted since (or a folder). Drop the dangling
+      // noteId here, before the module mounts, so it opens the owner's Main / Team notes rather than a blank
+      // pane. The history entry is rewritten in place, so ◀/▶ and the bar title agree with what is shown, and
+      // through updateNav: where the user looks is never a change the file must be written for. This is the
+      // one place every route to a pane body passes (openInPane, history steps, team switches, renderAll).
+      const resolved = resolveNoteLoc(store.doc, loc)
+      if (resolved !== loc) {
+        // Backstop: the other visible pane may already show that owner's Main / Team notes. Every route here
+        // checks conflicts on resolved locs (openInPane, nav.ts's walks, restoreTeamLayout), but a route that
+        // forgets must still not mount a second editor on one field: each editor's onChange writes its own
+        // full, stale markdown over the other's. So this pane shows the module's "note deleted" placeholder
+        // instead (the person-notes/general-notes ruling for a refused jump), and its entry is left unrewritten
+        // so the bar and history still name what was deleted. When both panes hold a stale ref to one owner,
+        // pane 0 keeps the note: it renders first and its entry, rewritten, is no longer stale for pane 1.
+        const otherRaw = effectiveSplit() ? currentLoc(store.doc.nav.panes[otherPaneIdx(idx)]) : null
+        const otherShown = otherRaw && resolveNoteLoc(store.doc, otherRaw)
+        const otherYields = otherRaw !== otherShown && idx === 0
+        if (!otherYields && locsConflict(resolved, otherShown)) {
+          container.appendChild(el('div', { class: 'tt-pane-placeholder' }, t(lc, 'notes_note_gone')))
+          return
+        }
+        const pane = store.doc.nav.panes[idx]
+        store.updateNav((d) => { d.nav.panes[idx].history[pane.index] = resolved })
+        loc = resolved
+      }
+    }
     if (!loc) {
       container.appendChild(el('div', { class: 'tt-pane-empty' }, t(lc, 'pane_empty')))
       return

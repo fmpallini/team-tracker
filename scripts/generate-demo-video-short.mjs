@@ -1,4 +1,4 @@
-// scripts/generate-demo-video-short.mjs — the README's ~75s feature tour
+// scripts/generate-demo-video-short.mjs — the README's ~95s feature tour
 // (docs/videos/feature-tour-short.{webm,gif}); demo-video-lib.mjs has the
 // shared plumbing and the why.
 //
@@ -126,6 +126,43 @@ async function showRichNotes(page) {
   await hideCaption(page)
 }
 
+// Pane 0 goes to General notes (F2): the team's notes sit in folders in a side list. Opening Runbooks › Cutover plan
+// lights the breadcrumb; Ctrl+click on its mention of Mei's "Capacity numbers" opens that note in pane 1, inside her
+// Load test folder, with a backlink on its row. Alt+C then folds and unfolds the list.
+async function showNoteTree(page) {
+  const pane0 = page.locator('.tt-pane[data-pane-idx="0"]')
+  const pane1 = page.locator('.tt-pane[data-pane-idx="1"]')
+  await caption(page, 'Notes in folders — for the team and every person', 1500)
+  await page.keyboard.press('F2')
+  const row = pane0.locator('.tt-notes-list-row', { hasText: 'Cutover plan' })
+  await expect(row).toBeVisible({ timeout: 5000 })
+  await pause(page, 700)
+  await click(page, row)
+  await expect(row).toHaveClass(/tt-notes-list-current/)
+  await pause(page, 900)
+  await hideCaption(page)
+
+  await caption(page, 'Mention a note with @ — Ctrl+click opens it beside, backlinks included', 1700)
+  const chip = pane0.locator('.editor a.ref', { hasText: 'Capacity numbers' }).first()
+  const box = await chip.boundingBox()
+  await moveMouseTo(page, box.x + box.width / 2, box.y + box.height / 2)
+  await pause(page, 250)
+  await page.keyboard.down('Control')
+  await page.mouse.down(); await pause(page, 70); await page.mouse.up()
+  await page.keyboard.up('Control')
+  await expect(pane1.locator('.tt-notes-list-row', { hasText: 'Capacity numbers' })).toBeVisible({ timeout: 5000 })
+  await pause(page, 1300)
+  await hideCaption(page)
+
+  await caption(page, 'Alt+C folds the side list for more room', 1300)
+  await click(page, pane0.locator('.editor').first())
+  await page.keyboard.press('Alt+c')
+  await pause(page, 1000)
+  await page.keyboard.press('Alt+c')
+  await pause(page, 600)
+  await hideCaption(page)
+}
+
 async function showTeamSwitch(page) {
   await caption(page, 'Every team is its own space', 1200)
   for (const key of ['Alt+2', 'Alt+1']) {
@@ -158,7 +195,8 @@ async function showAtReference(page) {
   await pause(page, 70)
   await page.mouse.up()
   await page.keyboard.up('Control')
-  await expect(page.locator('.tt-person-notes')).toBeVisible({ timeout: 5000 })
+  // Pane 1 already shows a person page (Mei's, from the notes beat): wait for Miguel's own.
+  await expect(page.locator('.tt-pane[data-pane-idx="1"]')).toContainText('Miguel Fernandez', { timeout: 5000 })
   await hideCaption(page)
 }
 
@@ -313,6 +351,7 @@ async function script(page) {
   await showOrgChart(page)
   await showOneOnOne(page)
   await showRichNotes(page)
+  await showNoteTree(page)
   await showTeamSwitch(page)
   await showAtReference(page)
   await showTemplate(page)

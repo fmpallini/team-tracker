@@ -2,8 +2,9 @@
 // layout state, extracted out of ui/panes.ts so navigation policy lives apart
 // from DOM rendering. Nothing here touches the DOM.
 import type { Store } from './store'
-import type { PaneState } from './types'
+import type { Loc, PaneState } from './types'
 import { currentLoc, latestReachableIndex, navigateHistory, steppable } from './nav'
+import { resolveNoteLoc } from './notes'
 
 function otherPaneIdx(idx: 0 | 1): 0 | 1 {
   return idx === 0 ? 1 : 0
@@ -77,12 +78,15 @@ export function createPaneLayout(store: Store): PaneLayout {
   // The stash currently held was taken by narrowing (not by a manual un-split),
   // so widening should put focus back on pane 1 along with pane 0's content.
   let pulledByResize = false
+  // Every walk judges entries as the note they will show (nav.ts's LocResolver): a stale note ref beside the
+  // other pane's Main must be skipped like Main itself.
+  const resolve = (loc: Loc): Loc => resolveNoteLoc(store.doc, loc)
 
   return {
     stepHistory(idx, dir) {
       const nav = store.doc.nav
       const other = currentLoc(nav.panes[otherPaneIdx(idx)])
-      const result = navigateHistory(nav.panes[idx], dir, other, nav.activeTeamId)
+      const result = navigateHistory(nav.panes[idx], dir, other, nav.activeTeamId, resolve)
       if (!result) return false
       store.updateNav((d) => {
         d.nav.panes[idx] = result
@@ -102,7 +106,7 @@ export function createPaneLayout(store: Store): PaneLayout {
       // the array — a single backward scan finds it directly, rather than
       // walking forward one navigateHistory() call (and one conflict-skip
       // scan) per reachable entry.
-      const target = latestReachableIndex(pane, other, nav.activeTeamId)
+      const target = latestReachableIndex(pane, other, nav.activeTeamId, resolve)
       if (target === -1) return false
       store.updateNav((d) => {
         d.nav.panes[idx] = { history: pane.history, index: target }
@@ -120,7 +124,7 @@ export function createPaneLayout(store: Store): PaneLayout {
       const loc = pane.history[target]
       if (loc === undefined || target === pane.index || nav.activeTeamId === null) return false
       // Same admission rule as a step (team, not-where-I-am, not-the-other-pane).
-      if (!steppable(loc, nav.activeTeamId, currentLoc(pane), currentLoc(nav.panes[otherPaneIdx(idx)]))) return false
+      if (!steppable(loc, nav.activeTeamId, currentLoc(pane), currentLoc(nav.panes[otherPaneIdx(idx)]), resolve)) return false
       store.updateNav((d) => {
         d.nav.panes[idx] = { history: pane.history, index: target }
         d.nav.focusedPane = idx

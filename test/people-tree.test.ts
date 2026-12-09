@@ -631,6 +631,24 @@ describe('renderPeopleTree', () => {
     expect(remaining[0]!.notes).toBe('ping ~Ana~ about this')
   })
 
+  test('the menu delete turns mentions of the person\'s extra notes into ~Title~, and Undo restores them', () => {
+    const team = makeTeam({
+      members: [
+        person({ id: 'a', name: 'Ana', order: 0, notePages: [{ id: 'pn1', kind: 'note', title: 'Career plan', parentId: null, body: '', order: 0 }] }),
+      ],
+      dailyNotes: { '2026-07-01': 'see @[Career plan](pnote:pn1) today' },
+    })
+    const { container, store, pm, loc } = setup(team, 'members')
+    render(container, loc, store, pm, 'members')
+
+    chooseFromMenu(boxes(container)[0]!, 'Delete person')
+    expect(store.doc.teams[0]!.dailyNotes['2026-07-01']).toBe('see ~Career plan~ today')
+
+    ;(document.querySelector('.tt-toast-action') as HTMLButtonElement).click()
+    expect(store.doc.teams[0]!.members.map((p) => p.name)).toEqual(['Ana'])
+    expect(store.doc.teams[0]!.dailyNotes['2026-07-01']).toBe('see @[Career plan](pnote:pn1) today')
+  })
+
   describe('root drop zone', () => {
     function nestedTeam(): Team {
       return makeTeam({

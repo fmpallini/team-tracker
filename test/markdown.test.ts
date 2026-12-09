@@ -285,9 +285,29 @@ test('action/milestone/risk refs become chips and round-trip', () => {
 
 test('mdToHtml with a resolver shows the resolved label instead of the stored one', () => {
   const md = 'see @[Old Name](action:a1)'
-  const html = mdToHtml(md, (target) => (target.kind === 'action' && target.id === 'a1' ? 'New Name' : null))
+  const html = mdToHtml(md, (target) => (target.kind === 'action' && target.id === 'a1' ? { label: 'New Name' } : null))
   expect(html).toContain('>@New Name<')
   expect(html).not.toContain('Old Name')
+})
+
+test('mdToHtml puts the resolver path in the chip title', () => {
+  const html = mdToHtml('see @[Q1](tnote:n1)', () => ({ label: 'Q1 kickoff', path: 'Projects › Q1 kickoff' }))
+  expect(html).toContain('title="Projects › Q1 kickoff"')
+  expect(html).toContain('>@Q1 kickoff<')
+})
+
+test('the chip title is the path, then refTitle on a second line when both exist', () => {
+  const both = mdToHtml('@[Q1](tnote:n1)', () => ({ label: 'Q1', path: 'A › Q1' }), 'Ctrl+click')
+  expect(both).toContain('title="A › Q1\nCtrl+click"')
+  const hintOnly = mdToHtml('@[Q1](tnote:n1)', () => ({ label: 'Q1' }), 'Ctrl+click')
+  expect(hintOnly).toContain('title="Ctrl+click"')
+  const none = mdToHtml('@[Q1](tnote:n1)', () => ({ label: 'Q1' }))
+  expect(none).not.toContain('title=')
+})
+
+test('parseRef reads tnote:main and pnote ids', () => {
+  expect(parseRef('tnote:main')).toEqual({ kind: 'tnote', id: 'main' })
+  expect(parseRef('pnote:abc')).toEqual({ kind: 'pnote', id: 'abc' })
 })
 
 test('mdToHtml resolver returning null falls back to the stored label', () => {
@@ -303,14 +323,14 @@ test('mdToHtml with no resolver uses the stored label (existing callers unaffect
 
 test('resolved label is HTML-escaped', () => {
   const md = 'see @[Old](action:a1)'
-  const html = mdToHtml(md, () => '<script>x</script>')
+  const html = mdToHtml(md, () => ({ label: '<script>x</script>' }))
   expect(html).not.toContain('<script>')
   expect(html).toContain('&lt;script&gt;')
 })
 
 test('day ref resolves to the current locale format via the resolver', () => {
   const md = 'ver @[02/07/2026](day:2026-07-02)'
-  const html = mdToHtml(md, (target) => (target.kind === 'day' ? `${target.date} (resolved)` : null))
+  const html = mdToHtml(md, (target) => (target.kind === 'day' ? { label: `${target.date} (resolved)` } : null))
   expect(html).toContain('>@2026-07-02 (resolved)<')
 })
 
@@ -1743,7 +1763,7 @@ describe('image blocks', () => {
   const dom = (html: string) => { const d = document.createElement('div'); d.innerHTML = html; return d }
 
   test('an image line renders as an atomic block carrying its id and alt', () => {
-    const d = dom(mdToHtml(`a\n\n${ref('my "shot"')}\n\nb`, () => 'L'))
+    const d = dom(mdToHtml(`a\n\n${ref('my "shot"')}\n\nb`, () => ({ label: 'L' })))
     const block = d.querySelector('.tt-img') as HTMLElement
     expect(block.tagName).toBe('DIV')
     expect(block.getAttribute('contenteditable')).toBe('false')
@@ -1754,7 +1774,7 @@ describe('image blocks', () => {
 
   test('md -> html -> md is the identity for a spaced image', () => {
     const md = `a\n\n${ref()}\n\nb`
-    expect(htmlToMd(dom(mdToHtml(md, () => 'L')))).toBe(md)
+    expect(htmlToMd(dom(mdToHtml(md, () => ({ label: 'L' }))))).toBe(md)
   })
 
   test('an image block between text blocks gets a blank line above and below', () => {
@@ -1784,12 +1804,12 @@ describe('image blocks', () => {
   })
 
   test('a reference inside a sentence stays literal text, never a link or a block', () => {
-    const html = mdToHtml(`see ${ref()} here`, () => 'L')
+    const html = mdToHtml(`see ${ref()} here`, () => ({ label: 'L' }))
     expect(html).not.toContain('tt-img')
     expect(html).not.toContain('<a ')
     const md = htmlToMd(dom(html))
     expect(parseImageLine(md)).toBeNull()
-    expect(htmlToMd(dom(mdToHtml(md, () => 'L')))).toBe(md)
+    expect(htmlToMd(dom(mdToHtml(md, () => ({ label: 'L' }))))).toBe(md)
   })
 
   test('safeHref refuses the img: scheme', () => {
@@ -1798,7 +1818,7 @@ describe('image blocks', () => {
 
   test('an image-looking line inside a code fence stays code and gets no spacing', () => {
     const md = '```\n' + ref() + '\n```'
-    const html = mdToHtml(md, () => 'L')
+    const html = mdToHtml(md, () => ({ label: 'L' }))
     expect(html).not.toContain('tt-img')
     expect(htmlToMd(dom(html))).toBe(md)
   })

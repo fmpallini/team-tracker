@@ -117,6 +117,21 @@ const listRows = (lc: Locale): Rows => [
   ['Delete', 'help_global_row_delete'],
 ]
 
+// The side list of a person's notes and of a team's note tree is the same widget (ui/notes-list.ts). Its keys
+// are documented once and composed into both tabs that open on such a pane: Editor (team notes) and 1:1 (a person).
+// Alt+N and Alt+C keep their app-wide texts: one key, one description, wherever it is listed.
+const noteListRows = (lc: Locale): Rows => [
+  ['↑ / ↓', 'help_notes_list_walk'],
+  ['Enter', 'help_notes_list_open'],
+  [t(lc, 'help_key_space'), 'help_notes_list_menu'],
+  ['F2', 'help_notes_list_rename'],
+  ['Delete', 'help_notes_list_delete'],
+  ['Ctrl+↑ / ↓', 'help_notes_list_reorder'],
+  ['Ctrl+← / →', 'help_notes_list_nest'],
+  ['Alt+N', 'help_global_new_item'],
+  ['Alt+C', 'help_global_calendar_toggle'],
+]
+
 const dateRows: Rows = [['↑ / ↓, t, Alt+C / Alt+↓', 'help_global_date_keys']]
 
 // --- App window ------------------------------------------------------------
@@ -222,6 +237,13 @@ const listsSection = (ctx: Ctx, withNav: boolean): HTMLElement =>
 
 const datesSection = (ctx: Ctx): HTMLElement => rowsSection(ctx, 'help_sec_dates', dateRows, true)
 
+/** Shared by the Editor and 1:1 tabs: the notes list's keys (one badge-marked table) and the prose on several notes and the breadcrumb. */
+const noteListSections = (ctx: Ctx): HTMLElement[] => [
+  rowsSection(ctx, 'help_sec_note_list', noteListRows(ctx.locale), true),
+  textSection(ctx, 'help_notes_multi_heading', 'help_notes_multi_text'),
+  textSection(ctx, 'help_notes_crumb_heading', 'help_notes_crumb_text'),
+]
+
 /** A button that jumps to another tab, for the keys a module's own tab leaves to it. */
 const tabLink = (ctx: Ctx, tab: HelpTab, labelKey: MsgKey): HTMLElement =>
   el('div', { class: 'tt-help-section' }, el('button', { class: 'tt-btn', type: 'button', onclick: () => ctx.goto(tab) }, t(ctx.locale, labelKey)))
@@ -267,6 +289,8 @@ const TABS: readonly TabDef[] = [
       rowsSection(ctx, 'help_md_heading', mdRows(ctx.locale)),
       rowsSection(ctx, 'help_sec_leave', [['Esc', 'help_notes_leave']]),
       rowsSection(ctx, 'help_sec_history', historyRows),
+      // Team notes open on this tab, so their list's keys live here too (a person's, on the 1:1 tab).
+      ...noteListSections(ctx),
       // The key tables come first; the prose sections (what @, / and pasted pictures do) close the tab.
       textSection(ctx, 'help_refs_heading', 'help_refs_text'),
       textSection(ctx, 'help_templates_heading', 'help_templates_text'),
@@ -307,6 +331,7 @@ const TABS: readonly TabDef[] = [
       textSection(ctx, 'help_one_on_one_cadence_heading', 'help_one_on_one_cadence_text'),
       textSection(ctx, 'help_one_on_one_due_heading', 'help_one_on_one_due_text'),
       textSection(ctx, 'help_one_on_one_template_heading', 'help_one_on_one_template_text'),
+      ...noteListSections(ctx),
       tabLink(ctx, 'editor', 'help_notes_editor_link'),
     ],
   },

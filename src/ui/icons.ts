@@ -59,6 +59,7 @@ const PATHS = {
   alert: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.75v3"/><circle class="f" cx="8" cy="11.4" r=".8"/>',
   resolve: '<path d="M8 2l5 1.75v4c0 3-2.1 5-5 6.25C5.1 13.25 3 11.25 3 8.25v-4z"/><path d="M5.75 8l1.75 1.75 3-3.25"/>',
   folder: '<path d="M2.5 4.5a1 1 0 0 1 1-1h3L8 5h4.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/>',
+  folderAdd: '<path d="M2.5 4.5a1 1 0 0 1 1-1h3L8 5h4.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM8 7v4M6 9h4"/>',
   note: '<path d="M4 2.5h5.5l3 3v8H4zM9.5 2.5v3h3M6 8.5h4M6 11h4"/>',
   link:
     '<path d="M6.67 8.67a3.33 3.33 0 0 0 5.03.36l2-2a3.33 3.33 0 0 0-4.71-4.71l-1.15 1.14M9.33 7.33a3.33 3.33 0 0 0-5.03-.36l-2 2a3.33 3.33 0 0 0 4.71 4.71l1.14-1.14"/>',
@@ -86,7 +87,7 @@ const PATHS = {
   tasks: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.5 8.2l1.9 1.9 3.2-3.8"/>',
   // The unticked half of `tasks`/`check`: an open action on the calendar.
   checkbox: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/>',
-  fileAdd: '<path d="M4 2.5h5.5l3 3v8H4zM9.5 2.5v3h3M8.25 8v3.5M6.5 9.75H10"/>',
+  fileAdd: '<path d="M4 2.5h5.5l3 3v8H4zM9.5 2.5v3h3M8 7.5v4M6 9.5h4"/>',
   offline: '<path d="M1.75 6.25a8.5 8.5 0 0 1 12.5 0M4 8.75a5.5 5.5 0 0 1 8 0M6.25 11.25a2.5 2.5 0 0 1 3.5 0M2.5 2.5l11 11"/><circle class="f" cx="8" cy="13.2" r=".8"/>',
   code: '<path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5M9 3l-2 10"/>',
   cloud: '<path d="M4.75 12.5a3 3 0 0 1-.3-5.98A4 4 0 0 1 12 6.4a3.05 3.05 0 0 1-.25 6.1z"/>',

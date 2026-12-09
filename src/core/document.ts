@@ -4,7 +4,7 @@ import { t, type Locale, type MsgKey } from './i18n'
 import { IMAGE_ID_RE } from './image-ref'
 import { randomHex } from './file-stamp'
 
-export const SCHEMA_VERSION = 20
+export const SCHEMA_VERSION = 21
 
 export class SchemaTooNewError extends Error {}
 
@@ -17,7 +17,8 @@ export function createEmptyDocument(locale: Locale): Doc {
       oneOnOneDefaultDays: 14, oneOnOneTemplateId: templates.find(isOneOnOneTemplate)?.id ?? null },
     templates,
     nav: { activeTeamId: null, split: false, focusedPane: 0,
-      panes: [{ history: [], index: -1 }, { history: [], index: -1 }], teamSplit: {}, sidebarCollapsed: false, calendarCollapsed: false },
+      panes: [{ history: [], index: -1 }, { history: [], index: -1 }], teamSplit: {}, sidebarCollapsed: false,
+      sideCollapsed: [false, false], collapsedNoteFolders: [] },
     teams: [],
     favorites: [],
     images: {},
@@ -53,6 +54,7 @@ export function createEmptyTeam(id: string, name: string, emoji: string, locale:
     actionTagNames,
     actionColumns: [{ id: 'wip', name: t(locale, 'kanban_wip_default_name'), order: 0 }],
     generalNotes: '',
+    noteTree: [],
   }
 }
 
@@ -232,6 +234,30 @@ const MIGRATIONS: Record<number, (d: Record<string, unknown>) => void> = {
     prefs.oneOnOneDefaultDays ??= 14
     prefs.oneOnOneTemplateId = (d.templates as Template[]).find(isOneOnOneTemplate)?.id ?? null
   },
+  // A note tree per person and per team, both of `NoteNode`s. `Person.notes` and `Team.generalNotes` stay the fixed
+  // first note; the new collections start empty. Guarded per key because `migrateTeams` feeds this a shim with no nav
+  // and teams that may lack their member lists. The calendar's collapse becomes one state per pane side, shared with
+  // the notes list: both sides take the file's calendar choice, so no calendar changes on upgrade.
+  20: (d) => {
+    const nav = d.nav as Record<string, unknown> | undefined
+    if (nav) {
+      const c = nav.calendarCollapsed === true
+      nav.sideCollapsed = [c, c]
+      delete nav.calendarCollapsed
+      nav.collapsedNoteFolders = Array.isArray(nav.collapsedNoteFolders) ? nav.collapsedNoteFolders : []
+    }
+    for (const team of (Array.isArray(d.teams) ? d.teams : []) as Record<string, unknown>[]) {
+      if (!isPlainObject(team)) continue
+      team.noteTree = Array.isArray(team.noteTree) ? team.noteTree : []
+      for (const group of ['stakeholders', 'members']) {
+        const people = team[group]
+        if (!Array.isArray(people)) continue
+        for (const person of people as Record<string, unknown>[]) {
+          if (isPlainObject(person)) person.notePages = Array.isArray(person.notePages) ? person.notePages : []
+        }
+      }
+    }
+  },
 }
 
 export function migrate(raw: unknown): Doc {
@@ -241,7 +267,47 @@ export function migrate(raw: unknown): Doc {
   for (let v = d.schemaVersion; v < SCHEMA_VERSION; v++) {
     MIGRATIONS[v]?.(d); d.schemaVersion = v + 1
   }
+  normalizeUnreleased21(d)
   return d as unknown as Doc
+}
+
+/**
+ * Schema 21 was amended before it was released: person notes became tree nodes, like the team's. Dev builds of
+ * the first round wrote flat pages (`{ id, title, body, order }`, no `kind` / `parentId`), so every person page
+ * gets `kind: 'note'` and `parentId: null` when missing: a top-level note, its `order` kept, nothing moved. Runs on
+ * every load (after the ladder, so a file of any version passes through it) and is idempotent; a non-object entry
+ * is left for `validateDoc` to reject. Guarded per key, like the steps above, for `migrateTeams`'s shim. Delete it
+ * once no such dev-build file can exist.
+ *
+ * Those builds also kept the notes list's collapse in its own `nav.notesListCollapsed` (beside the schema-20
+ * `calendarCollapsed`); both became `nav.sideCollapsed`. A file without it takes the list's choice for both sides,
+ * else both open, and the old keys go either way.
+ */
+function normalizeUnreleased21(d: Record<string, unknown>): void {
+  const nav = d.nav
+  if (isPlainObject(nav)) {
+    if (nav.sideCollapsed === undefined) {
+      const b = nav.notesListCollapsed === true
+      nav.sideCollapsed = [b, b]
+    }
+    delete nav.notesListCollapsed
+    delete nav.calendarCollapsed
+  }
+  for (const team of (Array.isArray(d.teams) ? d.teams : []) as unknown[]) {
+    if (!isPlainObject(team)) continue
+    for (const group of ['stakeholders', 'members']) {
+      const people = team[group]
+      if (!Array.isArray(people)) continue
+      for (const person of people as unknown[]) {
+        if (!isPlainObject(person) || !Array.isArray(person.notePages)) continue
+        for (const page of person.notePages as unknown[]) {
+          if (!isPlainObject(page)) continue
+          page.kind ??= 'note'
+          page.parentId ??= null
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -316,6 +382,10 @@ const RISK_FIELDS: Record<string, FieldType> = {
 const ACTION_COLUMN_FIELDS: Record<string, FieldType> = {
   id: 'id', name: 'string', order: 'number',
 }
+/** A node of a person's `notePages` or a team's `noteTree`: one shape for both (types.ts's `NoteNode`). */
+const NOTE_NODE_FIELDS: Record<string, FieldType> = {
+  id: 'id', kind: 'string', title: 'string', parentId: 'string|null', order: 'number', body: 'string',
+}
 const TEMPLATE_FIELDS: Record<string, FieldType> = {
   id: 'id', name: 'string', scope: 'string', body: 'string',
 }
@@ -386,6 +456,8 @@ export function validateDoc(raw: unknown): string | null {
       if (!fieldOk(ref.personId, 'id')) return `${at}.ref.personId`
       if (ref.group !== 'stakeholders' && ref.group !== 'members') return `${at}.ref.group`
     }
+    // Schema 21: which note of the person / team the favorite opens. Whether it still exists is not checked (dead = inert).
+    if ((ref.kind === 'person' || ref.kind === 'general') && ref.noteId !== undefined && !fieldOk(ref.noteId, 'id')) return `${at}.ref.noteId`
   }
 
   // Required since schema 17. Dangling references (a note naming an id that is
@@ -410,6 +482,21 @@ export function validateDoc(raw: unknown): string | null {
 
     for (const [key, spec] of TEAM_COLLECTIONS) {
       const bad = validateEntities(team[key], spec, `${at}.${key}`)
+      if (bad) return bad
+    }
+
+    // Optional since schema 21 — validated only when present. Dangling or cyclic parentId is legal here: the tree
+    // reads surface such a node at top level (a damaged file must still open).
+    for (const group of ['stakeholders', 'members'] as const) {
+      const people = team[group] as Record<string, unknown>[]
+      for (let p = 0; p < people.length; p++) {
+        if (people[p]!.notePages === undefined) continue
+        const bad = validateEntities(people[p]!.notePages, NOTE_NODE_FIELDS, `${at}.${group}[${p}].notePages`)
+        if (bad) return bad
+      }
+    }
+    if (team.noteTree !== undefined) {
+      const bad = validateEntities(team.noteTree, NOTE_NODE_FIELDS, `${at}.noteTree`)
       if (bad) return bad
     }
 

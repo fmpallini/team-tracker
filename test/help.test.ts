@@ -316,7 +316,7 @@ describe('Editor tab', () => {
 
   test('groups the shortcuts by what they do, key tables first and the prose sections last, undo/redo after the formatting keys', () => {
     showHelp('en-US', { tab: 'editor' })
-    expect(headings()).toEqual(['Inline formatting', 'Blocks', 'Links', 'Markdown syntax', 'Leaving the editor', 'History', 'References (@)', 'Templates (/)', 'Pictures'])
+    expect(headings()).toEqual(['Inline formatting', 'Blocks', 'Links', 'Markdown syntax', 'Leaving the editor', 'History', 'Notes list', 'Several notes', 'Breadcrumb', 'References (@)', 'Templates (/)', 'Pictures'])
     const shortcuts = codes()
     expect(shortcuts[0]).toBe('Ctrl+B')
     const text = panelText()
@@ -433,7 +433,7 @@ describe('module tabs', () => {
 
   test('the 1:1 tab documents Alt+O, carry-over, cadence, due dates and the template, in both locales', () => {
     showHelp('en-US', { tab: 'oneOnOne' })
-    expect(headings()).toEqual(['New 1:1', 'Carry-over', 'Cadence', 'When a 1:1 is due', 'Template'])
+    expect(headings()).toEqual(['New 1:1', 'Carry-over', 'Cadence', 'When a 1:1 is due', 'Template', 'Notes list', 'Several notes', 'Breadcrumb'])
     expect(codes()).toContain('Alt+O')
     const text = panelText()
     expect(text).toContain('↪')
@@ -451,7 +451,7 @@ describe('module tabs', () => {
     const link = Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-prefs-content button')).find((b) => b.textContent!.includes('Editor tab'))!
     link.click()
     expect(activeTab().textContent).toBe('Editor')
-    expect(headings()).toEqual(['Inline formatting', 'Blocks', 'Links', 'Markdown syntax', 'Leaving the editor', 'History', 'References (@)', 'Templates (/)', 'Pictures'])
+    expect(headings()).toEqual(['Inline formatting', 'Blocks', 'Links', 'Markdown syntax', 'Leaving the editor', 'History', 'Notes list', 'Several notes', 'Breadcrumb', 'References (@)', 'Templates (/)', 'Pictures'])
     expect(codes()).not.toContain('Alt+O')
     document.body.innerHTML = ''
     showHelp('en-US', { tab: 'people' })
@@ -488,6 +488,99 @@ describe('module tabs', () => {
     expect(activeTab().textContent).toBe('Editor')
     expect(document.activeElement).toBe(activeTab())
     expect(headings()[0]).toBe('Inline formatting')
+  })
+})
+
+describe('notes list', () => {
+  const keys = [
+    'help_sec_note_list', 'help_notes_list_walk', 'help_notes_list_open', 'help_notes_list_menu', 'help_notes_list_rename',
+    'help_notes_list_delete', 'help_notes_list_reorder', 'help_notes_list_nest',
+    'help_notes_multi_heading', 'help_notes_multi_text', 'help_notes_crumb_heading', 'help_notes_crumb_text',
+  ] as const
+
+  test('help carries the notes list keys and the several-notes and breadcrumb texts in both locales', () => {
+    for (const k of keys) {
+      expect(dicts['en-US']).toHaveProperty(k)
+      expect(dicts['pt-BR']).toHaveProperty(k)
+    }
+    // The Editor tab (team notes) and the 1:1 tab (a person's notes) both carry the list's keys.
+    for (const tab of ['editor', 'oneOnOne'] as HelpTab[]) {
+      for (const locale of ['en-US', 'pt-BR'] as Locale[]) {
+        showHelp(locale, { tab })
+        for (const k of keys) expect(panelText()).toContain(dicts[locale][k as keyof typeof dicts[typeof locale]])
+        expect(codes()).toEqual(expect.arrayContaining(['F2', 'Delete', 'Ctrl+↑ / ↓', 'Ctrl+← / →']))
+        document.body.innerHTML = ''
+      }
+    }
+  })
+
+  test('the several-notes and breadcrumb texts name the real controls', () => {
+    for (const locale of ['en-US', 'pt-BR'] as Locale[]) {
+      const d = dicts[locale]
+      // The list's header buttons are icons named New note / New folder (a person's list has New note only).
+      expect(d.help_notes_multi_text).toContain(d.notes_new_note)
+      expect(d.help_notes_multi_text).toContain(d.notes_new_folder)
+      expect(d.help_notes_multi_text).not.toMatch(/list's \+|\+ da lista/) // the buttons are icons, not a "+"
+      // The breadcrumb only navigates or creates: a folder step's menu ends with Show in list and New note here,
+      // and nothing in it acts on a note (that is the side list's job).
+      expect(d.help_notes_crumb_text).toContain(d.module_general_notes)
+      expect(d.help_notes_crumb_text).toContain(d.notes_team_main)
+      expect(d.help_notes_crumb_text).toContain(d.notes_person_main)
+      expect(d.help_notes_crumb_text).toContain(d.notes_reveal_in_list)
+      expect(d.help_notes_crumb_text).toContain(d.notes_new_note_here)
+      expect(d.help_notes_crumb_text).not.toMatch(/add one or act on it|criar outra ou agir/)
+      // The actions it leaves to the side list are named by their exact menu labels, in both locales.
+      for (const label of [d.notes_rename, d.context_menu_duplicate, d.notes_copy_to, d.notes_move_to, d.notes_delete]) {
+        expect(d.help_notes_crumb_text).toContain(label)
+      }
+      // Folders are for a person's notes too: the folder menu's two creates are named, and nesting is not team-only.
+      expect(d.help_notes_list_menu).toContain(d.notes_new_note_here)
+      expect(d.help_notes_list_menu).toContain(d.notes_new_subfolder_here)
+      expect(d.help_notes_multi_text).toContain(d.notes_new_subfolder_here)
+      expect(d.help_notes_list_nest).not.toMatch(/team|time/)
+      // The People tab points at the 1:1 tab, where a person's notes (and their list) now live too.
+      expect(d.help_people_one_on_one_link).toContain(locale === 'en-US' ? 'notes' : 'notas')
+    }
+  })
+
+  test('the keys are one shared section, absent from the tabs of modules with no notes list', () => {
+    showHelp('en-US', { tab: 'editor' })
+    const section = Array.from(document.querySelectorAll('.tt-help-section')).find((s) => s.querySelector('.tt-help-heading')?.textContent === 'Notes list')!
+    expect(section.querySelector('.tt-help-badge')).not.toBeNull()
+    document.body.innerHTML = ''
+    for (const tab of ['notes', 'tasks', 'milestones', 'risks'] as HelpTab[]) {
+      showHelp('en-US', { tab })
+      expect(headings()).not.toContain('Notes list')
+      document.body.innerHTML = ''
+    }
+  })
+
+  test('the notes list names Alt+C (the side panel, shared with the calendar) and Alt+N (a new note), in both locales', () => {
+    const rowText = (code: string): string =>
+      Array.from(document.querySelectorAll('.tt-help-table tr')).find((r) => r.querySelector('.tt-help-code')?.textContent === code)?.textContent ?? ''
+    for (const locale of ['en-US', 'pt-BR'] as Locale[]) {
+      const d = dicts[locale]
+      // One text for Alt+C wherever it is listed: it names both columns it folds.
+      expect(d.help_global_calendar_toggle).toContain(locale === 'en-US' ? 'calendar' : 'calendário')
+      expect(d.help_global_calendar_toggle).toContain(locale === 'en-US' ? 'notes list' : 'lista de notas')
+      for (const tab of ['editor', 'oneOnOne'] as HelpTab[]) {
+        showHelp(locale, { tab })
+        expect(rowText('Alt+C')).toContain(d.help_global_calendar_toggle)
+        expect(rowText('Alt+N')).toMatch(locale === 'en-US' ? /\bnote\b/ : /\bnota\b/)
+        expect(panelText()).toContain(d.notes_new_subfolder_here)
+        document.body.innerHTML = ''
+      }
+      // The Lists & cards Alt+N row (tasks, risks, …) is the same text, so it names notes too.
+      showHelp(locale, { tab: 'tasks' })
+      expect(rowText('Alt+N')).toMatch(locale === 'en-US' ? /\bnote\b/ : /\bnota\b/)
+      document.body.innerHTML = ''
+    }
+  })
+
+  test('the people tab points at the notes: Main holds the 1:1s', () => {
+    showHelp('en-US', { tab: 'oneOnOne' })
+    expect(panelText()).toContain('Main')
+    expect(panelText()).toContain('Alt+O')
   })
 })
 

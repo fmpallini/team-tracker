@@ -21,7 +21,11 @@ export function* markdownFields(doc: Doc): Iterable<string> {
   for (const team of doc.teams) {
     yield* Object.values(team.dailyNotes)
     if (team.generalNotes) yield team.generalNotes
-    for (const person of [...team.stakeholders, ...team.members]) yield person.notes
+    for (const person of [...team.stakeholders, ...team.members]) {
+      yield person.notes
+      for (const page of person.notePages ?? []) yield page.body
+    }
+    for (const node of team.noteTree ?? []) yield node.body
     for (const item of team.actionItems) { yield item.notes; yield item.summary }
     for (const m of team.milestones) yield m.followup
     for (const r of team.risks) yield r.followup

@@ -227,8 +227,10 @@ for (const [size, width] of [['M', 950], ['XL', 1100]] as const) {
 
 // Every auto-hide keeps its own way back, as the split button always had: the
 // sidebar's toggle stays in the compact header, the calendar's in its folded column.
+// 460: the calendar folds when its pane is under 480px (ui/side-column.ts), and with the sidebar hidden the pane
+// is about the window's width.
 test('narrow window: the sidebar toggle and the calendar toggle each bring back what the width folded', async ({ page }) => {
-  await openDoc(page, buildDoc('M', { kind: 'daily', date: new Date().toLocaleDateString('en-CA') }), { width: 540, height: 700 })
+  await openDoc(page, buildDoc('M', { kind: 'daily', date: new Date().toLocaleDateString('en-CA') }), { width: 460, height: 700 })
   await expect(page.locator('.tt-team-list')).toBeHidden()
   const calSlot = page.locator('.tt-daily-calendar-slot').first()
   await expect(calSlot).toBeHidden()

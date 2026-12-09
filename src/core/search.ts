@@ -1,9 +1,10 @@
 import type { Doc, ModuleRef, Team } from './types'
 import { findTeam as docFindTeam } from './document'
 import type { ChangeScope, Section } from './scope'
-import { formatDate, t } from './i18n'
+import { formatDate, t, type Locale } from './i18n'
 import { refPattern, type RefKind } from './refs'
 import { parseImageLine } from './image-ref'
+import { TEAM_MAIN_NOTE, notePath, notesInDisplayOrder, personTree, teamNodes, teamTree, type NoteOwner } from './notes'
 
 export interface SearchResult {
   loc: { teamId: string; ref: ModuleRef }
@@ -176,21 +177,44 @@ function makeSnippet(stripped: string, positions: number[]): string {
 }
 
 export interface RefCandidate { id: string; title: string }
+/** A note a mention can name: `path` is what the picker shows beside the title ("Person › Folder › Note" for a person note, the folders above for a team note, '' for the fixed Team notes entry). */
+export interface NoteRefCandidate { id: string; title: string; path: string; personId?: string; group?: 'stakeholders' | 'members' }
 export interface TeamRefCandidates {
   people: RefCandidate[]
   actionItems: RefCandidate[]
   milestones: RefCandidate[]
   risks: RefCandidate[]
+  /** The extra notes of every person, in each one's list order (never "Main", which is the person's own mention; never a folder). */
+  personNotes: NoteRefCandidate[]
+  /** The fixed Team notes entry (`TEAM_MAIN_NOTE`) first, then every note of the tree; folders are never candidates. */
+  teamNotes: NoteRefCandidate[]
 }
 
 /** Id+title extraction for the @ mention picker and the Ctrl+Shift+K palette — a lighter sibling of collectCandidates below, which also needs full note bodies for full-text search. */
-export function teamRefCandidates(team: Team | undefined): TeamRefCandidates {
-  if (!team) return { people: [], actionItems: [], milestones: [], risks: [] }
+export function teamRefCandidates(team: Team | undefined, locale: Locale): TeamRefCandidates {
+  if (!team) return { people: [], actionItems: [], milestones: [], risks: [], personNotes: [], teamNotes: [] }
+  // One tree index for the whole build: the picker runs this on every keystroke, so a scan per folder or per note
+  // path (what a bare notePath builds on its own) would make typing in a large tree lag. Likewise one per person.
+  const tree = teamTree(team)
   return {
     people: [...team.stakeholders, ...team.members].map((p): RefCandidate => ({ id: p.id, title: p.name })),
     actionItems: team.actionItems.map((i): RefCandidate => ({ id: i.id, title: i.summary })),
     milestones: team.milestones.map((m): RefCandidate => ({ id: m.id, title: m.title })),
     risks: team.risks.map((r): RefCandidate => ({ id: r.id, title: r.title })),
+    personNotes: (['stakeholders', 'members'] as const).flatMap((group) => team[group].flatMap((p) => {
+      const owner: NoteOwner = { kind: 'person', teamId: team.id, personId: p.id, group }
+      const pTree = personTree(p)
+      return notesInDisplayOrder(pTree).map((n): NoteRefCandidate => (
+        { id: n.id, title: n.title, path: notePath(team, owner, n.id, pTree), personId: p.id, group }
+      ))
+    })),
+    teamNotes: [
+      { id: TEAM_MAIN_NOTE, title: t(locale, 'notes_team_main'), path: '' },
+      // In the side list's order, so the picker reads like the tree; the path is the shown one (notes.ts's NoteTree).
+      ...notesInDisplayOrder(tree).map((n): NoteRefCandidate => (
+        { id: n.id, title: n.title, path: tree.path(n.id).slice(0, -1).map((f) => f.title).join(' › ') }
+      )),
+    ],
   }
 }
 
@@ -201,10 +225,26 @@ function collectCandidates(team: Team, doc: Doc): Candidate[] {
   for (const [date, text] of Object.entries(team.dailyNotes)) {
     out.push({ raw: text, title: formatDate(date, doc.prefs.locale), ref: { kind: 'daily', date } })
   }
-  out.push({ raw: team.generalNotes ?? '', title: t(doc.prefs.locale, 'module_general_notes'), ref: { kind: 'general' } })
+  const generalTitle = t(doc.prefs.locale, 'module_general_notes')
+  out.push({ raw: team.generalNotes ?? '', title: generalTitle, ref: { kind: 'general' } })
+  // Folders hold no text; a node whose kind is not 'folder' is a note (see notes.ts). One tree index for every
+  // note's path, as in teamRefCandidates.
+  const tree = teamTree(team)
+  for (const node of teamNodes(team)) {
+    if (node.kind === 'folder') continue
+    const path = tree.path(node.id).map((n) => n.title).join(' › ')
+    out.push({ raw: `${node.title}\n${node.body}`, title: `${generalTitle} › ${path}`, ref: { kind: 'general', noteId: node.id } })
+  }
   for (const group of ['stakeholders', 'members'] as const) {
     for (const person of team[group]) {
       out.push({ raw: `${person.name}\n${person.role}\n${person.notes}`, title: person.name, ref: { kind: 'person', personId: person.id, group } })
+      // Extra notes are fields of their own: a rename of the person only changes their title (the path), never their
+      // text. Folders hold no text; one tree index for every note's path, as above.
+      const owner: NoteOwner = { kind: 'person', teamId: team.id, personId: person.id, group }
+      const pTree = personTree(person)
+      for (const note of notesInDisplayOrder(pTree)) {
+        out.push({ raw: `${note.title}\n${note.body}`, title: notePath(team, owner, note.id, pTree), ref: { kind: 'person', personId: person.id, group, noteId: note.id } })
+      }
     }
   }
   for (const item of team.actionItems) {
@@ -349,7 +389,8 @@ function prepareCandidate(candidate: Candidate): PreparedCandidate {
 function candidateKey(ref: ModuleRef): string {
   switch (ref.kind) {
     case 'daily': return `d:${ref.date}`
-    case 'person': return `p:${ref.group}:${ref.personId}`
+    case 'person': return `p:${ref.group}:${ref.personId}:${ref.noteId ?? ''}`
+    case 'general': return `general:${ref.noteId ?? ''}`
     case 'actions': case 'milestones': case 'risks': return `${ref.kind}:${ref.itemId ?? ''}`
     default: return ref.kind
   }
@@ -359,7 +400,8 @@ function candidateKey(ref: ModuleRef): string {
 function ownMentionKey(ref: ModuleRef): string | undefined {
   switch (ref.kind) {
     case 'daily': return `day:${ref.date}`
-    case 'person': return `person:${ref.personId}`
+    case 'person': return ref.noteId === undefined ? `person:${ref.personId}` : `pnote:${ref.noteId}`
+    case 'general': return `tnote:${ref.noteId ?? TEAM_MAIN_NOTE}`
     case 'actions': return ref.itemId === undefined ? undefined : `action:${ref.itemId}`
     case 'milestones': return ref.itemId === undefined ? undefined : `milestone:${ref.itemId}`
     case 'risks': return ref.itemId === undefined ? undefined : `risk:${ref.itemId}`

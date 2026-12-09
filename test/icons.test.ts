@@ -76,6 +76,26 @@ describe('iconLine', () => {
   })
 })
 
+/** Every number an icon's markup draws with: path data and the shapes' geometry attributes. */
+function coords(markup: string): number[] {
+  const out: number[] = []
+  for (const m of markup.matchAll(/\b(d|cx|cy|r|x|y|width|height|rx)="([^"]*)"/g)) {
+    for (const n of m[2]!.match(/-?(\d+\.?\d*|\.\d+)/g) ?? []) out.push(Number(n))
+  }
+  return out
+}
+
+describe('notes-list header icons', () => {
+  // A stroke centred on a quarter-pixel blurs at the button's size; whole and half coordinates render sharp.
+  test('the notes-list header icons sit on the half-pixel grid', () => {
+    for (const name of ['fileAdd', 'folderAdd', 'list'] as const) {
+      const svg = iconSvg(name)
+      const markup = svg.slice(svg.indexOf('>') + 1)
+      expect(coords(markup).filter((v) => !Number.isInteger(v * 2)), name).toEqual([])
+    }
+  })
+})
+
 describe('image icon', () => {
   test('is a framed picture: a rounded rectangle, a sun and a hill line, all stroked', () => {
     const doc = new DOMParser().parseFromString(iconSvg('image', 16), 'image/svg+xml')

@@ -4237,7 +4237,7 @@ describe('resolveRefLabel hook', () => {
   test('setMd uses hooks.resolveRefLabel to show the live label when provided', () => {
     const hooks = makeHooks()
     const editorWithResolver = createEditor(
-      { ...hooks, resolveRefLabel: (target) => (target.kind === 'action' ? 'Live Title' : null) },
+      { ...hooks, resolveRefLabel: (target) => (target.kind === 'action' ? { label: 'Live Title' } : null) },
       'pt-BR'
     )
     editorWithResolver.setMd('see @[Stale Title](action:a1)')
@@ -4259,7 +4259,7 @@ describe('refreshRefLabels', () => {
   test('patches an existing chip textContent to the resolver current value, in place', () => {
     let live = 'Old Title'
     const editor = createEditor(
-      { ...makeHooks(), resolveRefLabel: (target) => (target.kind === 'action' ? live : null) },
+      { ...makeHooks(), resolveRefLabel: (target) => (target.kind === 'action' ? { label: live } : null) },
       'pt-BR'
     )
     editor.setMd('see @[Old Title](action:a1)')
@@ -4281,7 +4281,7 @@ describe('refreshRefLabels', () => {
     const editor = createEditor(
       {
         ...makeHooks(),
-        resolveRefLabel: (target) => (target.kind === 'action' || target.kind === 'milestone' ? titles[target.id]! : null),
+        resolveRefLabel: (target) => (target.kind === 'action' || target.kind === 'milestone' ? { label: titles[target.id]! } : null),
       },
       'pt-BR'
     )
@@ -4307,7 +4307,7 @@ describe('refreshRefLabels', () => {
   test('relinks a flattened chip back into a live one once its target resolves again (e.g. an undo)', () => {
     let deleted = true
     const editor = createEditor(
-      { ...makeHooks(), resolveRefLabel: (target) => (deleted ? null : (target.kind === 'action' ? 'Restored Title' : null)) },
+      { ...makeHooks(), resolveRefLabel: (target) => (deleted ? null : (target.kind === 'action' ? { label: 'Restored Title' } : null)) },
       'pt-BR'
     )
     editor.setMd('see @[Frozen Label](action:a1)')
@@ -4326,7 +4326,7 @@ describe('refreshRefLabels', () => {
   })
 
   test('leaves a genuine markdown-authored ~marker~ (no data-ref) alone — never mistakes it for one of its own flattened chips', () => {
-    const editor = createEditor({ ...makeHooks(), resolveRefLabel: () => 'Whatever' }, 'pt-BR')
+    const editor = createEditor({ ...makeHooks(), resolveRefLabel: () => ({ label: 'Whatever' }) }, 'pt-BR')
     editor.setMd('this ~was never a ref~ just text')
     const span = editor.root.querySelector('span.tt-unlinked-ref') as HTMLElement
     expect(span.dataset.ref).toBeUndefined()
@@ -4347,7 +4347,7 @@ describe('refreshRefLabels', () => {
   test('does not disturb a live caret positioned elsewhere in the editor', () => {
     let live = 'Old Title'
     const editor = createEditor(
-      { ...makeHooks(), resolveRefLabel: (target) => (target.kind === 'action' ? live : null) },
+      { ...makeHooks(), resolveRefLabel: (target) => (target.kind === 'action' ? { label: live } : null) },
       'pt-BR'
     )
     editor.setMd('see @[Old Title](action:a1)')

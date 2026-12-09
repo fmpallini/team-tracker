@@ -4,10 +4,11 @@
 // wires into EditorHooks.onRefClick.
 import { AT_TRIGGER_EVENT, type Editor } from './editor'
 import { findTeam as docFindTeam } from '../core/document'
-import type { RefInfo, LabelResolver } from '../core/markdown'
+import { parseRef, refTooltip, type RefInfo, type LabelResolver } from '../core/markdown'
 import { t, todayIso, formatDateWithWeekday, parseLocaleDate, type Locale } from '../core/i18n'
-import { normalize, type RefCandidate, type TeamRefCandidates } from '../core/search'
+import { normalize, type RefCandidate, type NoteRefCandidate, type TeamRefCandidates } from '../core/search'
 import { REF_KINDS } from '../core/refs'
+import { TEAM_MAIN_NOTE, notePath, findTeamNode, noteLoc, personNoteOwner, personOwner } from '../core/notes'
 import { addDaysIso } from '../core/date'
 import { matchRelativeWeekdays } from '../core/relative-date'
 import type { Store } from '../core/store'
@@ -30,6 +31,8 @@ export type AtItem =
   // "go to day" result.
   | { kind: 'day'; date: string; relativeWord?: string }
   | { kind: 'action' | 'milestone' | 'risk'; id: string; title: string }
+  // A person's extra page / a team note (`path` is shown muted after the title; '' for the fixed Team notes entry, id TEAM_MAIN_NOTE).
+  | { kind: 'pnote' | 'tnote'; id: string; title: string; path: string }
 
 const RELATIVE_DAYS: Record<Locale, [string, number][]> = {
   'pt-BR': [['hoje', 0], ['ontem', -1], ['amanhã', 1]],
@@ -40,7 +43,7 @@ const GROUP_CAP = 5
 
 /**
  * Pure, unit-testable filter over a team's candidates, grouped by type
- * (people, dates, action items, milestones, risks — in that order) and
+ * (people, dates, person notes, team notes, action items, milestones, risks — in that order) and
  * capped at GROUP_CAP per group. Substring match (accent/case-insensitive,
  * via core/search's normalize). Relative-day words (hoje/ontem/amanhã,
  * today/yesterday/tomorrow) always show, even on an empty query — that's
@@ -58,6 +61,13 @@ export function filterAtItems(candidates: TeamRefCandidates, typed: string, loca
     list.filter((c) => normalize(c.title).includes(q)).slice(0, GROUP_CAP)
   const pickItems = (kind: 'action' | 'milestone' | 'risk', list: RefCandidate[]): AtItem[] =>
     matches(list).map((c): AtItem => ({ kind, id: c.id, title: c.title }))
+
+  // Notes also match on their path, so `@mei` lists Mei's pages and `@projects` the notes of that folder.
+  const noteItems = (kind: 'pnote' | 'tnote', list: NoteRefCandidate[]): AtItem[] =>
+    list
+      .filter((c) => normalize(c.title).includes(q) || normalize(c.path).includes(q))
+      .slice(0, GROUP_CAP)
+      .map((c): AtItem => ({ kind, id: c.id, title: c.title, path: c.path }))
 
   const people: AtItem[] = matches(candidates.people).map((p): AtItem => ({ kind: 'person', id: p.id, name: p.title }))
 
@@ -80,6 +90,8 @@ export function filterAtItems(candidates: TeamRefCandidates, typed: string, loca
   return [
     ...people,
     ...days,
+    ...noteItems('pnote', candidates.personNotes),
+    ...noteItems('tnote', candidates.teamNotes),
     ...pickItems('action', candidates.actionItems),
     ...pickItems('milestone', candidates.milestones),
     ...pickItems('risk', candidates.risks),
@@ -97,6 +109,12 @@ export function attachAtAutocomplete(editor: Editor, opts: {
   getRefCandidates(): TeamRefCandidates
   locale: Locale
   onPick(item: AtItem): void
+  /**
+   * The editor's live label resolver (makeRefLabelResolver). A picked chip's tooltip then carries the target's
+   * path (a note's "Person › Note" / "Folder › Note") from the moment it is inserted, as a chip rendered from
+   * markdown does; without it the tooltip is the generic hint alone until the note is reopened.
+   */
+  resolveRef?: LabelResolver
 }): AtAutocompleteHandle {
   const editorEl = editor.root.querySelector<HTMLElement>('.editor')
   if (!editorEl) return { dispose() {} }
@@ -147,6 +165,8 @@ export function attachAtAutocomplete(editor: Editor, opts: {
             ? `@${item.relativeWord} · ${formatDateWithWeekday(item.date, opts.locale)}`
             : t(opts.locale, 'atref_goto_day', { date: formatDateWithWeekday(item.date, opts.locale) })
           : item.title
+      // A note's path trails its title, muted; the fixed Team notes entry has none.
+      const path = item.kind === 'pnote' || item.kind === 'tnote' ? item.path : ''
       // Hover/arrow selection repaints in place via paintSelection — see
       // src/ui/select-list.ts for the rebuild-on-hover Chrome loop this
       // avoids. The '.tt-atref-item' selector matters here: group headers
@@ -159,7 +179,8 @@ export function attachAtAutocomplete(editor: Editor, opts: {
           onCommit: () => commit(item),
           onHover: () => { selected = i; paintSelection(listEl, '.tt-atref-item', selected) },
         }),
-        label
+        label,
+        ...(path ? [el('span', { class: 'tt-atref-path' }, path)] : [])
       )
       listEl!.appendChild(row)
     })
@@ -241,7 +262,9 @@ export function attachAtAutocomplete(editor: Editor, opts: {
     // persisted markdown label straight from textContent, so an icon inside
     // it would round-trip into storage as part of the label forever.
     const ref = item.kind === 'day' ? `day:${item.date}` : `${item.kind}:${item.id}`
-    const chip = createRefChip(ref, safeLabel, t(opts.locale, 'editor_ref_hint'))
+    const target = parseRef(ref)
+    const resolved = target && opts.resolveRef ? opts.resolveRef(target) : null
+    const chip = createRefChip(ref, safeLabel, refTooltip(resolved, t(opts.locale, 'editor_ref_hint')))
     // Recorded so Ctrl+Z takes the mention back (see ui/editor-undo.ts).
     recordEdit(editorEl!, () => {
       range.deleteContents()
@@ -370,15 +393,21 @@ export function makeRefClickHandler(store: Store, pm: PaneManager, paneIdx: 0 | 
     }
 
     const team = docFindTeam(store.doc, teamId)
-    const group = team?.stakeholders.some((p) => p.id === target.id)
-      ? 'stakeholders'
-      : team?.members.some((p) => p.id === target.id)
-        ? 'members'
-        : null
-    // No toast on a dangling person ref either — same reasoning as above,
+    if (target.kind === 'pnote') {
+      // The page's owner, wherever it sits in the team. A dangling id opens nothing, like the other kinds.
+      const holder = team && personNoteOwner(team, target.id)
+      if (holder) navigateToLoc(store, pm, paneIdx, noteLoc(holder.owner, target.id), opts)
+      return
+    }
+    if (target.kind === 'tnote') {
+      // TEAM_MAIN_NOTE is the fixed "Team notes" note, which is the general ref with no noteId.
+      navigateToLoc(store, pm, paneIdx, noteLoc({ kind: 'team', teamId }, target.id === TEAM_MAIN_NOTE ? undefined : target.id), opts)
+      return
+    }
+    // A person mention opens their Main. No toast on a dangling person ref either — same reasoning as above,
     // and consistent with the other 3 kinds instead of the other way around.
-    if (!group) return
-    navigateToLoc(store, pm, paneIdx, { teamId, ref: { kind: 'person', personId: target.id, group } }, opts)
+    const owner = team && personOwner(team, target.id)
+    if (owner) navigateToLoc(store, pm, paneIdx, noteLoc(owner), opts)
   }
 }
 
@@ -392,25 +421,38 @@ export function makeRefClickHandler(store: Store, pm: PaneManager, paneIdx: 0 | 
  */
 export function makeRefLabelResolver(store: Store, teamId: string): LabelResolver {
   return (target) => {
-    if (target.kind === 'day') return formatDateWithWeekday(target.date, store.doc.prefs.locale)
+    if (target.kind === 'day') return { label: formatDateWithWeekday(target.date, store.doc.prefs.locale) }
     const team = docFindTeam(store.doc, teamId)
     if (!team) return null
     switch (target.kind) {
       case 'person': {
         const p = team.stakeholders.find((pp) => pp.id === target.id) ?? team.members.find((pp) => pp.id === target.id)
-        return p ? p.name : null
+        return p ? { label: p.name } : null
       }
       case 'action': {
         const a = team.actionItems.find((i) => i.id === target.id)
-        return a ? a.summary : null
+        return a ? { label: a.summary } : null
       }
       case 'milestone': {
         const m = team.milestones.find((i) => i.id === target.id)
-        return m ? m.title : null
+        return m ? { label: m.title } : null
       }
       case 'risk': {
         const r = team.risks.find((i) => i.id === target.id)
-        return r ? r.title : null
+        return r ? { label: r.title } : null
+      }
+      case 'pnote': {
+        // Tooltip path: Person › the folders above, outermost first › Note. A folder is never a mention target.
+        const holder = personNoteOwner(team, target.id)
+        if (!holder || holder.node.kind === 'folder') return null
+        return { label: holder.node.title, path: notePath(team, holder.owner, holder.node.id) }
+      }
+      case 'tnote': {
+        if (target.id === TEAM_MAIN_NOTE) return { label: t(store.doc.prefs.locale, 'notes_team_main') }
+        const node = findTeamNode(team, target.id)
+        if (!node || node.kind === 'folder') return null
+        // Tooltip path: the folders above, outermost first (cycle-safe: a hand-edited file may loop).
+        return { label: node.title, path: notePath(team, { kind: 'team', teamId: team.id }, node.id) }
       }
     }
   }

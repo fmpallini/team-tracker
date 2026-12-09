@@ -8,6 +8,7 @@
 //   team/<t>/daily/<date>            one daily note (a string)
 //   team/<t>/general                 the general notes (a string; absent when the team has none)
 //   team/<t>/<collection>/<e>        one stakeholder | member | action item | milestone | risk
+//   team/<t>/noteTree/<id>           one node (folder or note) of the team's note tree (schema 21; absent when the team has none)
 //   tpl/<id>                         one template
 //   img/<id>                         one image's metadata
 // Every path segment is encodeURIComponent-ed (ids are free-form strings).
@@ -30,7 +31,7 @@ export function serializeRecords(records: DocRecords): Map<string, string> {
   return new Map([...records].map(([path, value]) => [path, JSON.stringify(value)]))
 }
 
-const COLLECTIONS = ['stakeholders', 'members', 'actionItems', 'milestones', 'risks'] as const
+const COLLECTIONS = ['stakeholders', 'members', 'actionItems', 'milestones', 'risks', 'noteTree'] as const
 type Collection = typeof COLLECTIONS[number]
 
 const seg = encodeURIComponent
@@ -109,7 +110,7 @@ export function joinDoc(records: DocRecords): Doc {
   const partsOf = (tk: string): TeamParts => {
     let p = parts.get(tk)
     if (!p) {
-      p = { daily: new Map(), coll: { stakeholders: new Map(), members: new Map(), actionItems: new Map(), milestones: new Map(), risks: new Map() } }
+      p = { daily: new Map(), coll: { stakeholders: new Map(), members: new Map(), actionItems: new Map(), milestones: new Map(), risks: new Map(), noteTree: new Map() } }
       parts.set(tk, p)
     }
     return p

@@ -132,6 +132,13 @@ describe('remapForImport', () => {
     expect(imported!.generalNotes).toBe('')
   })
 
+  it('seeds an empty note tree, as createEmptyTeam does: no note was exported', () => {
+    const file = buildExport([sampleTeam()])
+    const [imported] = remapForImport(file.teams, 'en-US')
+    expect(imported!.noteTree).toEqual([])
+    expect(imported!.noteTree).toEqual(createEmptyTeam('new-id', 'New Team', '🆕', 'en-US').noteTree)
+  })
+
   it('starts with no action items, milestones, or risks — none were exported', () => {
     const file = buildExport([sampleTeam()])
     const [imported] = remapForImport(file.teams, 'en-US')

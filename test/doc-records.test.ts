@@ -88,6 +88,34 @@ test('ids containing slashes or other path characters do not break addressing', 
   expect(joinDoc(splitDoc(doc))).toEqual(doc)
 })
 
+test('splitDoc writes one record per noteTree node and joinDoc round-trips it', () => {
+  const doc = populated()
+  const team = doc.teams[0]!
+  team.noteTree = [
+    { id: 'f1', kind: 'folder', title: 'Projects', parentId: null, order: 0, body: '' },
+    { id: 'n/1', kind: 'note', title: 'Kickoff', parentId: 'f1', order: 0, body: 'Plan **it**' },
+    { id: 'n2', kind: 'note', title: 'Loose', parentId: null, order: 1, body: '' },
+  ]
+  const records = splitDoc(doc)
+  const tk = encodeURIComponent(team.id)
+  expect(records.has(`team/${tk}/noteTree/f1`)).toBe(true)
+  expect(records.has(`team/${tk}/noteTree/${encodeURIComponent('n/1')}`)).toBe(true)
+  expect(records.has(`team/${tk}/noteTree/n2`)).toBe(true)
+  expect(joinDoc(records)).toEqual(doc)
+  // Editing one note's body touches that note's record alone.
+  const before = snap(records)
+  team.noteTree[1]!.body += ' more'
+  expect(changedPaths(before, splitDoc(doc))).toEqual([`team/${tk}/noteTree/${encodeURIComponent('n/1')}`])
+})
+
+test('a team without a noteTree gets none back, and an empty one stays empty', () => {
+  const doc = populated()
+  delete doc.teams[0]!.noteTree
+  expect('noteTree' in joinDoc(splitDoc(doc)).teams[0]!).toBe(false)
+  doc.teams[0]!.noteTree = []
+  expect(joinDoc(splitDoc(doc)).teams[0]!.noteTree).toEqual([])
+})
+
 test('two entities sharing an id (a damaged file) do not collapse into one record', () => {
   const doc = createEmptyDocument('en-US')
   const team = createEmptyTeam('T1', 'T', '', 'en-US')

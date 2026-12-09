@@ -507,7 +507,7 @@ body { background: var(--bg); color: var(--fg); }
 /* Tier 3: actions inside a row, card or list. (0,2,0) so it beats each one's own single-class rule wherever that sits. */
 .tt-btn-icon:is(.tt-team-edit-btn, .tt-milestone-expand-btn, .tt-milestone-delete-btn, .tt-risk-expand-btn, .tt-risk-delete-btn,
   .tt-kanban-edit-btn, .tt-kanban-col-delete-btn, .tt-kanban-zone-trash, .tt-people-more-btn, .tt-risks-clear-closed-btn,
-  .tt-calendar-nav-btn, .tt-prefs-template-up-btn, .tt-prefs-template-down-btn, .tt-prefs-template-edit-btn, .tt-prefs-template-dup-btn) {
+  .tt-calendar-nav-btn, .tt-notes-list-more-btn, .tt-prefs-template-up-btn, .tt-prefs-template-down-btn, .tt-prefs-template-edit-btn, .tt-prefs-template-dup-btn) {
   height: var(--ctl-h-sm); min-width: var(--ctl-h-sm); padding: 0;
 }
 .tt-icon-svg { display: block; flex: none; }
@@ -602,15 +602,16 @@ body { background: var(--bg); color: var(--fg); }
    (responsive.ts). Each of these is a display:none → shown change, which replays it:
    the sidebar's content, pane 2 when split view returns, the header's team pill and
    due clock, and the calendar unfolding (.tt-daily-reveal, set by daily-notes.ts only
-   on an unfold, so a day change that re-mounts the column does not blink it). */
+   on an unfold, so a day change that re-mounts the column does not blink it), and the
+   notes side list unfolding (.tt-notes-list-reveal, set by notes-list.ts the same way). */
 @keyframes tt-fade-in { from { opacity: 0; } }
 .tt-sidebar-content, .tt-pane[data-pane-idx="1"], .tt-header-team-indicator-group,
-.tt-header-team-indicator, .tt-header-due-summary, .tt-daily-reveal .tt-daily-calendar-slot {
+.tt-header-team-indicator, .tt-header-due-summary, .tt-daily-reveal .tt-daily-calendar-slot, .tt-notes-list-reveal .tt-notes-list-body {
   animation: tt-fade-in var(--dur-base) var(--ease);
 }
 .tt-btn { transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); }
 /* Hoverable surfaces ease their wash the way buttons do (a button's own rule above wins where one is both). */
-:where(.tt-team-item, .tt-team-switcher-item, .tt-org-box, .tt-kanban-card, .tt-risk-row, .tt-milestone-row, .tt-due-row, .tt-pane-menu-item, .tt-pane-tab, .tt-palette-item, .tt-search-row, .tt-atref-item, .tt-context-menu-item, .tt-backlinks-row, .tt-calendar-day, .tt-emoji-grid button, .tt-emoji-tab, .tt-prefs-tab-btn, .tt-prefs-template-row, .tt-data-team-row, .tt-size-step, .tt-assignee-toggle) { transition: background-color var(--dur-fast) var(--ease); }
+:where(.tt-team-item, .tt-notes-list-row, .tt-team-switcher-item, .tt-org-box, .tt-kanban-card, .tt-risk-row, .tt-milestone-row, .tt-due-row, .tt-pane-menu-item, .tt-pane-tab, .tt-palette-item, .tt-search-row, .tt-atref-item, .tt-context-menu-item, .tt-backlinks-row, .tt-calendar-day, .tt-emoji-grid button, .tt-emoji-tab, .tt-prefs-tab-btn, .tt-prefs-template-row, .tt-data-team-row, .tt-size-step, .tt-assignee-toggle) { transition: background-color var(--dur-fast) var(--ease); }
 .tt-kanban-col-grip { transition: opacity var(--dur-fast) var(--ease); }
 
 .tt-btn-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
@@ -689,7 +690,10 @@ body { background: var(--bg); color: var(--fg); }
 .tt-start-btn { padding: .6rem 1rem; font-size: 1rem; }
 .tt-start-reopen-row { display: flex; flex-direction: column; gap: .5rem; padding: .5rem; border-radius: var(--r-lg); background: var(--panel); border: 1px solid var(--border); }
 .tt-start-autoload { display: flex; align-items: center; gap: .35rem; font-size: .8rem; color: var(--muted); cursor: pointer; padding: 0 .1rem; }
-.tt-start-autoload-hint, .tt-start-crash-note { max-width: 22em; margin: 0; padding: 0 .1rem; font-size: .75rem; line-height: 1.4; color: var(--muted); }
+/* The reopen box's notes: left-aligned beside a small icon, like the backup tip, and as wide as the button and checkbox
+   make the box — width:0 + min-width:100% wraps a long note there instead of letting it widen the column. */
+.tt-start-autoload-hint, .tt-start-crash-note { display: flex; align-items: flex-start; gap: .4rem; width: 0; min-width: 100%; box-sizing: border-box; margin: 0; padding: 0 .1rem; font-size: .75rem; line-height: 1.45; color: var(--muted); text-align: left; text-wrap: pretty; }
+.tt-start-autoload-hint > .tt-icon, .tt-start-crash-note > .tt-icon { flex: none; margin-top: .1em; color: var(--brass-icon); }
 .tt-start-fallback-notice { color: var(--muted); max-width: 32em; font-size: .9rem; }
 /* Holds its line while empty, so the buttons don't shift when an open starts. */
 .tt-start-opening { min-height: 1.5em; max-width: 260px; overflow-wrap: anywhere; font-size: 1.05rem; font-weight: 500; color: var(--fg); }
@@ -909,7 +913,9 @@ body { background: var(--bg); color: var(--fg); }
   /* A size container so the module tabs below can pick their layout from the pane's own width. Containment makes the bar a stacking context, so it takes a z-index above anything positioned in the pane body (6 at most) for the module dropdown to still open over it. */
   container-type: inline-size; z-index: 10;
 }
-.tt-pane-bar-left, .tt-pane-bar-right { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+.tt-pane-bar-left { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+/* The favorite and split buttons keep their size: a long breadcrumb gives way inside the left group (its folder steps shrink and clip) and never squeezes this group, whose buttons would then spill past the pane's edge. */
+.tt-pane-bar-right { display: flex; align-items: center; gap: .35rem; flex: none; }
 /* Module tabs (panes.ts buildTabs). Narrow pane: dropdown only. Wide enough (below): the strip replaces it, inactive tabs icon-only and the current one named; wider still: every tab named. The strip reaches the bar's top and bottom edges so the current tab's bar sits on the bar's border. */
 .tt-pane-tabs { display: none; align-items: stretch; align-self: stretch; min-width: 0; margin: calc(-1 * var(--bar-pad-y)) 0 calc(-1 * var(--bar-pad-y)) var(--sp-1); }
 .tt-pane-tab {
@@ -934,12 +940,32 @@ body { background: var(--bg); color: var(--fg); }
 .tt-pane-tab:not(.active) .tt-pane-tab-label { display: none; }
 /* A person's tab hangs off its module: the module keeps a faint bar (the trail), the person's tab starts with a chevron. */
 .tt-pane-tab.trail { border-bottom-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.tt-pane-tab.child { padding-left: .4rem; }
+.tt-pane-tab.child { padding-left: .4rem; min-width: 0; }
 .tt-pane-tab.child .tt-pane-tab-label { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
 .tt-pane-tab.child > .tt-icon:first-child { color: var(--muted); margin-right: -.15rem; }
+/* Breadcrumb steps in that current tab (panes.ts buildCrumbs): the name/folder steps and the ▾ are tier-3 buttons, quiet until hover; the current note is the tab's own bold label. A long path folds its folder steps behind a … (below), picked by the bar's width like the tabs themselves. */
+.tt-pane-crumb-sep { color: var(--muted); flex: none; }
+/* Without room (deep path, every tab named) the folder steps give way first: their wrapper shrinks and clips, each step ellipsizes, while the current note's title and its ▾ keep their size, so they always stay visible and clickable. */
+.tt-pane-crumbs-steps { display: inline-flex; align-items: center; gap: .4rem; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.tt-pane-crumb-folder { flex: 0 1 auto; min-width: 1.5rem; }
+.tt-pane-tab.child > .tt-pane-crumb-current, .tt-pane-tab.child > .tt-pane-crumb-menu { flex: none; }
+.tt-pane-crumb {
+  display: inline-block; height: var(--ctl-h-sm); min-width: var(--ctl-h-sm); max-width: 12rem; padding: 0 var(--sp-1); border: none; border-radius: var(--r-sm);
+  background: transparent; color: inherit; font: inherit; font-weight: 400; line-height: var(--ctl-h-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.tt-pane-crumb:hover { background: var(--hover); }
+.tt-pane-crumb:focus-visible { outline-offset: -2px; }
+.tt-pane-crumb-menu { display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--muted); }
+.tt-pane-crumb-menu:hover { color: var(--fg); }
+.tt-pane-crumbs-full { display: none; }
 @container (min-width: 46rem) {
   .tt-pane-tabs { display: flex; }
   .tt-pane-bar .tt-pane-title-trigger-wrap { display: none; }
+}
+@container (min-width: 60rem) {
+  .tt-pane-crumbs-full { display: inline-flex; }
+  .tt-pane-crumbs-folded { display: none; }
 }
 @container (min-width: 72rem) {
   .tt-pane-tab { padding: 0 .85rem; }
@@ -1259,6 +1285,11 @@ body { background: var(--bg); color: var(--fg); }
 .editor a.ref[data-ref^="milestone:"]::before { background-color: var(--brass-icon); }
 .editor a.ref[data-ref^="risk:"] { --ref-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5l6 10.5H2z'/%3E%3Cpath d='M8 6.75v3'/%3E%3Ccircle cx='8' cy='11.4' r='.8' fill='black'/%3E%3C/svg%3E"); }
 .editor a.ref[data-ref^="risk:"]::before { background-color: var(--danger); }
+/* A note mention wears the note glyph, tinted by its owner: a person's note as a person, a team note as the team notes module. */
+.editor a.ref[data-ref^="pnote:"] { --ref-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.5h5.5l3 3v8H4zM9.5 2.5v3h3M6 8.5h4M6 11h4'/%3E%3C/svg%3E"); }
+.editor a.ref[data-ref^="pnote:"]::before { background-color: var(--card-plum); }
+.editor a.ref[data-ref^="tnote:"] { --ref-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.5h5.5l3 3v8H4zM9.5 2.5v3h3M6 8.5h4M6 11h4'/%3E%3C/svg%3E"); }
+.editor a.ref[data-ref^="tnote:"]::before { background-color: var(--muted); }
 
 /* Former @-mention left behind by refs.ts's unlink-on-delete (core/markdown.ts's
    single-tilde ~Label~ rule) — a visual trace that this text used to be a
@@ -1273,6 +1304,7 @@ body { background: var(--bg); color: var(--fg); }
 }
 .tt-atref-item { padding: var(--row-pad); border-radius: var(--r-sm); cursor: pointer; font-size: .9rem; }
 .tt-atref-item:hover { background: var(--hover); }
+.tt-atref-path { margin-left: var(--sp-2); color: var(--muted); font-size: .8rem; }
 .tt-atref-item.selected, .tt-atref-item.selected:hover { background: var(--selected); }
 .tt-atref-group-header { padding: .3rem .6rem .15rem; font-size: .8rem; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .03em; }
 /* The editor's More menu: an Insert row carries its typed shortcut (/ or @) at the right edge. */
@@ -1366,6 +1398,54 @@ body { background: var(--bg); color: var(--fg); }
 .tt-daily-calendar-slot { padding: 0 .5rem .5rem; }
 .tt-daily-calendar-actions { display: flex; padding: 0 .1rem; margin-top: .5rem; }
 .tt-daily-calendar-today-btn { flex: 1; }
+
+/* Notes side list (ui/notes-list.ts): a person's notes, or the team's note tree, left of the notes editor.
+   Folded, only its toggle stays, with the open note's backlinks chip under it, as the calendar column's header does. */
+.tt-notes-list {
+  flex: none; width: 240px; border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; min-height: 0;
+}
+.tt-notes-list.tt-notes-list-collapsed { width: auto; }
+.tt-notes-list-collapsed :is(.tt-notes-list-heading, .tt-notes-list-new-folder, .tt-notes-list-new-note, .tt-notes-list-body) { display: none; }
+.tt-notes-list-header { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-2); }
+/* With the header's gap, a clear --sp-2 between the collapse button and what follows it. */
+.tt-notes-list-toggle { margin-right: var(--sp-1); }
+.tt-notes-list-collapsed .tt-notes-list-header { flex-direction: column; align-self: flex-start; }
+.tt-notes-list-collapsed .tt-notes-list-toggle { margin-right: 0; }
+/* The chip's slots add no box of their own: an empty one leaves no gap, a filled one lays the chip out in its row. */
+.tt-notes-list-badge-slot, .tt-notes-list-chip-slot { display: contents; }
+.tt-notes-list-heading {
+  flex: 1; min-width: 0; font-size: .85rem; font-weight: 700; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tt-notes-list-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--sp-2); display: flex; flex-direction: column; }
+/* Below the last row, filling the rest of the list: a drop there lands last at the top level (notes-list.ts). */
+.tt-notes-list-end-drop { flex: 1 0 var(--sp-4); }
+.tt-notes-list-end-drop.tt-notes-list-drop-end { box-shadow: inset 0 2px 0 0 var(--accent); }
+/* Current entry: the list bar plus the selected fill, as the team sidebar's rows. --depth (set per row) indents the tree. */
+.tt-notes-list-row {
+  display: flex; align-items: center; gap: .4rem; padding: var(--row-pad);
+  padding-left: calc(.6rem + var(--depth, 0) * 1rem);
+  border-left: var(--state-bar) solid transparent; cursor: pointer; font-size: .9rem;
+}
+.tt-notes-list-row:hover { background: var(--hover-soft); }
+.tt-notes-list-row.tt-notes-list-current { border-left-color: var(--accent); background: var(--selected); }
+/* Show in list: the folder it went to, keyboard-selected until the focus leaves it (no bar: the bar is the open note's). */
+.tt-notes-list-row.tt-notes-list-picked { background: var(--selected); }
+.tt-notes-list-main { margin-bottom: var(--sp-1); }
+.tt-notes-list-twisty { flex: none; display: inline-flex; width: 12px; color: var(--muted); }
+.tt-notes-list-row > .tt-icon { color: var(--muted); }
+.tt-notes-list-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-notes-list-badge { flex: none; font-size: .72rem; color: var(--muted); }
+/* On the current row's --selected wash, --muted at this size falls below AA in several palettes (a11y.spec.ts): full text color there. */
+.tt-notes-list-current .tt-notes-list-badge { color: var(--fg); }
+/* Row action: hidden until the row it acts on is hovered or focused (.tt-btn eases the opacity). */
+.tt-notes-list-more-btn { flex: none; opacity: 0; border: none; background: transparent; }
+.tt-notes-list-row:hover .tt-notes-list-more-btn, .tt-notes-list-row:focus-visible .tt-notes-list-more-btn, .tt-notes-list-more-btn:focus-visible { opacity: 1; }
+.tt-notes-list-row.tt-notes-list-drop-before { box-shadow: inset 0 2px 0 0 var(--accent); }
+.tt-notes-list-row.tt-notes-list-drop-after { box-shadow: inset 0 -2px 0 0 var(--accent); }
+.tt-notes-list-row.tt-notes-list-drop-into { background: var(--selected); }
+.tt-notes-list-dragging .tt-notes-list-row-dragging { opacity: .5; }
 .tt-daily-editor-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tt-daily-editor-col .tt-editor { flex: 1; }
 
@@ -1478,10 +1558,10 @@ body { background: var(--bg); color: var(--fg); }
 .tt-org-box.tt-people-drop-after { box-shadow: inset -2px 0 0 0 var(--accent); }
 .tt-org-box.tt-people-drop-child { background: rgba(var(--accent-rgb), .18); }
 
-/* The ⋯ button floats over the same corner and shows on hover, or when the button itself has focus: the box takes focus on open, which must not reveal it (the keyboard reaches the menu with Space on the box). */
+/* The ⋯ button floats over the same corner and shows on hover of the box, or on its keyboard focus: the button is out of the tab order (the arrows walk the boxes and Space opens the menu), so the box's :focus-visible is what shows it to a keyboard user. */
 .tt-people-more-btn { position: absolute; bottom: 2px; right: 6px; border: none; background: transparent; border-radius: var(--r-sm); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .tt-people-more-btn:hover { background: var(--hover); }
-.tt-org-box:hover .tt-people-more-btn, .tt-people-more-btn:focus-visible { opacity: 1; }
+.tt-org-box:hover .tt-people-more-btn, .tt-org-box:focus-visible .tt-people-more-btn, .tt-people-more-btn:focus-visible { opacity: 1; }
 /* Connector lines: the parent's children wrapper draws the trunk down to the
    horizontal rail; each child draws its own stub up to the rail plus a half-
    width rail segment that merges with its siblings (first/last child drop
@@ -1552,8 +1632,9 @@ body { background: var(--bg); color: var(--fg); }
 }
 .tt-kanban-col-name:hover::after { opacity: .6; }
 .tt-kanban-col-rename-input { font: inherit; font-weight: 700; width: 100%; }
-.tt-kanban-col-delete-btn { opacity: .38; border: none; background: transparent; cursor: pointer; flex: none; }
-.tt-kanban-col-delete-btn:hover { opacity: 1; }
+/* Hidden until the column it deletes is hovered (its header or its cards, as the zone trash reveals over its own cards), or the button is focused. */
+.tt-kanban-col-delete-btn { opacity: 0; border: none; background: transparent; cursor: pointer; flex: none; }
+.tt-kanban-col:hover .tt-kanban-col-delete-btn, .tt-kanban-col-delete-btn:focus { opacity: 1; }
 
 /* Grip is the sole drag source for column reorder (wireColumnHeaderDrag) —
    distinct from the header itself so clicking the name/rename input/buttons
@@ -1590,9 +1671,10 @@ body { background: var(--bg); color: var(--fg); }
    there) — the two must never visually overlap. */
 .tt-kanban.dragging .tt-kanban-dropzone { bottom: 44px; }
 .tt-kanban-empty { color: var(--muted); padding: .5rem; font-size: .85rem; }
-.tt-kanban-zone-label { display: flex; align-items: center; justify-content: space-between; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 .3rem; flex: none; }
-.tt-kanban-zone-trash { border: none; background: transparent; opacity: .38; cursor: pointer; }
-.tt-kanban-zone-trash:hover { opacity: 1; }
+.tt-kanban-zone-label { display: flex; align-items: center; justify-content: space-between; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding-bottom: .3rem; flex: none; }
+/* Hidden until the zone it clears is hovered (its label row, or the body of cards under it), or the button is focused. */
+.tt-kanban-zone-trash { border: none; background: transparent; opacity: 0; cursor: pointer; }
+.tt-kanban-zone-label:hover .tt-kanban-zone-trash, .tt-kanban-zone-label:has(+ .tt-kanban-col-body-wrap:hover) .tt-kanban-zone-trash, .tt-kanban-zone-trash:focus { opacity: 1; }
 .tt-kanban-divider { border-top: 1px dashed var(--border); margin: .5rem 0 .4rem; flex: none; }
 
 .tt-kanban-card {
@@ -1647,9 +1729,9 @@ body { background: var(--bg); color: var(--fg); }
    (confirmable via document.activeElement) with no *visible* cue, reading as
    "selection lost" after closing the edit modal or context menu. */
 .tt-kanban-card-head { position: relative; }
-/* Hidden until the card is hovered (or the button focused), so it takes no room at rest; it floats over the title's end with the card's own fill behind it. */
+/* Hidden until the card is hovered or has keyboard focus (the button is out of the tab order; the arrows walk the cards), or the button itself is focused, so it takes no room at rest; it floats over the title's end with the card's own fill behind it. */
 .tt-kanban-edit-btn { position: absolute; top: .25rem; right: .4rem; opacity: 0; border: none; background: var(--card-hover); border-radius: var(--r-sm); cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
-.tt-kanban-card:hover .tt-kanban-edit-btn, .tt-kanban-edit-btn:focus { opacity: 1; }
+.tt-kanban-card:hover .tt-kanban-edit-btn, .tt-kanban-card:focus-visible .tt-kanban-edit-btn, .tt-kanban-edit-btn:focus { opacity: 1; }
 .tt-kanban-card.tt-kanban-drop-before { box-shadow: inset 0 2px 0 0 var(--accent); }
 .tt-kanban-card.tt-kanban-drop-after { box-shadow: inset 0 -2px 0 0 var(--accent); }
 
@@ -1815,10 +1897,12 @@ body { background: var(--bg); color: var(--fg); }
    `.tt-milestone-title-input`'s `flex: 1`, shifting the title width row to
    row depending on whether it has a mention. */
 .tt-milestone-row .tt-backlinks-chip, .tt-milestone-row .tt-backlinks-chip-slot { flex: none; width: 2.6rem; text-align: center; }
-/* Resting .38 rather than 0 — see the matching note on the risk row buttons. */
-.tt-milestone-expand-btn, .tt-milestone-delete-btn { opacity: .38; flex: none; border: none; background: transparent; }
+/* Expand is a state indicator (the chevron) and rests at .38; Delete is a row action, hidden until its row is hovered or has keyboard focus (the button is out of the tab order, so the row's :focus-visible is the keyboard's reveal), or it is focused. */
+.tt-milestone-expand-btn, .tt-milestone-delete-btn { flex: none; border: none; background: transparent; }
+.tt-milestone-expand-btn { opacity: .38; }
+.tt-milestone-delete-btn { opacity: 0; }
 .tt-milestone-row:hover .tt-milestone-expand-btn, .tt-milestone-expand-btn:focus,
-.tt-milestone-row:hover .tt-milestone-delete-btn, .tt-milestone-delete-btn:focus { opacity: 1; }
+.tt-milestone-row:hover .tt-milestone-delete-btn, .tt-milestone-row:focus-visible .tt-milestone-delete-btn, .tt-milestone-delete-btn:focus { opacity: 1; }
 .tt-milestone-row.tt-milestone-done-row .tt-milestone-title-input { text-decoration: line-through; color: var(--muted); }
 .tt-milestone-followup-row { padding: 0 0 .5rem .4rem; }
 .tt-milestone-followup-row .tt-editor { height: auto; border: 1px solid var(--border); border-radius: var(--r-md); overflow: clip; }
@@ -2044,14 +2128,13 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-risk-exposure-low { color: var(--ok-text); }
 .tt-risk-exposure-medium { color: var(--brass-text); }
 .tt-risk-exposure-high { color: var(--danger-text); }
-/* Resting .38, not 0. Fully transparent plus tabindex="-1" (see the row
-   builders) meant these actions were invisible without a pointer *and*
-   skipped by Tab — no route at all. The header already reserves their width
-   with three blank spacers, so hiding them bought no layout, only mystery. */
-.tt-risk-expand-btn, .tt-risk-close-btn, .tt-risk-delete-btn { opacity: .38; border: none; background: transparent; }
+/* Expand and Close/Reopen rest at .38 (the chevron is state; Close shows its word on hover below). Delete is a row action, hidden until its row is hovered or has keyboard focus (an open row's button is out of the tab order, so the row's :focus-visible is the keyboard's reveal), or it is focused; the keyboard reaches it through the row's Delete key and context menu (see the row builders). The header reserves the width with blank spacers, so nothing shifts. */
+.tt-risk-expand-btn, .tt-risk-close-btn, .tt-risk-delete-btn { border: none; background: transparent; }
+.tt-risk-expand-btn, .tt-risk-close-btn { opacity: .38; }
+.tt-risk-delete-btn { opacity: 0; }
 .tt-risk-row:hover .tt-risk-expand-btn, .tt-risk-expand-btn:focus,
 .tt-risk-row:hover .tt-risk-close-btn, .tt-risk-close-btn:focus,
-.tt-risk-row:hover .tt-risk-delete-btn, .tt-risk-delete-btn:focus { opacity: 1; }
+.tt-risk-row:hover .tt-risk-delete-btn, .tt-risk-row:focus-visible .tt-risk-delete-btn, .tt-risk-delete-btn:focus { opacity: 1; }
 /* Close / Reopen: the icon sits quiet in its column; on row hover or focus the word appears beside it and the button gets a green outline. The slot is a fixed width, so nothing shifts when the label fades in. */
 .tt-risk-header-close, .tt-risk-close-btn { width: 5.6rem; }
 /* Icon and label, so not a tier-3 square, but the tier-3 height of the row actions beside it. */
@@ -2065,7 +2148,7 @@ select option { background: var(--bg); color: var(--fg); }
    needs a focus ring of its own — inset, since rows sit flush against each
    other and an outset ring would be clipped by the neighbour. */
 /* Card-like items sit in scroll containers, so their keyboard focus is an inset ring (a button's outside ring would clip). One rule for all of them. */
-.tt-card:focus-visible, .tt-kanban-card:focus-visible, .tt-org-box:focus-visible, .tt-due-row:focus-visible, .tt-risk-row:focus-visible, .tt-milestone-row:focus-visible, .tt-team-item:focus-visible {
+.tt-card:focus-visible, .tt-kanban-card:focus-visible, .tt-org-box:focus-visible, .tt-due-row:focus-visible, .tt-risk-row:focus-visible, .tt-milestone-row:focus-visible, .tt-team-item:focus-visible, .tt-notes-list-row:focus-visible {
   outline: none; border-color: var(--accent);
   box-shadow: inset 0 0 0 2px rgba(var(--accent-rgb), .55);
 }
@@ -2133,8 +2216,9 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-risks-closed-summary-row { display: flex; align-items: center; gap: .35rem; }
 .tt-risks-closed-arrow { display: inline-block; flex: none; transition: transform var(--dur-fast) var(--ease); }
 .tt-risks-closed[open] .tt-risks-closed-arrow { transform: rotate(90deg); }
-.tt-risks-clear-closed-btn { margin-left: auto; flex: none; border: none; background: transparent; opacity: .38; }
-.tt-risks-clear-closed-btn:hover, .tt-risks-clear-closed-btn:focus { opacity: 1; }
+/* Hidden until the closed section it deletes from is hovered (summary and rows), or the button is focused. */
+.tt-risks-clear-closed-btn { margin-left: auto; flex: none; border: none; background: transparent; opacity: 0; }
+.tt-risks-closed:hover .tt-risks-clear-closed-btn, .tt-risks-clear-closed-btn:focus { opacity: 1; }
 .tt-risks-closed.tt-risks-closed-empty { display: none; }
 .tt-risks-closed .tt-risk-row-closed { gap: .6rem; opacity: .75; }
 .tt-risks-closed .tt-risk-title-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2175,7 +2259,15 @@ select option { background: var(--bg); color: var(--fg); }
 /* The 1:1 status, plain text right beside the New 1:1 button (the edit button opens its fields). */
 .tt-person-cadence { display: flex; flex-direction: column; margin-right: var(--sp-2); white-space: nowrap; font-size: .75rem; line-height: 1.2; color: var(--muted); }
 .tt-person-cadence.overdue { color: var(--danger-text); }
+/* Under the header: the notes side list (ui/notes-list.ts), then the editor. */
+.tt-person-notes-body { flex: 1; min-height: 0; display: flex; }
+.tt-person-notes-editor-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tt-person-notes .tt-editor { flex: 1; }
+
+/* Team notes module: the note tree (ui/notes-list.ts, which also carries the open note's backlinks) left of the editor. */
+.tt-general-notes { display: flex; height: 100%; min-height: 0; }
+.tt-general-notes-editor-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tt-general-notes .tt-editor { flex: 1; }
 
 /* Preferences modal */
 /* Fixed (not min/max-) width: .tt-modal-dialog itself only had min/max-width,

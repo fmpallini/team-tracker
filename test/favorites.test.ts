@@ -45,6 +45,34 @@ describe('favoriteKey', () => {
   })
 })
 
+describe('favoriteKey with notes', () => {
+  const personNote = (noteId?: string): Loc => ({ teamId: 'T1', ref: { kind: 'person', personId: 'p1', group: 'members', ...(noteId ? { noteId } : {}) } })
+  const general = (noteId?: string): Loc => ({ teamId: 'T1', ref: noteId ? { kind: 'general', noteId } : { kind: 'general' } })
+  test('differs per note, and Main is the bare person', () => {
+    expect(favoriteKey(personNote('a'))).not.toBe(favoriteKey(personNote('b')))
+    expect(favoriteKey(personNote('a'))).not.toBe(favoriteKey(personNote()))
+    expect(favoriteKey(personNote())).toBe(favoriteKey(ann))
+    expect(favoriteKey(general('n1'))).not.toBe(favoriteKey(general()))
+    expect(favoriteKey(general('n1'))).not.toBe(favoriteKey(general('n2')))
+  })
+  test('the reserved Team notes id is the fixed note', () => {
+    expect(favoriteKey(general('main'))).toBe(favoriteKey(general()))
+    expect(normalizeRef({ kind: 'general', noteId: 'main' })).toEqual({ kind: 'general' })
+  })
+  test('normalizeRef keeps the noteId', () => {
+    expect(normalizeRef(personNote('a').ref)).toEqual(personNote('a').ref)
+    expect(normalizeRef({ kind: 'general', noteId: 'n1' })).toEqual({ kind: 'general', noteId: 'n1' })
+  })
+  test('toggling two notes of one person stores two favorites', () => {
+    const d = docWithTeam()
+    toggleFavorite(d, personNote('a'))
+    toggleFavorite(d, personNote('b'))
+    expect(d.favorites).toHaveLength(2)
+    expect(isFavorite(d, personNote('a'))).toBe(true)
+    expect(isFavorite(d, personNote())).toBe(false)
+  })
+})
+
 describe('toggleFavorite / isFavorite', () => {
   test('adds, reports true, then removes and reports false', () => {
     const d = docWithTeam()

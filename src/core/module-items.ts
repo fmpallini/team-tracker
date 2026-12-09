@@ -6,7 +6,8 @@
 import type { Doc, Loc, ModuleRef, Team } from './types'
 import { findTeam } from './document'
 import { t, todayIso, formatDateWithWeekday, type Locale, type MsgKey } from './i18n'
-import { teamRefCandidates } from './search'
+
+import { findPersonNote, findTeamNode, notePath } from './notes'
 
 /** Same item list feeds both the pane module dropdown and the Ctrl+Shift+K fast switch. */
 export interface ModuleItem {
@@ -34,11 +35,14 @@ export function buildModuleItems(team: Team | null, locale: Locale): ModuleItem[
       }
     }
   }
-  const cands = team ? teamRefCandidates(team) : null
+  // The cards are read straight off the team: teamRefCandidates would also build every note candidate (a tree
+  // walk), which these rows never show; the fast switch's note rows build those once, and only for a query.
   for (const { kind, key } of FIXED_MODULE_KEYS) {
     items.push({ label: t(locale, key), ref: { kind } })
-    if (!cands || kind === 'stakeholders' || kind === 'members') continue
-    const list = { actions: cands.actionItems, milestones: cands.milestones, risks: cands.risks }[kind]
+    if (!team || kind === 'stakeholders' || kind === 'members') continue
+    const list = kind === 'actions'
+      ? team.actionItems.map((i) => ({ id: i.id, title: i.summary }))
+      : (kind === 'milestones' ? team.milestones : team.risks).map((c) => ({ id: c.id, title: c.title }))
     for (const c of list) items.push({ label: c.title, ref: { kind, itemId: c.id } })
   }
   return items
@@ -48,8 +52,16 @@ export function titleFor(doc: Doc, loc: Loc, locale: Locale): string {
   switch (loc.ref.kind) {
     case 'daily':
       return `${t(locale, 'module_daily')} · ${formatDateWithWeekday(loc.ref.date, locale)}`
-    case 'general':
-      return t(locale, 'module_general_notes')
+    case 'general': {
+      const base = t(locale, 'module_general_notes')
+      const noteId = loc.ref.noteId
+      const team = noteId === undefined ? undefined : findTeam(doc, loc.teamId)
+      const node = team && noteId !== undefined ? findTeamNode(team, noteId) : undefined
+      // The note's folder path (notePath), so two same-named notes in different folders read apart in the fast
+      // switch and the pane title. Team notes itself, the reserved id, a folder or a dangling id: the bare title
+      // (panes.ts rewrites the entry).
+      return team && node && node.kind !== 'folder' ? `${base} › ${notePath(team, { kind: 'team', teamId: team.id }, node.id)}` : base
+    }
     case 'person': {
       // `loc.ref` is narrowed to the 'person' variant here by the switch, but
       // that narrowing does not survive into the .find() callback below (TS
@@ -58,7 +70,12 @@ export function titleFor(doc: Doc, loc: Loc, locale: Locale): string {
       const ref = loc.ref
       const team = findTeam(doc, loc.teamId)
       const person = team?.[ref.group].find((p) => p.id === ref.personId)
-      return person ? person.name : t(locale, 'module_person')
+      if (!person) return t(locale, 'module_person')
+      const page = ref.noteId === undefined ? undefined : findPersonNote(person, ref.noteId)
+      // Main, a folder or a dangling id: the person's name, as the general case gives a folder the bare title.
+      return team && page && page.kind !== 'folder'
+        ? notePath(team, { kind: 'person', teamId: loc.teamId, personId: person.id, group: ref.group }, page.id)
+        : person.name
     }
     case 'stakeholders':
       return t(locale, 'module_stakeholders')

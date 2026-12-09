@@ -1,4 +1,4 @@
-import { unlinkRefsInText, unlinkRefsInTeam, parsePersonRef, parseUnlinkMarker, formatPersonRef } from '../src/core/refs'
+import { refPattern, unlinkRefsInText, unlinkRefsInTeam, parsePersonRef, parseUnlinkMarker, formatPersonRef } from '../src/core/refs'
 import type { Team } from '../src/core/types'
 
 describe('parsePersonRef', () => {
@@ -40,6 +40,20 @@ describe('formatPersonRef', () => {
 
   test('strips brackets/parens from the name so the mention syntax cannot be broken', () => {
     expect(formatPersonRef('p1', 'Carla (Lead) [VP]')).toBe('@[Carla Lead VP](person:p1)')
+  })
+})
+
+describe('refPattern', () => {
+  test('refPattern matches pnote and tnote', () => {
+    const md = 'a @[Plan](pnote:pn1) b @[Q1](tnote:n1) c @[Team notes](tnote:main)'
+    const found = [...md.matchAll(refPattern())].map((m) => m[2])
+    expect(found).toEqual(['pnote:pn1', 'tnote:n1', 'tnote:main'])
+    expect([...md.matchAll(refPattern('pnote'))].map((m) => m[2])).toEqual(['pnote:pn1'])
+  })
+
+  test('unlinkRefsInText turns a pnote and a tnote mention into ~Title~', () => {
+    expect(unlinkRefsInText('x @[A](pnote:p1) y @[B](tnote:t1)', 'pnote', new Map([['p1', 'Plan']]))).toBe('x ~Plan~ y @[B](tnote:t1)')
+    expect(unlinkRefsInText('x @[B](tnote:t1)', 'tnote', new Map([['t1', 'Q1']]))).toBe('x ~Q1~')
   })
 })
 
@@ -135,6 +149,15 @@ describe('unlinkRefsInTeam', () => {
     const before = JSON.stringify(tm)
     unlinkRefsInTeam(tm, 'action', new Map())
     expect(JSON.stringify(tm)).toBe(before)
+  })
+
+  test('unlinkRefsInTeam sweeps notePages and noteTree bodies', () => {
+    const tm = team()
+    tm.members[0]!.notePages = [{ id: 'pn1', kind: 'note', title: 'Plan', parentId: null, body: 'see @[X](risk:r1)', order: 0 }]
+    tm.noteTree = [{ id: 'n1', kind: 'note', title: 'Kickoff', parentId: null, order: 0, body: 'also @[X](risk:r1)' }]
+    unlinkRefsInTeam(tm, 'risk', new Map([['r1', 'X']]))
+    expect(tm.members[0]!.notePages[0]!.body).toBe('see ~X~')
+    expect(tm.noteTree[0]!.body).toBe('also ~X~')
   })
 
   test('also unlinks a person reference held in an action item\'s assignee field', () => {
