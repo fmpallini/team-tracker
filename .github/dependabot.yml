@@ -13,3 +13,8 @@ updates:
       interval: "monthly"
     target-branch: "dev"
     open-pull-requests-limit: 5
+    groups:
+      # init and analyze must run the same CodeQL version: bumped one at a time, each PR fails on its own.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"

@@ -12,11 +12,12 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   pickCreate: vi.fn<(name: string) => Promise<FileSession | null>>(),
   forceWrite: vi.fn<(s: FileSession, b: Uint8Array) => Promise<void>>(),
+  requestWriteAccess: vi.fn<(s: FileSession, o: { copyBytes(): Promise<Uint8Array>; discardExternal?: boolean }) => Promise<'granted' | 'rewrite' | 'denied'>>(),
   docToBytes: vi.fn<(doc: Doc, pw: string | null, images: unknown, stamp: { writeId: string }) => Promise<Uint8Array>>(),
 }))
 vi.mock('../src/ui/conflict', () => ({ showConflictModal: mocks.showConflictModal }))
 vi.mock('../src/ui/modal', () => ({ toast: mocks.toast }))
-vi.mock('../src/core/fs', () => ({ pickCreate: mocks.pickCreate, forceWrite: mocks.forceWrite }))
+vi.mock('../src/core/fs', () => ({ pickCreate: mocks.pickCreate, forceWrite: mocks.forceWrite, requestWriteAccess: mocks.requestWriteAccess }))
 vi.mock('../src/core/doc-bytes', () => ({ docToBytes: mocks.docToBytes }))
 
 import { createConflictFlow, type ConflictFlowDeps } from '../src/core/conflict-flow'
@@ -53,6 +54,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   mocks.docToBytes.mockResolvedValue(BYTES)
   mocks.forceWrite.mockResolvedValue(undefined)
+  mocks.requestWriteAccess.mockResolvedValue('granted')
 })
 
 afterEach(() => {
@@ -305,6 +307,26 @@ describe('Overwrite', () => {
     opts.action.onClick()
     expect(deps.resolveGrants).toHaveBeenCalledTimes(1)
     expect(flow.isOpen()).toBe(false)
+  })
+
+  test('asks for write access in its own click first, over the external change the user chose to overwrite', async () => {
+    const { deps, open } = setup()
+    await open().onOverwrite()
+    expect(mocks.requestWriteAccess).toHaveBeenCalledWith(deps.session, expect.objectContaining({ discardExternal: true }))
+    expect(mocks.requestWriteAccess.mock.invocationCallOrder[0]).toBeLessThan(mocks.docToBytes.mock.invocationCallOrder[0]!)
+    const { copyBytes } = mocks.requestWriteAccess.mock.calls[0]![1]
+    expect(await copyBytes()).toEqual(BYTES)
+  })
+
+  test('access not granted: nothing written, the permission state and its toast', async () => {
+    mocks.requestWriteAccess.mockResolvedValue('denied')
+    const { store, snapshot, open } = setup()
+    store.update((d) => { d.prefs.fontSize = 'L' })
+    await open().onOverwrite()
+    expect(mocks.forceWrite).not.toHaveBeenCalled()
+    expect(snapshot.fileWriteFailed).toHaveBeenCalledWith('permission')
+    expect(mocks.toast.mock.calls[0]![1].key).toBe('save-permission')
+    expect(store.dirty).toBe(true)
   })
 
   test('any other write failure shows the error state and a sticky toast, and stays dirty', async () => {

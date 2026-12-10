@@ -12,7 +12,7 @@ import type { ImageStore } from './image-store'
 import type { FileSession } from './fs'
 import type { Shell } from '../ui/shell'
 import { t } from './i18n'
-import { pickCreate, forceWrite } from './fs'
+import { pickCreate, forceWrite, requestWriteAccess } from './fs'
 import { docToBytes } from './doc-bytes'
 import { buildSnapshot, commitSnapshot, contentFingerprint } from './snapshot'
 import { recordCodec } from './crypto'
@@ -160,6 +160,15 @@ export function createConflictFlow(deps: ConflictFlowDeps): ConflictFlow {
   async function overwrite(): Promise<void> {
     if (handedOver()) return
     try {
+      // Access first, from the click that chose Overwrite (a prompt, or where it crashed the save picker, which
+      // empties the file: `discardExternal`, since replacing the external change is what was chosen). Not granted is
+      // the lapsed-permission case below.
+      if (session.handle) {
+        const copyBytes = async (): Promise<Uint8Array> => (await buildSnapshot(store, deps.getPassword())).bytes
+        if ((await requestWriteAccess(session, { copyBytes, discardExternal: true })) === 'denied') {
+          throw new DOMException('write permission not granted', 'NotAllowedError')
+        }
+      }
       // An edit landing while the write is in flight is not in the bytes just
       // written; clearing `dirty` for it would drop it from every later save.
       const snapshot = await buildSnapshot(store, deps.getPassword())
@@ -173,15 +182,11 @@ export function createConflictFlow(deps: ConflictFlowDeps): ConflictFlow {
     } catch (e) {
       console.error(e)
       if (e instanceof DOMException && e.name === 'NotAllowedError') {
-        // Same lapsed-permission case file-snapshot.ts's writeNow()
-        // handles for a normal write — reached here instead because the
-        // write that hit it was this "Overwrite" retry. Reuses the same
-        // recovery, resolveGrants(): if the file is still externally
-        // different once permission's fixed, the retried (non-forced)
-        // save surfaces the conflict modal again rather than silently
-        // forcing this "Overwrite" choice through a permission
-        // side-channel — the user re-confirms instead of it happening
-        // unattended.
+        // Access refused, or lost again before the write. Same recovery as
+        // file-snapshot.ts's writeNow() for a normal write: resolveGrants().
+        // If the file is still externally different by then, the conflict
+        // modal comes back rather than this "Overwrite" going through
+        // unattended: the user re-confirms.
         deps.snapshot?.fileWriteFailed('permission')
         // Keyed like file-health-toasts.ts's own toast, so the next successful write dismisses it.
         toast(t(locale(), 'save_permission_toast'), { kind: 'warn',

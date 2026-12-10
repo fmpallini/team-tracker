@@ -23,7 +23,7 @@
 import type { Store } from './store'
 import type { Prefs } from './types'
 import type { LivePersister } from './live-persist'
-import { writeFile, downloadFallback, requestWriteAccess, ExternalChangeError, type FileSession } from './fs'
+import { writeFile, downloadFallback, requestWriteAccess, ExternalChangeError, type FileSession, type WriteAccess } from './fs'
 import { buildSnapshot, commitSnapshot, contentFingerprint, type Snapshot } from './snapshot'
 
 export type WriteReason = 'open' | 'close' | 'timer' | 'export'
@@ -253,14 +253,28 @@ export function createFileSnapshot(deps: FileSnapshotDeps): FileSnapshot {
   }
 
   async function resolveGrants(): Promise<boolean> {
-    const handle = session.handle
-    if (!handle) return false
+    if (!session.handle) return false
+    let access: WriteAccess
     try {
-      // Re-prompting a downgraded grant needs the user activation of the click that got us here.
-      if (!(await requestWriteAccess(handle))) return false
+      // Re-prompting a downgraded grant needs the user activation of the click that got us here. The copy is for
+      // another file picked in the save picker (see requestWriteAccess): the document as it is now.
+      access = await requestWriteAccess(session, { copyBytes: async () => (await buildSnapshot(store, deps.getPassword())).bytes })
     } catch (e) {
+      if (e instanceof ExternalChangeError) {
+        // The save picker would have emptied an edit made elsewhere: the conflict modal decides first.
+        setStatus('error', 'conflict')
+        if (!deps.isConflictOpen?.()) deps.onExternalChange()
+        return false
+      }
       console.error(e)
       return false
+    }
+    if (access === 'denied') return false
+    if (access === 'rewrite') {
+      // The file is empty now: whatever the document is, it is ahead of it. Dirty, so that a write failing here is
+      // retried by the timer and by Lock/Close like any other, instead of being skipped as "nothing changed".
+      fileFingerprint = Promise.resolve(null)
+      store.markDirty()
     }
     if (status === 'permission') setStatus('idle')
     await writeNow('timer')

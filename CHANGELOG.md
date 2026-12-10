@@ -4,6 +4,11 @@ All notable changes to Team Tracker are documented here, written for people usin
 
 See [CLAUDE.md](CLAUDE.md#changelog) for how and when to update this file.
 
+## [4.1.2] - 2026-12-09
+
+### Fixed
+- Where the browser's permission prompt had crashed it, "Grant access…" could never restore writing the file. It now opens the save dialog: pick the same file and confirm replacing it.
+
 ## [4.1.1] - 2026-12-09
 
 ### Changed
