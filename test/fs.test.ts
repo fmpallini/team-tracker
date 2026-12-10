@@ -448,41 +448,138 @@ describe('the permission prompt, watched, and the picker where it crashed the br
   })
 
   describe('requestWriteAccess ("Grant access…" mid-session)', () => {
+    const copyBytes = vi.fn(async () => new Uint8Array([5, 5]))
+    beforeEach(() => { copyBytes.mockClear() })
+
     type WriteHandle = FileSystemFileHandle & { queryPermission: ReturnType<typeof vi.fn>; requestPermission: ReturnType<typeof vi.fn> }
     const writeHandle = (state: PermissionState, request: PermissionState = 'granted'): WriteHandle => ({
+      name: 'x.tmv',
       queryPermission: vi.fn(async () => state),
       requestPermission: vi.fn(async () => request),
       isSameEntry: vi.fn(async () => false),
     }) as unknown as WriteHandle
+    const sessionOf = (handle: FileSystemFileHandle): FileSession => ({ handle, name: 'x.tmv', lastModified: 1 })
 
-    test('already granted: true without asking', async () => {
+    test('already granted: granted without asking', async () => {
       const handle = writeHandle('granted')
-      expect(await requestWriteAccess(handle)).toBe(true)
+      expect(await requestWriteAccess(sessionOf(handle), { copyBytes })).toBe('granted')
       expect(handle.requestPermission).not.toHaveBeenCalled()
     })
 
     test('otherwise the watched prompt decides', async () => {
-      expect(await requestWriteAccess(writeHandle('prompt', 'granted'))).toBe(true)
-      expect(await requestWriteAccess(writeHandle('prompt', 'denied'))).toBe(false)
+      expect(await requestWriteAccess(sessionOf(writeHandle('prompt', 'granted')), { copyBytes })).toBe('granted')
+      expect(await requestWriteAccess(sessionOf(writeHandle('prompt', 'denied')), { copyBytes })).toBe('denied')
       expect(probeMocks.armPromptProbe).toHaveBeenCalledTimes(2)
     })
 
-    test('where the prompt crashed: picking that same file restores the grant, which follows the file', async () => {
-      probeMocks.promptCrashHere.mockResolvedValue(crashed)
-      const handle = writeHandle('prompt')
-      handle.queryPermission.mockResolvedValueOnce('prompt').mockResolvedValueOnce('granted')
-      picker.mockResolvedValue([{ isSameEntry: vi.fn(async (other: unknown) => other === handle) }])
-      expect(await requestWriteAccess(handle)).toBe(true)
-      expect(handle.requestPermission).not.toHaveBeenCalled()
-      expect(picker).toHaveBeenCalledWith(expect.objectContaining({ startIn: handle, mode: 'readwrite' }))
-    })
+    describe('where the prompt crashed: the save picker, the only picker that grants writing a file', () => {
+      /**
+       * Chromium's rules, as its permission context has them: one grant per path, shared by every handle to it; a
+       * file the open picker hands back gets no write grant (only directory pickers ask for one); the save picker
+       * grants writing and empties the file it was pointed at.
+       */
+      function disk(initial: Uint8Array) {
+        const files = new Map<string, { bytes: Uint8Array; mtime: number; write: PermissionState }>()
+        files.set('x.tmv', { bytes: initial, mtime: 1000, write: 'prompt' })
+        const handleTo = (path: string): FileSystemFileHandle => ({
+          name: path,
+          async getFile() { const f = files.get(path)!; return { lastModified: f.mtime, size: f.bytes.length, async arrayBuffer() { return f.bytes.slice().buffer } } },
+          async createWritable() {
+            const f = files.get(path)!
+            if (f.write !== 'granted') throw new DOMException('no', 'NotAllowedError')
+            return { async write(b: Uint8Array) { f.bytes = b }, async close() { f.mtime += 1000 } }
+          },
+          async queryPermission(d?: { mode?: string }) { return d?.mode === 'readwrite' ? files.get(path)!.write : 'granted' },
+          requestPermission: vi.fn(),
+          async isSameEntry(other: FileSystemFileHandle) { return other.name === path },
+        }) as unknown as FileSystemFileHandle
+        let pickName: string | undefined
+        const savePicker = vi.fn(async (o?: SaveFilePickerOptions) => {
+          const path = pickName ?? o!.suggestedName!
+          const f = files.get(path)
+          if (f) { f.bytes = new Uint8Array(); f.mtime += 1; f.write = 'granted' } else files.set(path, { bytes: new Uint8Array(), mtime: 1, write: 'granted' })
+          return handleTo(path)
+        })
+        window.showSaveFilePicker = savePicker
+        return {
+          handle: handleTo('x.tmv'),
+          savePicker,
+          file: (path = 'x.tmv') => files.get(path),
+          pick: (name: string) => { pickName = name },
+          addFile: (path: string, bytes: Uint8Array) => files.set(path, { bytes, mtime: 1, write: 'prompt' }),
+          changeExternally: (b: Uint8Array) => { const f = files.get('x.tmv')!; f.bytes = b; f.mtime += 5000 },
+        }
+      }
+      /** A session that last read `bytes` from the file. */
+      async function opened(d: ReturnType<typeof disk>): Promise<FileSession> {
+        const s: FileSession = { handle: d.handle, name: 'x.tmv', lastModified: 0 }
+        await readCurrent(s)
+        return s
+      }
+      beforeEach(() => { probeMocks.promptCrashHere.mockResolvedValue(crashed) })
 
-    test('where the prompt crashed: another file picked, or the picker cancelled, grants nothing', async () => {
-      probeMocks.promptCrashHere.mockResolvedValue(crashed)
-      picker.mockResolvedValueOnce([{ isSameEntry: vi.fn(async () => false) }])
-      expect(await requestWriteAccess(writeHandle('prompt'))).toBe(false)
-      picker.mockRejectedValueOnce(new DOMException('cancelled', 'AbortError'))
-      expect(await requestWriteAccess(writeHandle('prompt'))).toBe(false)
+      test('picking the same file grants writing it; the file left empty must be written whole', async () => {
+        const d = disk(new Uint8Array([1, 2, 3]))
+        const s = await opened(d)
+        expect(await requestWriteAccess(s, { copyBytes })).toBe('rewrite')
+        expect(d.savePicker).toHaveBeenCalledWith(expect.objectContaining({ startIn: d.handle, suggestedName: 'x.tmv' }))
+        expect(picker).not.toHaveBeenCalled()
+        expect(d.handle.requestPermission).not.toHaveBeenCalled()
+        // The emptied file is what the session now knows: the write that follows is not taken for an external change.
+        await writeFile(s, new Uint8Array([9]))
+        expect(d.file()!.bytes).toEqual(new Uint8Array([9]))
+        expect(copyBytes).not.toHaveBeenCalled()
+      })
+
+      test('a file changed outside since it was read is not emptied: the conflict comes first', async () => {
+        const d = disk(new Uint8Array([1, 2, 3]))
+        const s = await opened(d)
+        d.changeExternally(new Uint8Array([4, 4]))
+        await expect(requestWriteAccess(s, { copyBytes })).rejects.toBeInstanceOf(ExternalChangeError)
+        expect(d.savePicker).not.toHaveBeenCalled()
+        expect(d.file()!.bytes).toEqual(new Uint8Array([4, 4]))
+      })
+
+      test('a file only touched (same content, newer mtime) is not a conflict', async () => {
+        const d = disk(new Uint8Array([1, 2, 3]))
+        const s = await opened(d)
+        d.changeExternally(new Uint8Array([1, 2, 3]))
+        expect(await requestWriteAccess(s, { copyBytes })).toBe('rewrite')
+      })
+
+      test('discardExternal (the conflict modal\'s Overwrite) goes ahead over an external change', async () => {
+        const d = disk(new Uint8Array([1, 2, 3]))
+        const s = await opened(d)
+        d.changeExternally(new Uint8Array([4, 4]))
+        expect(await requestWriteAccess(s, { copyBytes, discardExternal: true })).toBe('rewrite')
+      })
+
+      test('another file picked gets a copy of the document instead of staying empty; the open file is not granted', async () => {
+        const d = disk(new Uint8Array([1, 2, 3]))
+        d.addFile('other.tmv', new Uint8Array([8]))
+        const s = await opened(d)
+        d.pick('other.tmv')
+        expect(await requestWriteAccess(s, { copyBytes })).toBe('denied')
+        expect(d.file('other.tmv')!.bytes).toEqual(new Uint8Array([5, 5]))
+        expect(d.file()!.bytes).toEqual(new Uint8Array([1, 2, 3]))
+        expect(s.handle).toBe(d.handle)
+      })
+
+      test('the picker cancelled grants nothing and empties nothing', async () => {
+        const d = disk(new Uint8Array([1, 2, 3]))
+        const s = await opened(d)
+        d.savePicker.mockRejectedValueOnce(new DOMException('cancelled', 'AbortError'))
+        expect(await requestWriteAccess(s, { copyBytes })).toBe('denied')
+        expect(d.file()!.bytes).toEqual(new Uint8Array([1, 2, 3]))
+      })
+
+      test('without read access the file cannot be checked first, so the picker is not opened', async () => {
+        const d = disk(new Uint8Array([1, 2, 3]))
+        const s = await opened(d)
+        ;(d.handle as unknown as { queryPermission: unknown }).queryPermission = async () => 'prompt'
+        expect(await requestWriteAccess(s, { copyBytes })).toBe('denied')
+        expect(d.savePicker).not.toHaveBeenCalled()
+      })
     })
   })
 })

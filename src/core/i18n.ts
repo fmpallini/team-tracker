@@ -78,7 +78,7 @@ const pt = {
   start_auto_load_needs_grant: 'Para abrir sozinho, escolha “Permitir em todas as visitas” quando o navegador pedir acesso ao arquivo.',
   start_open_launched_repick: 'Abrir “{name}” no Team Tracker? Em seguida a janela de seleção abrirá na pasta dele — escolha o arquivo de novo.',
   start_prompt_crash_note:
-    'Da última vez, o navegador fechou sozinho ao pedir acesso ao arquivo (falha do {browser}). Por isso, Reabrir último agora abre a janela de seleção na pasta do arquivo — é só escolhê-lo. O pedido normal volta na próxima versão do navegador.',
+    'Da última vez, o navegador fechou sozinho ao pedir acesso ao arquivo (falha do {browser}). Por isso, Reabrir último agora abre a janela de seleção na pasta do arquivo — é só escolhê-lo. Para gravá-lo, Conceder acesso… abre a janela de salvar: escolha o mesmo arquivo e confirme substituí-lo. O pedido normal volta na próxima versão do navegador.',
   start_opening: 'Abrindo {name}…',
   promo_card_title_install: 'Instale como aplicativo',
   promo_card_title_hosted: 'Experimente a versão instalável',
@@ -903,7 +903,7 @@ const en: Record<MsgKey, string> = {
   start_auto_load_needs_grant: 'To open on its own, choose “Allow on every visit” when the browser asks for access to the file.',
   start_open_launched_repick: 'Open “{name}” in Team Tracker? The file picker will then open in its folder — select the file again.',
   start_prompt_crash_note:
-    'Last time, the browser closed by itself while asking for access to the file (a fault in {browser}). So Reopen last now opens the file picker in the file’s folder — just select it. The normal prompt returns with the browser’s next version.',
+    'Last time, the browser closed by itself while asking for access to the file (a fault in {browser}). So Reopen last now opens the file picker in the file’s folder — just select it. To write it, Grant access… opens the save dialog: pick the same file and confirm replacing it. The normal prompt returns with the browser’s next version.',
   start_opening: 'Opening {name}…',
   promo_card_title_install: 'Install as an app',
   promo_card_title_hosted: 'Try the installable version',

@@ -92,12 +92,11 @@ export async function pickOpen(startIn?: FileSystemHandle): Promise<{ session: F
   try {
     const [handle] = await window.showOpenFilePicker({
       ...(startIn ? { startIn } : {}),
-      // A bare showOpenFilePicker() grant is read-only, so the first save then
-      // has to upgrade `readwrite` from 'prompt' — and off a no-activation
-      // trigger (the auto-save interval) that upgrade can't prompt and fails
-      // with an opaque error. Asking for 'readwrite' here spends the picker's
-      // own user gesture on the full grant, matching what `openFromHandle`
-      // does for the reopen/relaunch path.
+      // The spec's way to ask for writing up front. Chromium does not honour it
+      // for a file picker yet (crbug.com/40276567: only directory pickers ask
+      // for write), so the file opens readable only unless a grant is already
+      // held; the first write then lands on "Grant access…"
+      // (`requestWriteAccess`). Kept for browsers that do honour it.
       mode: 'readwrite',
       // Chromium expands a registered MIME type like application/octet-stream
       // into every OS-associated extension for that type, so the picker's
@@ -150,7 +149,9 @@ export async function pickCreate(suggestedName: string): Promise<FileSession | n
  * 158, in a plain tab as well as the installed app). The prompt is watched by
  * permission-probe.ts; once it has crashed this browser at this major version,
  * the file picker opens in the file's folder instead (it has never crashed), and
- * whatever file the user picks there opens — null when they cancel.
+ * whatever file the user picks there opens — null when they cancel. It opens
+ * readable only (see `pickOpen`): writing it is granted later, by
+ * `requestWriteAccess`'s save picker.
  */
 export async function openFromHandle(
   handle: FileSystemFileHandle,
@@ -221,22 +222,56 @@ async function askReadWrite(handle: FileSystemHandle): Promise<PermissionState> 
 }
 
 /**
- * Read-write access to the open file again, after the browser dropped it mid-session ("Grant access…"). Needs the
- * click that got here. Where the prompt has crashed this browser (permission-probe.ts), the picker opens in the file's
- * folder instead: the grant follows the file, so picking that same file restores it; another file grants nothing.
+ * What "Grant access…" got. `rewrite`: access is held, but through the save picker, which leaves the file it is pointed
+ * at empty: the whole document has to be written to it again, edited or not.
  */
-export async function requestWriteAccess(handle: FileSystemFileHandle): Promise<boolean> {
-  if ((await handle.queryPermission({ mode: 'readwrite' })) === 'granted') return true
-  if (!(await promptCrashHere())) return (await askReadWrite(handle)) === 'granted'
-  let picked: FileSystemFileHandle | undefined
+export type WriteAccess = 'granted' | 'rewrite' | 'denied'
+
+/**
+ * Read-write access to the open file again, after the browser dropped it mid-session ("Grant access…"). Needs the
+ * click that got here.
+ *
+ * Where the prompt has crashed this browser (permission-probe.ts), only a picker can grant it, and only the SAVE
+ * picker: in Chromium the open picker grants a file read access alone, `mode: 'readwrite'` or not (only a directory
+ * picker asks for write), while the save picker grants writing the file it is pointed at, held by every handle to that
+ * path. It also empties that file when the user picks it. So:
+ * - Before it opens, the file must still hold what this session last read or wrote: anything else (an edit from
+ *   another device) would be wiped. That is an `ExternalChangeError` for the conflict modal, unless `discardExternal`
+ *   (the modal's own Overwrite, which means to replace it). Without read access that cannot be checked: `denied`.
+ *   An external edit landing while the picker is open is lost; nothing can see it coming.
+ * - The same file picked: the session takes the picked handle and what the picker left as what it last read, so the
+ *   write that follows is not taken for an external change. `rewrite`.
+ * - Another file picked: the user replaced it, or named a new one, in a save dialog; left empty it would be a broken
+ *   .tmv, so it gets a copy of the document (`copyBytes`). The open file is still not granted: `denied`.
+ */
+export async function requestWriteAccess(
+  session: FileSession,
+  opts: { copyBytes(): Promise<Uint8Array>; discardExternal?: boolean }
+): Promise<WriteAccess> {
+  const handle = session.handle
+  if (!handle) return 'denied'
+  if ((await handle.queryPermission({ mode: 'readwrite' })) === 'granted') return 'granted'
+  if (!(await promptCrashHere())) return (await askReadWrite(handle)) === 'granted' ? 'granted' : 'denied'
+  if (!opts.discardExternal) {
+    if ((await handle.queryPermission({ mode: 'read' })) !== 'granted') return 'denied'
+    const file = await handle.getFile()
+    if (file.lastModified !== session.lastModified && !(await contentMatchesBaseline(session, file))) throw new ExternalChangeError()
+  }
+  let picked: FileSystemFileHandle
   try {
-    ;[picked] = await window.showOpenFilePicker({ startIn: handle, mode: 'readwrite', types: TMV_TYPES })
+    picked = await window.showSaveFilePicker({ startIn: handle, suggestedName: handle.name, types: TMV_TYPES })
   } catch (e) {
-    if (isAbortError(e)) return false
+    if (isAbortError(e)) return 'denied'
     throw e
   }
-  if (!picked || !(await picked.isSameEntry(handle))) return false
-  return (await handle.queryPermission({ mode: 'readwrite' })) === 'granted'
+  if (!(await picked.isSameEntry(handle))) {
+    await writeBytes(picked, await opts.copyBytes())
+    return 'denied'
+  }
+  session.handle = picked
+  await readCurrent(session)
+  await rememberHandle(picked)
+  return 'rewrite'
 }
 
 export async function reopenLast(): Promise<{ session: FileSession; bytes: Uint8Array } | null> {
@@ -268,9 +303,8 @@ export async function sameEntry(a: FileSession, b: FileSession): Promise<boolean
 }
 
 /**
- * A `showOpenFilePicker()` handle carries only a read grant until `pickOpen`'s
- * `mode: 'readwrite'` kicks in, and a persisted handle can have had its grant
- * lapse mid-session. `createWritable()` in that state throws an opaque
+ * A `showOpenFilePicker()` handle can carry only a read grant (see `pickOpen`),
+ * and a persisted handle can have had its grant lapse mid-session. `createWritable()` in that state throws an opaque
  * `NotAllowedError` — and off a no-activation trigger (the auto-save interval)
  * Chromium can surface it as an even less specific failure that
  * file-snapshot.ts can't tell apart from a generic write error, so it
@@ -354,14 +388,19 @@ export async function pickSaveJson(suggestedName: string, bytes: Uint8Array): Pr
       suggestedName,
       types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }],
     })
-    const writable = await handle.createWritable()
-    await writable.write(bytes as BufferSource)
-    await writable.close()
+    await writeBytes(handle, bytes)
     return true
   } catch (e) {
     if (isAbortError(e)) return false
     throw e
   }
+}
+
+/** The whole of `bytes` into `handle`'s file: no session, no external-change check. */
+async function writeBytes(handle: FileSystemFileHandle, bytes: Uint8Array): Promise<void> {
+  const writable = await handle.createWritable()
+  await writable.write(bytes as BufferSource)
+  await writable.close()
 }
 
 export function downloadFallback(name: string, bytes: Uint8Array): void {

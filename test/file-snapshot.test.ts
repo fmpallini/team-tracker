@@ -13,7 +13,7 @@ const fsMocks = vi.hoisted(() => {
     writeFile: vi.fn(async (_s: unknown, _b: Uint8Array) => {}),
     downloadFallback: vi.fn(),
     // The asking itself (prompt, or picker where the prompt crashed) is fs.ts's, covered by fs.test.ts.
-    requestWriteAccess: vi.fn(async (_h: FileSystemFileHandle) => true),
+    requestWriteAccess: vi.fn(async (_s: unknown, _o: { copyBytes(): Promise<Uint8Array>; discardExternal?: boolean }): Promise<'granted' | 'rewrite' | 'denied'> => 'granted'),
   }
 })
 vi.mock('../src/core/fs', () => fsMocks)
@@ -55,7 +55,7 @@ beforeEach(() => {
   clock = 1_000_000
   fsMocks.writeFile.mockReset().mockImplementation(async () => {})
   fsMocks.downloadFallback.mockReset()
-  fsMocks.requestWriteAccess.mockReset().mockImplementation(async () => true)
+  fsMocks.requestWriteAccess.mockReset().mockImplementation(async () => 'granted')
 })
 
 describe('a write the file does not need is skipped', () => {
@@ -264,14 +264,15 @@ describe('failures', () => {
 
   test('a lapsed permission shows as such; re-granting clears it and writes what was waiting', async () => {
     const handle = {} as unknown as FileSystemFileHandle
-    fsMocks.requestWriteAccess.mockResolvedValueOnce(true)
-    const { store, snap } = rig({ session: { handle, name: 'f.tmv', lastModified: 1 } })
+    fsMocks.requestWriteAccess.mockResolvedValueOnce('granted')
+    const session = { handle, name: 'f.tmv', lastModified: 1 }
+    const { store, snap } = rig({ session })
     fsMocks.writeFile.mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
     expect(await snap.writeNow('timer')).toEqual({ ok: false, reason: 'permission' })
     expect(snap.health()).toEqual({ kind: 'permission' })
 
     expect(await snap.resolveGrants()).toBe(true)
-    expect(fsMocks.requestWriteAccess).toHaveBeenCalledWith(handle)
+    expect(fsMocks.requestWriteAccess).toHaveBeenCalledWith(session, expect.objectContaining({ copyBytes: expect.any(Function) }))
     expect(snap.health().kind).toBe('ok')
     expect(store.dirty).toBe(false)
     expect(fsMocks.writeFile).toHaveBeenCalledTimes(2)
@@ -279,12 +280,51 @@ describe('failures', () => {
 
   test('resolveGrants reports false when the user declines, and the health stays on permission', async () => {
     const handle = {} as unknown as FileSystemFileHandle
-    fsMocks.requestWriteAccess.mockResolvedValueOnce(false)
+    fsMocks.requestWriteAccess.mockResolvedValueOnce('denied')
     const { snap } = rig({ session: { handle, name: 'f.tmv', lastModified: 1 } })
     fsMocks.writeFile.mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
     await snap.writeNow('timer')
     expect(await snap.resolveGrants()).toBe(false)
     expect(snap.health()).toEqual({ kind: 'permission' })
+  })
+
+  test('a grant that emptied the file (the save picker) writes the document even when nothing was edited', async () => {
+    fsMocks.requestWriteAccess.mockResolvedValueOnce('rewrite')
+    const { store, snap } = rig({ dirty: false, fileMatchesDoc: true })
+    expect(await snap.resolveGrants()).toBe(true)
+    expect(fsMocks.writeFile).toHaveBeenCalledTimes(1)
+    expect(store.dirty).toBe(false)
+  })
+
+  test('an emptied file whose write then fails stays owed: the next timer writes it, clean document or not', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    fsMocks.requestWriteAccess.mockResolvedValueOnce('rewrite')
+    const { store, snap } = rig({ dirty: false, fileMatchesDoc: true })
+    fsMocks.writeFile.mockRejectedValueOnce(new Error('disk full'))
+    await snap.resolveGrants()
+    expect(store.dirty).toBe(true)
+    expect(await snap.writeNow('timer')).toEqual({ ok: true })
+    expect(fsMocks.writeFile).toHaveBeenCalledTimes(2)
+    spy.mockRestore()
+  })
+
+  test('the copy for another file picked is the document as it is now', async () => {
+    const { snap } = rig()
+    await snap.resolveGrants()
+    const { copyBytes } = fsMocks.requestWriteAccess.mock.calls[0]![1]
+    const bytes = await copyBytes()
+    expect(parsePlainWithVersion(bytes)).not.toBeNull()
+  })
+
+  test('a file changed outside before the grant was asked: the conflict modal, not the grant', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    fsMocks.requestWriteAccess.mockRejectedValueOnce(new fsMocks.ExternalChangeError())
+    const { snap, onExternalChange } = rig()
+    expect(await snap.resolveGrants()).toBe(false)
+    expect(onExternalChange).toHaveBeenCalledTimes(1)
+    expect(snap.health()).toEqual({ kind: 'error', message: 'conflict' })
+    expect(fsMocks.writeFile).not.toHaveBeenCalled()
+    spy.mockRestore()
   })
 
   test('an external change opens the conflict handler once, not again while it is up', async () => {
