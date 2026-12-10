@@ -117,7 +117,7 @@ test('the app name button keeps its chevron affordance across a locale switch', 
 describe('tabs', () => {
   test('one tab per module family, Global first, in a vertical tablist', () => {
     showHelp('en-US')
-    expect(tabButtons().map((b) => b.textContent)).toEqual(['Global', 'Editor', 'Daily notes', 'People', '1:1', 'Tasks', 'Milestones', 'Risks'])
+    expect(tabButtons().map((b) => b.textContent)).toEqual(['Global', 'Editor', 'Daily notes', 'People', 'Person notes', 'Tasks', 'Milestones', 'Risks'])
     expect(document.querySelector('[role="tablist"]')!.getAttribute('aria-orientation')).toBe('vertical')
     expect(document.querySelector('[role="tabpanel"]')).not.toBeNull()
   })
@@ -144,7 +144,7 @@ describe('tabs', () => {
 
   test('every module kind maps to a tab, and an empty pane to Global', () => {
     const expected: Record<string, HelpTab> = {
-      daily: 'notes', general: 'editor', person: 'oneOnOne', stakeholders: 'people', members: 'people',
+      daily: 'notes', general: 'editor', person: 'person', stakeholders: 'people', members: 'people',
       actions: 'tasks', milestones: 'milestones', risks: 'risks',
     }
     for (const [kind, tab] of Object.entries(expected)) {
@@ -414,7 +414,7 @@ describe('module tabs', () => {
   })
 
   test('Ctrl+Z is documented on the Global tab only, never as a list row', () => {
-    for (const tab of ['notes', 'people', 'oneOnOne', 'tasks', 'milestones', 'risks'] as HelpTab[]) {
+    for (const tab of ['notes', 'people', 'person', 'tasks', 'milestones', 'risks'] as HelpTab[]) {
       showHelp('en-US', { tab })
       expect(codes()).not.toContain('Ctrl+Z')
       document.body.innerHTML = ''
@@ -431,9 +431,20 @@ describe('module tabs', () => {
     expect(headings()).not.toContain('Date fields')
   })
 
-  test('the 1:1 tab documents Alt+O, carry-over, cadence, due dates and the template, in both locales', () => {
-    showHelp('en-US', { tab: 'oneOnOne' })
-    expect(headings()).toEqual(['New 1:1', 'Carry-over', 'Cadence', 'When a 1:1 is due', 'Template', 'Notes list', 'Several notes', 'Breadcrumb'])
+  test('the Person notes tab leads with the 1:1s on Main (Alt+O, template, carry-over, cadence, due dates), then the notes, in both locales', () => {
+    showHelp('en-US', { tab: 'person' })
+    const groups = Array.from(document.querySelectorAll('.tt-help-group')).map((g) => ({
+      title: g.querySelector('.tt-help-group-heading')!.textContent,
+      sections: Array.from(g.querySelectorAll('.tt-help-heading')).map((h) => h.textContent),
+    }))
+    expect(groups).toEqual([
+      { title: '1:1s (Main note)', sections: ['New 1:1', 'Template', 'Carry-over', 'Cadence', 'When a 1:1 is due'] },
+      { title: 'Notes and folders', sections: ['Notes list', 'Several notes', 'Breadcrumb'] },
+    ])
+    // Alt+O works only on Main: said on its own row now, not inside the shared several-notes text.
+    expect(dicts['en-US'].help_one_on_one_new).toContain('only on Main')
+    expect(dicts['en-US'].help_notes_multi_text).not.toContain('Alt+O')
+    expect(dicts['pt-BR'].help_notes_multi_text).not.toContain('Alt+O')
     expect(codes()).toContain('Alt+O')
     const text = panelText()
     expect(text).toContain('↪')
@@ -441,13 +452,13 @@ describe('module tabs', () => {
     expect(text).toContain('Last 1:1')
     expect(text).toContain('Preferences → Templates')
     document.body.innerHTML = ''
-    showHelp('pt-BR', { tab: 'oneOnOne' })
+    showHelp('pt-BR', { tab: 'person' })
     expect(panelText()).toContain('Novo 1:1'); expect(panelText()).not.toContain('Nova 1:1')
   })
 
-  test('F1 on a person page opens the 1:1 tab, whose link leads to the Editor tab; People links to 1:1 and plain editors keep Alt+O out', () => {
+  test('F1 on a person page opens the Person notes tab, whose link leads to the Editor tab; People links to it and plain editors keep Alt+O out', () => {
     showHelp('en-US', { pane: 'person' })
-    expect(activeTab().textContent).toBe('1:1' + 'pane')
+    expect(activeTab().textContent).toBe('Person notes' + 'pane')
     const link = Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-prefs-content button')).find((b) => b.textContent!.includes('Editor tab'))!
     link.click()
     expect(activeTab().textContent).toBe('Editor')
@@ -455,8 +466,8 @@ describe('module tabs', () => {
     expect(codes()).not.toContain('Alt+O')
     document.body.innerHTML = ''
     showHelp('en-US', { tab: 'people' })
-    Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-prefs-content button')).find((b) => b.textContent!.includes('1:1 tab'))!.click()
-    expect(activeTab().textContent).toBe('1:1')
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-prefs-content button')).find((b) => b.textContent!.includes('Person notes tab'))!.click()
+    expect(activeTab().textContent).toBe('Person notes')
   })
 
   test('Tasks name the board move chord, Risks the risk move, Milestones neither', () => {
@@ -503,8 +514,8 @@ describe('notes list', () => {
       expect(dicts['en-US']).toHaveProperty(k)
       expect(dicts['pt-BR']).toHaveProperty(k)
     }
-    // The Editor tab (team notes) and the 1:1 tab (a person's notes) both carry the list's keys.
-    for (const tab of ['editor', 'oneOnOne'] as HelpTab[]) {
+    // The Editor tab (team notes) and the Person notes tab both carry the list's keys.
+    for (const tab of ['editor', 'person'] as HelpTab[]) {
       for (const locale of ['en-US', 'pt-BR'] as Locale[]) {
         showHelp(locale, { tab })
         for (const k of keys) expect(panelText()).toContain(dicts[locale][k as keyof typeof dicts[typeof locale]])
@@ -538,7 +549,7 @@ describe('notes list', () => {
       expect(d.help_notes_list_menu).toContain(d.notes_new_subfolder_here)
       expect(d.help_notes_multi_text).toContain(d.notes_new_subfolder_here)
       expect(d.help_notes_list_nest).not.toMatch(/team|time/)
-      // The People tab points at the 1:1 tab, where a person's notes (and their list) now live too.
+      // The People tab points at the Person notes tab, where the 1:1s and a person's notes (and their list) live.
       expect(d.help_people_one_on_one_link).toContain(locale === 'en-US' ? 'notes' : 'notas')
     }
   })
@@ -563,7 +574,7 @@ describe('notes list', () => {
       // One text for Alt+C wherever it is listed: it names both columns it folds.
       expect(d.help_global_calendar_toggle).toContain(locale === 'en-US' ? 'calendar' : 'calendário')
       expect(d.help_global_calendar_toggle).toContain(locale === 'en-US' ? 'notes list' : 'lista de notas')
-      for (const tab of ['editor', 'oneOnOne'] as HelpTab[]) {
+      for (const tab of ['editor', 'person'] as HelpTab[]) {
         showHelp(locale, { tab })
         expect(rowText('Alt+C')).toContain(d.help_global_calendar_toggle)
         expect(rowText('Alt+N')).toMatch(locale === 'en-US' ? /\bnote\b/ : /\bnota\b/)
@@ -578,7 +589,7 @@ describe('notes list', () => {
   })
 
   test('the people tab points at the notes: Main holds the 1:1s', () => {
-    showHelp('en-US', { tab: 'oneOnOne' })
+    showHelp('en-US', { tab: 'person' })
     expect(panelText()).toContain('Main')
     expect(panelText()).toContain('Alt+O')
   })
