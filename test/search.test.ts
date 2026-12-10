@@ -1,4 +1,4 @@
-import { searchDocument, normalize, teamRefCandidates, createSearchIndex } from '../src/core/search'
+import { searchDocument, normalize, queryTerms, teamRefCandidates, createSearchIndex } from '../src/core/search'
 import { createEmptyDocument } from '../src/core/document'
 import type { Doc, Team } from '../src/core/types'
 
@@ -157,6 +157,52 @@ test('ranking: terms clustered together outrank the same terms scattered apart',
   )
   const r = searchDocument(d, 'fix budget', null)
   expect(r.map((x) => x.teamName)).toEqual(['Clustered', 'Scattered'])
+})
+
+test('quotes around words are stripped; apostrophes inside a word are kept', () => {
+  expect(queryTerms('"rollout plan"')).toEqual(['rollout', 'plan'])
+  expect(queryTerms("'Ana'  “Reunião” « x »")).toEqual(['ana', 'reuniao', 'x'])
+  expect(queryTerms("d'água O'Brien teams'")).toEqual(["d'agua", "o'brien", 'teams'])
+  expect(queryTerms(' " \' ')).toEqual([])
+})
+
+test('a quoted query finds the words it quotes', () => {
+  const d = createEmptyDocument('en-US')
+  d.teams.push(teamWithNote('t1', 'Alpha', 'the rollout plan for Q3'), teamWithNote('t2', 'Beta', "met d'Artagnan"))
+  expect(searchDocument(d, '"rollout plan"', null).map((x) => x.teamName)).toEqual(['Alpha'])
+  expect(searchDocument(d, "'rollout'", null).map((x) => x.teamName)).toEqual(['Alpha'])
+  expect(searchDocument(d, "d'artagnan", null).map((x) => x.teamName)).toEqual(['Beta'])
+})
+
+test('ranking: a match at the start of a word outranks an earlier one inside a word', () => {
+  const d = createEmptyDocument('pt-BR')
+  d.teams.push(
+    teamWithNote('inside', 'Inside', 'Nesta semana a Mariana revisou o plano'),
+    teamWithNote('word', 'Word', 'Depois de tudo isso, conversa longa com Ana sobre o plano'),
+  )
+  expect(searchDocument(d, 'ana', null).map((x) => x.teamName)).toEqual(['Word', 'Inside'])
+  expect(searchDocument(d, 'ana plano', null).map((x) => x.teamName)).toEqual(['Word', 'Inside'])
+})
+
+test('ranking: a word-start match elsewhere in the note wins over an inside-word one earlier', () => {
+  const d = createEmptyDocument('en-US')
+  d.teams.push(teamWithNote('t1', 'Alpha', 'banana bread, then later we met Ana'))
+  const [hit] = searchDocument(d, 'ana', null)
+  // The snippet is anchored at the word match, so a long prefix would be cut.
+  expect(hit!.snippet).toContain('Ana')
+})
+
+test('ranking: terms are scored by their closest occurrences, not their first ones', () => {
+  const d = createEmptyDocument('en-US')
+  const filler = 'unrelated words '.repeat(10)
+  d.teams.push(
+    teamWithNote('apart', 'Apart', `alice owns it. ${filler} the rollout is next`),
+    // "alice" appears early and far from "rollout", but also right beside it later.
+    teamWithNote('close', 'Close', `alice wrote this. ${filler} then alice rollout began`),
+  )
+  const r = searchDocument(d, 'alice rollout', null)
+  expect(r.map((x) => x.teamName)).toEqual(['Close', 'Apart'])
+  expect(r[0]!.snippet).toContain('alice rollout')
 })
 
 test('ranking: equal-score hits keep their original insertion order (stable sort)', () => {

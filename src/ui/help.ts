@@ -16,11 +16,11 @@ import { icon, type IconName } from './icons'
 import { showModal, type ModalHandle } from './modal'
 import { createTabRail } from './tab-rail'
 
-export type HelpTab = 'global' | 'editor' | 'notes' | 'people' | 'oneOnOne' | 'tasks' | 'milestones' | 'risks'
+export type HelpTab = 'global' | 'editor' | 'notes' | 'people' | 'person' | 'tasks' | 'milestones' | 'risks'
 
 /** Which tab documents a pane showing `kind`. */
 const PANE_TAB: Record<ModuleRef['kind'], HelpTab> = {
-  daily: 'notes', general: 'editor', person: 'oneOnOne',
+  daily: 'notes', general: 'editor', person: 'person',
   stakeholders: 'people', members: 'people',
   actions: 'tasks', milestones: 'milestones', risks: 'risks',
 }
@@ -118,7 +118,7 @@ const listRows = (lc: Locale): Rows => [
 ]
 
 // The side list of a person's notes and of a team's note tree is the same widget (ui/notes-list.ts). Its keys
-// are documented once and composed into both tabs that open on such a pane: Editor (team notes) and 1:1 (a person).
+// are documented once and composed into both tabs that open on such a pane: Editor (team notes) and Person notes.
 // Alt+N and Alt+C keep their app-wide texts: one key, one description, wherever it is listed.
 const noteListRows = (lc: Locale): Rows => [
   ['↑ / ↓', 'help_notes_list_walk'],
@@ -237,12 +237,19 @@ const listsSection = (ctx: Ctx, withNav: boolean): HTMLElement =>
 
 const datesSection = (ctx: Ctx): HTMLElement => rowsSection(ctx, 'help_sec_dates', dateRows, true)
 
-/** Shared by the Editor and 1:1 tabs: the notes list's keys (one badge-marked table) and the prose on several notes and the breadcrumb. */
+/** Shared by the Editor and Person notes tabs: the notes list's keys (one badge-marked table) and the prose on several notes and the breadcrumb. */
 const noteListSections = (ctx: Ctx): HTMLElement[] => [
   rowsSection(ctx, 'help_sec_note_list', noteListRows(ctx.locale), true),
   textSection(ctx, 'help_notes_multi_heading', 'help_notes_multi_text'),
   textSection(ctx, 'help_notes_crumb_heading', 'help_notes_crumb_text'),
 ]
+
+/**
+ * A titled run of sections, for a tab that covers two subjects (Person notes: the 1:1s on Main, then the notes
+ * themselves). Its heading sits a level above the sections' own, so the reader sees where one subject ends.
+ */
+const group = (ctx: Ctx, headingKey: MsgKey, sections: HTMLElement[]): HTMLElement =>
+  el('div', { class: 'tt-help-group' }, el('h2', { class: 'tt-help-group-heading' }, t(ctx.locale, headingKey)), ...sections)
 
 /** A button that jumps to another tab, for the keys a module's own tab leaves to it. */
 const tabLink = (ctx: Ctx, tab: HelpTab, labelKey: MsgKey): HTMLElement =>
@@ -289,7 +296,7 @@ const TABS: readonly TabDef[] = [
       rowsSection(ctx, 'help_md_heading', mdRows(ctx.locale)),
       rowsSection(ctx, 'help_sec_leave', [['Esc', 'help_notes_leave']]),
       rowsSection(ctx, 'help_sec_history', historyRows),
-      // Team notes open on this tab, so their list's keys live here too (a person's, on the 1:1 tab).
+      // Team notes open on this tab, so their list's keys live here too (a person's, on the Person notes tab).
       ...noteListSections(ctx),
       // The key tables come first; the prose sections (what @, / and pasted pictures do) close the tab.
       textSection(ctx, 'help_refs_heading', 'help_refs_text'),
@@ -318,20 +325,24 @@ const TABS: readonly TabDef[] = [
         ['Ctrl+← / → / ↑ / ↓', 'help_people_move'],
       ]),
       listsSection(ctx, false),
-      tabLink(ctx, 'oneOnOne', 'help_people_one_on_one_link'),
+      tabLink(ctx, 'person', 'help_people_one_on_one_link'),
     ],
   },
   {
     // A person page's pane opens this tab (PANE_TAB.person); its formatting keys are the Editor tab's, one link away.
-    id: 'oneOnOne',
-    label: 'help_tab_one_on_one',
+    // Named after the module, like every module tab; the 1:1s it carries live on the Main note, so they lead as one group.
+    id: 'person',
+    label: 'module_person',
     build: (ctx) => [
-      rowsSection(ctx, 'help_sec_one_on_one', [['Alt+O', 'help_one_on_one_new']]),
-      textSection(ctx, 'help_one_on_one_carry_heading', 'help_one_on_one_carry_text'),
-      textSection(ctx, 'help_one_on_one_cadence_heading', 'help_one_on_one_cadence_text'),
-      textSection(ctx, 'help_one_on_one_due_heading', 'help_one_on_one_due_text'),
-      textSection(ctx, 'help_one_on_one_template_heading', 'help_one_on_one_template_text'),
-      ...noteListSections(ctx),
+      group(ctx, 'help_group_one_on_one', [
+        rowsSection(ctx, 'help_sec_one_on_one', [['Alt+O', 'help_one_on_one_new']]),
+        // What New 1:1 inserts, then the open items it carries into it; the cadence and due date close the group.
+        textSection(ctx, 'help_one_on_one_template_heading', 'help_one_on_one_template_text'),
+        textSection(ctx, 'help_one_on_one_carry_heading', 'help_one_on_one_carry_text'),
+        textSection(ctx, 'help_one_on_one_cadence_heading', 'help_one_on_one_cadence_text'),
+        textSection(ctx, 'help_one_on_one_due_heading', 'help_one_on_one_due_text'),
+      ]),
+      group(ctx, 'help_group_notes', noteListSections(ctx)),
       tabLink(ctx, 'editor', 'help_notes_editor_link'),
     ],
   },

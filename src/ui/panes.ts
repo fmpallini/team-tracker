@@ -1,7 +1,7 @@
 // src/ui/panes.ts — central navigation hub; every module open goes through here.
 import type { Store } from '../core/store'
 import { findTeam as docFindTeam } from '../core/document'
-import type { Shell, SaveStatusInfo } from './shell'
+import type { Shell } from './shell'
 import type { Doc, Loc, ModuleRef, NoteNode, Person, Team } from '../core/types'
 import { currentLoc, lastLocForTeam, latestReachableIndex, locsConflict, navigateHistory, openLoc, pruneEmptyDailies, reachableHistory, sameLoc } from '../core/nav'
 import { isFavorite, toggleFavorite } from '../core/favorites'
@@ -28,20 +28,6 @@ import { disposeContainer } from '../modules/lifecycle'
 
 export type ModuleRenderer = (container: HTMLElement, loc: Loc, ctx: ModuleCtx) => void
 
-/**
- * The one sliver of Shell a module is allowed to see: mirroring the header's
- * save pill (health/label/tooltip already formatted) and triggering the
- * same action a click on it does. Deliberately narrower than `Shell`
- * itself — a module has no business touching the sidebar, prefs, or any of
- * Shell's other two dozen methods, and a narrow interface keeps every other
- * module test's fake ModuleCtx a two-line stub instead of a full Shell mock.
- * See action-items.ts's expanded-modal header pill, the first consumer.
- */
-export interface SaveStatusApi {
-  requestPillAction(): void
-  subscribeSaveState(cb: (info: SaveStatusInfo) => void): () => void
-}
-
 export interface ModuleCtx {
   store: Store
   pm: PaneManager
@@ -49,7 +35,6 @@ export interface ModuleCtx {
   locale: Locale
   /** One instance per document, shared by every module's backlinks-chip lookups — see createPaneManager's own construction of it below. */
   searchIndex: SearchIndex
-  saveStatus: SaveStatusApi
 }
 
 /** What main.ts holds: the module-facing interface plus what only the app shell calls, outside every module test's fake. */
@@ -652,13 +637,6 @@ export function createPaneManager(shell: Shell, store: Store): AppPaneManager {
       if (barEls[idx].dataset.due !== dueSig) renderBar(idx)
     }
   })
-
-  // The narrow Shell slice every ModuleCtx gets — see SaveStatusApi's doc
-  // comment for why this isn't `shell` itself.
-  const saveStatus: SaveStatusApi = {
-    requestPillAction: () => shell.requestPillAction(),
-    subscribeSaveState: (cb) => shell.subscribeSaveState(cb),
-  }
 
   function effectiveSplit(): boolean {
     return layout$.splitVisible()
@@ -1669,9 +1647,17 @@ ${t(lc, 'pane_history_hint')}`
     if (otherLoc && locKey(otherLoc) === chart) paneFocus[other] = null
   }
 
+  /**
+   * What each pane body last showed, as team + module kind ('' for an empty pane or placeholder, undefined before its
+   * first mount). A body that switches from one module or team to another fades in (.tt-module-enter, styles.css's tt-fade-in list); one that stays put (a day step,
+   * a jump between notes, a remount after a layout change) does not, so stepping through days never blinks.
+   */
+  const shownKind: [string | undefined, string | undefined] = [undefined, undefined]
+
   function renderBody(idx: 0 | 1): void {
     const container = bodyEls[idx]
     paneFocus[idx] = null
+    container.classList.remove('tt-module-enter')
     // Tear the outgoing module down before its DOM goes, on every path: the
     // renderer's own withDisposal() only runs when there IS a renderer, so an
     // emptied pane (last team deleted) or an unregistered kind used to leave
@@ -1700,6 +1686,7 @@ ${t(lc, 'pane_history_hint')}`
         const otherYields = otherRaw !== otherShown && idx === 0
         if (!otherYields && locsConflict(resolved, otherShown)) {
           container.appendChild(el('div', { class: 'tt-pane-placeholder' }, t(lc, 'notes_note_gone')))
+          shownKind[idx] = ''
           return
         }
         const pane = store.doc.nav.panes[idx]
@@ -1709,15 +1696,24 @@ ${t(lc, 'pane_history_hint')}`
     }
     if (!loc) {
       container.appendChild(el('div', { class: 'tt-pane-empty' }, t(lc, 'pane_empty')))
+      shownKind[idx] = ''
       return
     }
     if (loc.ref.kind === 'person') rememberPersonInChart(idx, loc.teamId, loc.ref)
     const renderer = modules.get(loc.ref.kind)
     if (!renderer) {
       container.appendChild(el('div', { class: 'tt-pane-placeholder' }, t(lc, 'module_placeholder')))
+      shownKind[idx] = ''
       return
     }
-    const ctx: ModuleCtx = { store, pm, paneIdx: idx, locale: lc, searchIndex, saveStatus }
+    const kind = `${loc.teamId} ${loc.ref.kind}`
+    if (shownKind[idx] && shownKind[idx] !== kind) {
+      // The class was taken off above; a layout read of the still-empty body (cheap) lets adding it back replay the fade.
+      void container.offsetWidth
+      container.classList.add('tt-module-enter')
+    }
+    shownKind[idx] = kind
+    const ctx: ModuleCtx = { store, pm, paneIdx: idx, locale: lc, searchIndex }
     // Read first: the module's own mount focus lands on its first row and
     // would overwrite this. Applied only when the module did take focus, so a
     // remount never pulls it out of a field elsewhere. A search or @ref jump

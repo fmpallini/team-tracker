@@ -29,6 +29,12 @@ BRANCH=$(git symbolic-ref --short HEAD 2>/dev/null || echo "HEAD")
 # back to the checked-out branch against origin/dev in that case.
 is_zero() { [ -z "${1//0/}" ]; }   # git's all-zeros sha: ref absent on that side
 
+# Never pipe a producer into grep -q / grep -m1 here: under pipefail, grep's
+# early exit can kill the writer with SIGPIPE and fail the pipeline even though
+# grep matched (`git show …:CHANGELOG.md | grep -q` missed ~1 run in 40 on a
+# 96 KB file). Read into a variable first, then search it with a here-string.
+has_line() { grep -qxF -- "$2" <<< "$1"; }   # list $1 holds the exact line $2
+
 PUSH_REFS=""
 [ -t 0 ] || PUSH_REFS=$(cat)
 
@@ -156,10 +162,10 @@ else
     base=$(basename "$f" .ts)
     test_file="test/${base}.test.ts"
     if ! git cat-file -e "${PUSH_TO}:${test_file}" 2>/dev/null; then
-      if printf '%s\n' "$PUSH_DIFF_ADDED" | grep -qxF "$f"; then
+      if has_line "$PUSH_DIFF_ADDED" "$f"; then
         MISSING="$MISSING\n  $f  (expected $test_file)"
       fi
-    elif ! printf '%s\n' "$PUSH_DIFF_FILES" | grep -qxF "$test_file"; then
+    elif ! has_line "$PUSH_DIFF_FILES" "$test_file"; then
       UNCOVERED="$UNCOVERED\n  $f  ($test_file not touched in this push)"
     fi
   done <<< "$PUSH_DIFF_FILES"
@@ -182,20 +188,26 @@ fi
 gate_run "Changelog entry"
 if [ "$PUSHING_DEV" != "1" ]; then
   gate_warn "Changelog entry — skipped (only checked on pushes to dev)"
-elif ! printf '%s\n' "$PUSH_DIFF_FILES" | grep -qxF "package.json"; then
+elif ! has_line "$PUSH_DIFF_FILES" "package.json"; then
   gate_ok "Changelog entry (package.json not in this push)"
 else
-  extract_ver() { grep -m1 '"version"' | sed -E 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/'; }
-  HEAD_VER=$( { git show "${PUSH_TO}:package.json" 2>/dev/null | extract_ver; } || echo "")
-  BASE_VER=$( { git show "${PUSH_FROM}:package.json" 2>/dev/null | extract_ver; } || echo "")
-  if [ -z "$HEAD_VER" ] || [ -z "$BASE_VER" ] || [ "$HEAD_VER" = "$BASE_VER" ]; then
+  # First "version" line only; its input is a variable, so quitting early kills no writer.
+  extract_ver() { sed -nE '/"version"/{s/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p;q;}' <<< "$1"; }
+  HEAD_VER=$(extract_ver "$(git show "${PUSH_TO}:package.json" 2>/dev/null || true)")
+  BASE_VER=$(extract_ver "$(git show "${PUSH_FROM}:package.json" 2>/dev/null || true)")
+  CHANGELOG_AT_TO=$(git show "${PUSH_TO}:CHANGELOG.md" 2>/dev/null || true)
+  # The heading as release.yml extracts it: the line starts with "## [X.Y.Z]".
+  HEADING_RE="^## \\[${HEAD_VER//./\\.}\\]"
+  if [ -z "$HEAD_VER" ] || [ -z "$BASE_VER" ]; then
+    gate_warn "Changelog entry — skipped (could not read package.json's version at ${PUSH_FROM:0:9} or ${PUSH_TO:0:9})"
+  elif [ "$HEAD_VER" = "$BASE_VER" ]; then
     gate_ok "Changelog entry (version unchanged)"
-  elif git show "${PUSH_TO}:CHANGELOG.md" 2>/dev/null | grep -qF "## [${HEAD_VER}]"; then
+  elif grep -qE -- "$HEADING_RE" <<< "$CHANGELOG_AT_TO"; then
     gate_ok "Changelog entry (## [${HEAD_VER}] present)"
     # Brevity nag (non-blocking): an entry names what changed for the user in a
     # line or two, not every screen or button it touched. Only this version's
     # section is measured — older entries are history.
-    ENTRY=$(git show "${PUSH_TO}:CHANGELOG.md" 2>/dev/null | awk -v h="## [${HEAD_VER}]" 'index($0,h)==1{f=1;next} /^## \[/{f=0} f')
+    ENTRY=$(awk -v h="## [${HEAD_VER}]" 'index($0,h)==1{f=1;next} /^## \[/{f=0} f' <<< "$CHANGELOG_AT_TO")
     LONG_BULLETS=$(printf '%s\n' "$ENTRY" | awk 'length($0) > 200' | wc -l | tr -d ' ')
     BULLETS=$(printf '%s\n' "$ENTRY" | grep -c '^- ' || true)
     if [ "$LONG_BULLETS" -gt 0 ] || [ "$BULLETS" -gt 6 ]; then

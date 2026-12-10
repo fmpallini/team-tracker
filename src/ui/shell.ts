@@ -25,8 +25,8 @@ export interface PillContext {
   readOnly: boolean
 }
 
-/** Already-formatted (current-locale) snapshot of the save pill — what `subscribeSaveState` broadcasts, so a mirroring control (e.g. action-items.ts's expanded-modal header pill) never needs its own copy of the label/tooltip rules. */
-export interface SaveStatusInfo {
+/** Already-formatted (current-locale) snapshot of what the save pill paints. */
+interface SaveStatusInfo {
   health: PillHealth
   label: string
   title: string
@@ -49,7 +49,12 @@ export interface Shell {
    * document is "dirty", which the browser copy makes mostly moot. The label is static; the last and next file write are in the hover.
    */
   setFileHealth(health: FileHealth, ctx: PillContext): void
-  applyPrefs(prefs: Prefs): void
+  /**
+   * Applies the preferences to the page. A theme or palette change crossfades (see repaint); `onPaint` runs inside
+   * that same repaint, after the new theme is on the page, for a caller with its own theme-dependent DOM to update
+   * (the Preferences palette miniatures), so it changes in the same frame as everything else rather than ahead of it.
+   */
+  applyPrefs(prefs: Prefs, onPaint?: () => void): void
   setTitle(fileName: string | null): void
   /** Registers the click handler for the header ⚙ button (opens the preferences modal). */
   onSettings(cb: () => void): void
@@ -67,19 +72,6 @@ export interface Shell {
   onCloseFile(cb: () => void): void
   /** Registers the handler for clicks on the save pill, called with what the click is for. Only permission, a failed write and export respond; every other state is inert. */
   onPillAction(cb: (action: PillAction) => void): void
-  /**
-   * Same effect as clicking the real pill, for a caller that mirrors it in its own UI (action-items.ts's
-   * expanded-modal header pill) instead of the header pill itself.
-   */
-  requestPillAction(): void
-  /**
-   * Subscribes to every save-state pill update — state plus its
-   * already-formatted (current-locale) label/tooltip, the same strings the
-   * real pill renders. Fires once immediately with the current snapshot (a
-   * fresh subscriber doesn't wait for the next change), then again on every
-   * subsequent `setFileHealth`/locale-changing `applyPrefs` call (and, in export mode, as the age ticks over). Returns an unsubscribe function.
-   */
-  subscribeSaveState(cb: (info: SaveStatusInfo) => void): () => void
   /**
    * Driven by the responsive-layout ResizeObserver (src/ui/responsive.ts):
    * below a width threshold the header goes compact (styles.css
@@ -154,6 +146,7 @@ export function toggleFullscreen(): void {
 export function createShell(locale: Locale): Shell {
   let currentLocale = locale
   let currentTheme: Prefs['theme'] = 'system'
+  let currentPalette: Prefs['palette'] = 'ledger'
   const mq = window.matchMedia('(prefers-color-scheme: dark)')
 
   const headerLeft = el('div', { class: 'tt-header-left' })
@@ -259,16 +252,31 @@ export function createShell(locale: Locale): Shell {
     return theme
   }
 
-  function applyTheme(theme: Prefs['theme']): void {
-    document.documentElement.dataset.theme = resolveTheme(theme)
+  /**
+   * Puts a theme and palette on the page, with what derives from them. When either actually changes on a page already
+   * themed, it runs inside a view transition, so the whole page crossfades (styles.css times it) instead of cutting.
+   * startViewTransition calls `paint` a frame later, after it has captured the old look: nothing here may read the new
+   * theme off the page before then, which is why a caller's own theme-dependent update goes in as `onPaint`. Where the
+   * API is missing (jsdom) or motion is reduced, it paints at once.
+   */
+  function repaint(theme: Prefs['theme'], palette: Prefs['palette'], onPaint?: () => void): void {
+    const html = document.documentElement
+    const resolved = resolveTheme(theme)
+    const paint = (): void => {
+      html.dataset.theme = resolved
+      html.dataset.palette = palette
+      syncThemeColor()
+      syncCardInk()
+      onPaint?.()
+    }
+    const changed = html.dataset.theme !== undefined && (html.dataset.theme !== resolved || html.dataset.palette !== palette)
+    const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (changed && !reduced && typeof document.startViewTransition === 'function') document.startViewTransition(paint)
+    else paint()
   }
 
   const onSystemThemeChange = (): void => {
-    if (currentTheme === 'system') {
-      applyTheme('system')
-      syncThemeColor()
-      syncCardInk()
-    }
+    if (currentTheme === 'system') repaint('system', currentPalette)
   }
   mq.addEventListener('change', onSystemThemeChange)
 
@@ -277,7 +285,6 @@ export function createShell(locale: Locale): Shell {
   let fileHealth: FileHealth = { kind: 'ok', lastWrittenAt: null }
   let pillCtx: PillContext = { nextWriteAt: null, storeError: false, readOnly: false }
   let ageTimer: ReturnType<typeof setInterval> | null = null
-  const saveStateSubscribers = new Set<(info: SaveStatusInfo) => void>()
 
   const clock = (ms: number): string => {
     const d = new Date(ms)
@@ -291,7 +298,7 @@ export function createShell(locale: Locale): Shell {
     return fileHealth.kind
   }
 
-  /** `label`/`title` computation shared by the real pill (renderSaveIndicator) and every subscribeSaveState() listener — one place the text and tooltip rules live, so a mirroring control never drifts from the real pill's wording. */
+  /** The pill's `label`/`title` and state flags, from the raw health and context. */
   function computeSaveInfo(): SaveStatusInfo {
     const health = pillHealth()
     let label: string
@@ -329,7 +336,6 @@ export function createShell(locale: Locale): Shell {
     saveIndicator.dataset.state = info.health
     saveIndicator.classList.toggle('tt-save-pill-clickable', info.clickable)
     saveIndicator.classList.toggle('tt-save-pill-stale', info.stale)
-    for (const sub of saveStateSubscribers) sub(info)
   }
 
   function setFileHealth(health: FileHealth, ctx: PillContext): void {
@@ -342,16 +348,14 @@ export function createShell(locale: Locale): Shell {
     else if (!needsTick && ageTimer !== null) { clearInterval(ageTimer); ageTimer = null }
   }
 
-  function applyPrefs(prefs: Prefs): void {
+  function applyPrefs(prefs: Prefs, onPaint?: () => void): void {
     const localeChanged = prefs.locale !== currentLocale
     currentLocale = prefs.locale
     // The page's language: what a screen reader picks its voice by and Chromium its spellcheck dictionary for the editors.
     document.documentElement.lang = prefs.locale
     currentTheme = prefs.theme
-    applyTheme(prefs.theme)
-    document.documentElement.dataset.palette = prefs.palette
-    syncThemeColor()
-    syncCardInk()
+    currentPalette = prefs.palette
+    repaint(prefs.theme, prefs.palette, onPaint)
     document.documentElement.dataset.font = prefs.font
     document.documentElement.dataset.size = prefs.fontSize
     if (localeChanged) {
@@ -397,12 +401,6 @@ export function createShell(locale: Locale): Shell {
     if (action) pillActionHandler?.(action)
   }
 
-  function subscribeSaveState(cb: (info: SaveStatusInfo) => void): () => void {
-    saveStateSubscribers.add(cb)
-    cb(computeSaveInfo())
-    return () => { saveStateSubscribers.delete(cb) }
-  }
-
   // Compact is the narrow-window header, or — with the sidebar collapsed, so the
   // team pill is the header's to show — any width where the full header leaves
   // that pill too little room. The team pill and due clock are what a hidden
@@ -437,5 +435,5 @@ export function createShell(locale: Locale): Shell {
     ageTimer = null
   }
 
-  return { root, headerLeft, headerCenter, headerRight, sidebar, panesRoot, setFileHealth, applyPrefs, setTitle, onSettings, onHelp, onAppNameClick, setAppNameEnabled, onCloseFile, onPillAction, requestPillAction, subscribeSaveState, setHeaderCompactSpaceHidden, setHeaderTeamSpaceHidden, setSidebarCollapsed, dispose }
+  return { root, headerLeft, headerCenter, headerRight, sidebar, panesRoot, setFileHealth, applyPrefs, setTitle, onSettings, onHelp, onAppNameClick, setAppNameEnabled, onCloseFile, onPillAction, setHeaderCompactSpaceHidden, setHeaderTeamSpaceHidden, setSidebarCollapsed, dispose }
 }

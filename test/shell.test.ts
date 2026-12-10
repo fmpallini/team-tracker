@@ -1,4 +1,4 @@
-import { createShell, type Shell, type PillContext, type SaveStatusInfo } from '../src/ui/shell'
+import { createShell, type Shell, type PillContext } from '../src/ui/shell'
 import type { FileHealth } from '../src/core/file-snapshot'
 
 function stubMatchMedia(): void {
@@ -103,6 +103,62 @@ test('applyPrefs marks the page language with the document locale (screen-reader
   expect(document.documentElement.lang).toBe('pt-BR')
   shell.applyPrefs(prefsWith('en-US'))
   expect(document.documentElement.lang).toBe('en-US')
+})
+
+describe('theme and palette crossfade', () => {
+  const html = document.documentElement
+  let started: number
+  let pending: (() => void) | null
+
+  beforeEach(() => {
+    delete html.dataset.theme
+    delete html.dataset.palette
+    started = 0
+    pending = null
+    // Like the browser: the update runs later, after the old look is captured.
+    ;(document as { startViewTransition?: unknown }).startViewTransition = (cb: () => void) => { started++; pending = cb }
+  })
+  afterEach(() => { delete (document as { startViewTransition?: unknown }).startViewTransition })
+
+  test('the first paint and a change that keeps theme and palette paint at once; a theme or palette change crossfades', () => {
+    const shell = setup()
+    shell.applyPrefs(prefsWith())
+    expect(started).toBe(0)
+    expect(html.dataset.theme).toBe('light')
+    shell.applyPrefs({ ...prefsWith(), fontSize: 'L' })
+    expect(started).toBe(0)
+
+    shell.applyPrefs({ ...prefsWith(), theme: 'dark' })
+    expect(started).toBe(1)
+    expect(html.dataset.theme).toBe('light') // not yet: the old look is still being captured
+    pending!()
+    expect(html.dataset.theme).toBe('dark')
+
+    shell.applyPrefs({ ...prefsWith(), theme: 'dark', palette: 'forest' })
+    expect(started).toBe(2)
+    pending!()
+    expect(html.dataset.palette).toBe('forest')
+  })
+
+  test('onPaint runs inside the repaint, with the new theme already on the page', () => {
+    const shell = setup()
+    shell.applyPrefs(prefsWith())
+    let seen: string | undefined
+    shell.applyPrefs({ ...prefsWith(), theme: 'dark' }, () => { seen = html.dataset.theme })
+    expect(seen).toBeUndefined()
+    pending!()
+    expect(seen).toBe('dark')
+  })
+
+  test('reduced motion paints at once', () => {
+    const shell = setup()
+    shell.applyPrefs(prefsWith())
+    const plain = window.matchMedia
+    window.matchMedia = ((q: string) => ({ ...plain(q), matches: q.includes('reduced-motion') })) as typeof window.matchMedia
+    shell.applyPrefs({ ...prefsWith(), theme: 'dark' })
+    expect(started).toBe(0)
+    expect(html.dataset.theme).toBe('dark')
+  })
 })
 
 describe('app name button', () => {
@@ -296,51 +352,6 @@ describe('save pill', () => {
         shell.setFileHealth(h, ctx(over))
         expect(clickWith(shell)).not.toHaveBeenCalled()
       }
-    })
-
-    test('requestPillAction() is the same as clicking, for a control that mirrors the pill', () => {
-      const shell = setup()
-      const cb = vi.fn()
-      shell.onPillAction(cb)
-      shell.setFileHealth({ kind: 'ok', lastWrittenAt: null }, ctx())
-      shell.requestPillAction()
-      expect(cb).not.toHaveBeenCalled()
-      shell.setFileHealth({ kind: 'permission' }, ctx())
-      shell.requestPillAction()
-      expect(cb).toHaveBeenCalledWith('regrant')
-    })
-  })
-
-  describe('subscribeSaveState', () => {
-    test('fires at once with the formatted snapshot, then on every change, until unsubscribed', () => {
-      const shell = setup()
-      shell.setFileHealth({ kind: 'ok', lastWrittenAt: null }, ctx())
-      const seen: SaveStatusInfo[] = []
-      const off = shell.subscribeSaveState((i) => seen.push(i))
-      expect(seen).toEqual([{ health: 'ok', label: 'Saved', title: expect.any(String), clickable: false, stale: false }])
-      shell.setFileHealth({ kind: 'permission' }, ctx())
-      expect(seen.at(-1)).toMatchObject({ health: 'permission', label: 'Grant access', clickable: true })
-      off()
-      shell.setFileHealth({ kind: 'error' }, ctx())
-      expect(seen).toHaveLength(2)
-    })
-
-    test('read-only and storage-error snapshots carry their own health', () => {
-      const shell = setup()
-      const seen: SaveStatusInfo[] = []
-      shell.subscribeSaveState((i) => seen.push(i))
-      shell.setFileHealth({ kind: 'ok', lastWrittenAt: null }, ctx({ readOnly: true }))
-      shell.setFileHealth({ kind: 'ok', lastWrittenAt: null }, ctx({ storeError: true }))
-      expect(seen.map((i) => i.health)).toEqual(['ok', 'readonly', 'store-error'])
-    })
-
-    test('a locale change re-sends the snapshot in the new language', () => {
-      const shell = setup()
-      shell.setFileHealth({ kind: 'permission' }, ctx())
-      const seen: SaveStatusInfo[] = []
-      shell.subscribeSaveState((i) => seen.push(i))
-      shell.applyPrefs(prefsWith('pt-BR'))
-      expect(seen.at(-1)!.label).toBe('Conceder acesso')
     })
   })
 

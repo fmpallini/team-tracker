@@ -8,7 +8,7 @@ import { t, type Locale } from './i18n'
 import { collectDueItems, dueItemLabel, dueRelativeLabel } from './due'
 import { favoriteKey, liveFavorites } from './favorites'
 import { buildModuleItems, titleFor } from './module-items'
-import { normalize, teamRefCandidates } from './search'
+import { normalize, queryTerms, teamRefCandidates } from './search'
 import { TEAM_MAIN_NOTE } from './notes'
 
 export const SWITCHER_MAX_ROWS = 20
@@ -61,7 +61,7 @@ export function allocateRows(counts: readonly number[], max = SWITCHER_MAX_ROWS,
 }
 
 function queryWords(query: string): string[] {
-  return normalize(query.trim()).split(/\s+/).filter(Boolean)
+  return queryTerms(query)
 }
 
 /** Every word must appear in "<team name> <row title>", so "alpha risks" narrows to one team's Risks. */

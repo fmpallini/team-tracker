@@ -142,6 +142,47 @@ describe('stylesheet: surfaces', () => {
   })
 })
 
+describe('stylesheet: type', () => {
+  test('font sizes come from the type scale, or are em sizes relative to the surrounding text', () => {
+    // The root sizes ARE the text-size setting; SVG labels are sized in the drawing's own units, scaled by --tt-fs-k.
+    const OWN_SIZE = /^html\[data-size=|^\.tt-(milestone|risk-quadrant)-/
+    const bad: string[] = []
+    for (const { selector, decls } of rules) {
+      const v = decls.get('font-size')
+      if (!v || OWN_SIZE.test(selector) || v === 'inherit' || /^var\(--fs-[\w-]+\)$/.test(v) || /^\d*\.?\d+em$/.test(v)) continue
+      bad.push(`${selector} { font-size: ${v} }`)
+    }
+    expect(offenders(bad)).toEqual([])
+  })
+
+  test('line heights come from the scale, are 1 or 0, or are a length that centres a fixed-height control', () => {
+    // The app name sits in a fixed-height header pill and its display face needs the line box pulled in to centre.
+    const ALLOWED = new Set(['.tt-app-name'])
+    const bad: string[] = []
+    for (const { selector, decls } of rules) {
+      const v = decls.get('line-height')
+      if (!v || ALLOWED.has(selector) || ['0', '1', 'normal', 'inherit'].includes(v) || /^var\(--(lh|ctl)-[\w-]+\)$/.test(v) || /^\d*\.?\d+(rem|px)$/.test(v)) continue
+      bad.push(`${selector} { line-height: ${v} }`)
+    }
+    expect(offenders(bad)).toEqual([])
+  })
+
+  test('selected text takes the palette accent, not the browser blue', () => {
+    expect(rules.find((r) => r.selector === '::selection')?.decls.get('background')).toBe('var(--text-selection)')
+  })
+})
+
+describe('stylesheet: forced colors', () => {
+  // High Contrast drops box-shadow, which is all the inset focus ring and several current-item marks are made of.
+  test('one forced-colors block restores focus and current state as outlines', () => {
+    const blocks = [...css.matchAll(/@media \(forced-colors: active\)/g)]
+    expect(blocks).toHaveLength(1)
+    const block = css.slice(blocks[0]!.index)
+    expect(block).toMatch(/:focus-visible \{ outline: 2px solid Highlight !important/)
+    expect(block).toMatch(/\.selected, \.active,[^{]*\{\s*outline: 1px solid Highlight/)
+  })
+})
+
 describe('stylesheet: mention chips', () => {
   // A ref kind without a glyph rule paints its ::before as a plain block (round 1's pnote:/tnote: did).
   test('every ref kind has a mention-chip glyph', () => {

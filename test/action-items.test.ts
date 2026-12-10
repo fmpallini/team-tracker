@@ -6,28 +6,8 @@ import { NEW_ITEM_EVENT } from '../src/ui/panes'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 import { createSearchIndex } from '../src/core/search'
-import type { PaneManager, ModuleCtx, SaveStatusApi } from '../src/ui/panes'
-import type { SaveStatusInfo } from '../src/ui/shell'
+import type { PaneManager, ModuleCtx } from '../src/ui/panes'
 import type { ActionColumn, ActionItem, Loc, Team } from '../src/core/types'
-
-/** A controllable fake for ModuleCtx.saveStatus — `emit` drives every subscriber the same way shell.ts's real setSaveState() would, and `requestCount` counts force-save clicks, for the header-pill/expand-mode tests below. Every other test just needs the default (a no-op stub, built fresh per render() call) and never touches this directly. */
-function fakeSaveStatus(): { api: SaveStatusApi; emit: (info: SaveStatusInfo) => void; requestCount: () => number; subscriberCount: () => number } {
-  const subs = new Set<(info: SaveStatusInfo) => void>()
-  let requestCount = 0
-  return {
-    api: {
-      requestPillAction: () => { requestCount++ },
-      subscribeSaveState: (cb) => {
-        subs.add(cb)
-        cb({ health: 'ok', label: 'Saved', title: 'Saved', clickable: false, stale: false })
-        return () => { subs.delete(cb) }
-      },
-    },
-    emit: (info) => { for (const cb of subs) cb(info) },
-    requestCount: () => requestCount,
-    subscriberCount: () => subs.size,
-  }
-}
 
 function fakePM(): PaneManager & { calls: { idx: 0 | 1; loc: Loc }[] } {
   const calls: { idx: 0 | 1; loc: Loc }[] = []
@@ -72,9 +52,9 @@ function setup(team: Team): { container: HTMLElement; store: Store; pm: ReturnTy
   return { container, store, pm, loc }
 }
 
-function render(container: HTMLElement, loc: Loc, store: Store, pm: PaneManager, paneIdx: 0 | 1 = 0, saveStatus: SaveStatusApi = fakeSaveStatus().api): void {
+function render(container: HTMLElement, loc: Loc, store: Store, pm: PaneManager, paneIdx: 0 | 1 = 0): void {
   const searchIndex = createSearchIndex(() => store.doc, () => store.rev)
-  const ctx: ModuleCtx = { store, pm, paneIdx, locale: 'en-US', searchIndex, saveStatus }
+  const ctx: ModuleCtx = { store, pm, paneIdx, locale: 'en-US', searchIndex }
   renderActionItems(container, loc, ctx)
 }
 
@@ -1460,131 +1440,6 @@ describe('renderActionItems — assignee reference chip', () => {
 
     const assigneeEl = container.querySelector('.tt-kanban-card-assignee')!
     expect(assigneeEl.textContent).toBe('Carla')
-  })
-})
-
-describe('renderActionItems — expand mode and the header save-state pill', () => {
-  function openModal(container: HTMLElement): void {
-    clickByTitleOrText(container, 'Double-click or use the pencil to edit')
-  }
-
-  test('the expand button starts collapsed, with the mini save-state pill hidden', () => {
-    const team = makeTeam({ actionItems: [item({ id: 'a' })] })
-    const { container, store, pm, loc } = setup(team)
-    render(container, loc, store, pm)
-    openModal(container)
-
-    const dialog = document.querySelector('.tt-modal-dialog')!
-    const pill = dialog.querySelector<HTMLElement>('.tt-save-pill-wrap')!
-    expect(dialog.classList.contains('tt-kanban-expanded')).toBe(false)
-    // Not `.hidden`: `.tt-save-pill`'s own `display: inline-flex` rule beats
-    // the low-specificity UA `[hidden]` rule, so the pill is hidden via
-    // `style.display` directly instead — see action-items.ts's comment.
-    expect(pill.style.display).toBe('none')
-  })
-
-  test('clicking expand grows the dialog and reveals the mini pill; clicking again restores it', () => {
-    const team = makeTeam({ actionItems: [item({ id: 'a' })] })
-    const { container, store, pm, loc } = setup(team)
-    render(container, loc, store, pm)
-    openModal(container)
-
-    const dialog = document.querySelector('.tt-modal-dialog')!
-    const expandBtn = dialog.querySelector<HTMLButtonElement>('.tt-kanban-expand-btn')!
-    const pill = dialog.querySelector<HTMLElement>('.tt-save-pill-wrap')!
-
-    expandBtn.click()
-    expect(dialog.classList.contains('tt-kanban-expanded')).toBe(true)
-    expect(pill.style.display).not.toBe('none')
-
-    expandBtn.click()
-    expect(dialog.classList.contains('tt-kanban-expanded')).toBe(false)
-    expect(pill.style.display).toBe('none')
-  })
-
-  test('the mini pill mirrors whatever ctx.saveStatus broadcasts, including after the health changes', () => {
-    const team = makeTeam({ actionItems: [item({ id: 'a' })] })
-    const { container, store, pm, loc } = setup(team)
-    const fake = fakeSaveStatus()
-    render(container, loc, store, pm, 0, fake.api)
-    openModal(container)
-    document.querySelector<HTMLButtonElement>('.tt-kanban-expand-btn')!.click()
-
-    const pillText = document.querySelector('.tt-save-pill-text')!
-    expect(pillText.textContent).toBe('Saved') // fakeSaveStatus's immediate subscribe() callback
-
-    fake.emit({ health: 'permission', label: 'Grant access', title: 'Click to grant', clickable: true, stale: false })
-    expect(pillText.textContent).toBe('Grant access')
-    expect(document.querySelector('.tt-save-pill')!.getAttribute('data-state')).toBe('permission')
-  })
-
-  test('the mini pill turns amber with the header pill when an export goes stale', () => {
-    const { container, store, pm, loc } = setup(makeTeam({ actionItems: [item({ id: 'a' })] }))
-    const fake = fakeSaveStatus()
-    render(container, loc, store, pm, 0, fake.api)
-    cards(container)[0]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-    document.querySelector<HTMLButtonElement>('.tt-kanban-expand-btn')!.click()
-    const pill = document.querySelector('.tt-save-pill')!
-    fake.emit({ health: 'export', label: 'Export file · 3 h ago', title: 'x', clickable: true, stale: true })
-    expect(pill.classList.contains('tt-save-pill-stale')).toBe(true)
-    fake.emit({ health: 'export', label: 'Export file · 5 min ago', title: 'x', clickable: true, stale: false })
-    expect(pill.classList.contains('tt-save-pill-stale')).toBe(false)
-  })
-
-  test('the mini pill follows info.clickable', () => {
-    const { container, store, pm, loc } = setup(makeTeam({ actionItems: [item({ id: 'a' })] }))
-    const fake = fakeSaveStatus()
-    render(container, loc, store, pm, 0, fake.api)
-    cards(container)[0]!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-    document.querySelector<HTMLButtonElement>('.tt-kanban-expand-btn')!.click()
-    const pill = document.querySelector('.tt-save-pill')!
-    fake.emit({ health: 'ok', label: 'x', title: 'x', clickable: true, stale: false })
-    expect(pill.classList.contains('tt-save-pill-clickable')).toBe(true)
-  })
-
-  test('clicking the mini pill triggers ctx.saveStatus.requestPillAction(), the same action a click on the header pill does', () => {
-    const team = makeTeam({ actionItems: [item({ id: 'a' })] })
-    const { container, store, pm, loc } = setup(team)
-    const fake = fakeSaveStatus()
-    render(container, loc, store, pm, 0, fake.api)
-    openModal(container)
-    document.querySelector<HTMLButtonElement>('.tt-kanban-expand-btn')!.click()
-
-    document.querySelector<HTMLElement>('.tt-save-pill')!.click()
-    expect(fake.requestCount()).toBe(1)
-  })
-
-  test('the mini pill has no backup tab', () => {
-    const team = makeTeam({ actionItems: [item({ id: 'a' })] })
-    const { container, store, pm, loc } = setup(team)
-    render(container, loc, store, pm, 0, fakeSaveStatus().api)
-    openModal(container)
-    expect(document.querySelector('.tt-save-pill-backup-tab')).toBeNull()
-  })
-
-  test('closing the modal unsubscribes from saveStatus, same as the container disposer would if the module unmounted mid-edit', () => {
-    const team = makeTeam({ actionItems: [item({ id: 'a' })] })
-    const { container, store, pm, loc } = setup(team)
-    const fake = fakeSaveStatus()
-    render(container, loc, store, pm, 0, fake.api)
-    openModal(container)
-    expect(fake.subscriberCount()).toBe(1)
-
-    clickByTitleOrText(document.body, 'Close')
-    expect(fake.subscriberCount()).toBe(0)
-  })
-
-  test('unmounting the module while the modal is still open also unsubscribes (double-mount disposer path)', () => {
-    const team = makeTeam({ actionItems: [item({ id: 'a' })] })
-    const { container, store, pm, loc } = setup(team)
-    const fake = fakeSaveStatus()
-    render(container, loc, store, pm, 0, fake.api)
-    openModal(container)
-    expect(fake.subscriberCount()).toBe(1)
-
-    container.innerHTML = '' // mirrors panes.ts's renderBody clearing the container before re-invoking the renderer
-    render(container, loc, store, pm, 0, fake.api)
-    expect(fake.subscriberCount()).toBe(0)
   })
 })
 

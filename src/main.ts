@@ -10,6 +10,7 @@ import { holdDocument, pruneStaleCopies } from './core/browser-copies'
 import { reconcileOpen, type OpenedDocument } from './ui/open-document'
 import { createShell, toggleFullscreen, type Shell } from './ui/shell'
 import { showStartScreen } from './ui/start'
+import { installTooltips } from './ui/tooltip'
 import { OPEN_DATA_PREFS_EVENT } from './ui/image-host'
 import { mountSidebar, ADD_TEAM_REQUEST_EVENT } from './ui/sidebar'
 import { resolveAppHotkey, isBrowserSaveChord, isBrowserUndoChord } from './ui/app-hotkeys'
@@ -798,6 +799,8 @@ if (__PWA__) {
   updateAppBadge(0)
   requestPersistentStorage()
 }
+// Once for the tab, above every document: themed tooltips for every `title` (ui/tooltip.ts), the start screen included.
+installTooltips()
 showStartScreen(detectBrowserLocale(), openDocument)
 
 void runUpdateCheck()

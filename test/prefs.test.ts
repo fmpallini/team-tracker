@@ -112,7 +112,7 @@ test('theme radio updates store.prefs and calls shell.applyPrefs immediately', (
   radio('tt-prefs-theme', 'dark').click()
 
   expect(store.doc.prefs.theme).toBe('dark')
-  expect(applySpy).toHaveBeenCalledWith(store.doc.prefs)
+  expect(applySpy).toHaveBeenCalledWith(store.doc.prefs, expect.any(Function)) // the palette miniatures repaint inside it
 })
 
 /**

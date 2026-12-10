@@ -183,7 +183,34 @@ body { font-family: "TT Emoji", Bahnschrift, -apple-system, "Segoe UI", Roboto, 
 /* Radius scale: sm = controls and chips, md = cards and menus, lg = dialogs and panels. Pills (999px) and circles (50%) stay literal. */
 :root { --r-sm: 4px; --r-md: 6px; --r-lg: 8px; }
 /* Elevation scale: card = resting surface, lift = the one card that is current among its siblings, pop = menus/popovers/toasts, dialog = modals and the command palette. */
-:root { --shadow-card: 0 1px 3px rgba(0, 0, 0, .1); --shadow-pop: 0 8px 24px rgba(0, 0, 0, .25); --shadow-dialog: 0 10px 40px rgba(0, 0, 0, .3); --shadow-lift: 0 4px 14px rgba(0, 0, 0, .16); }
+/* Each is two layers, a tight contact shadow under a soft ambient one, the way light falls on paper. Dark themes get their own set below:
+   a faint black on a near-black page reads as nothing, so they go deeper and add a hairline light edge that outlines the surface instead. */
+:root {
+  --shadow-card: 0 1px 1px rgba(0, 0, 0, .06), 0 2px 5px -1px rgba(0, 0, 0, .1);
+  --shadow-lift: 0 2px 4px rgba(0, 0, 0, .07), 0 8px 18px -4px rgba(0, 0, 0, .2);
+  --shadow-pop: 0 2px 6px rgba(0, 0, 0, .1), 0 14px 32px -6px rgba(0, 0, 0, .28);
+  --shadow-dialog: 0 4px 12px rgba(0, 0, 0, .12), 0 28px 64px -12px rgba(0, 0, 0, .4);
+}
+[data-theme=dark] {
+  --shadow-card: 0 0 0 1px rgba(255, 255, 255, .03), 0 1px 2px rgba(0, 0, 0, .4), 0 3px 8px -2px rgba(0, 0, 0, .45);
+  --shadow-lift: 0 0 0 1px rgba(255, 255, 255, .05), 0 2px 4px rgba(0, 0, 0, .45), 0 10px 22px -4px rgba(0, 0, 0, .6);
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, .06), 0 4px 10px rgba(0, 0, 0, .45), 0 16px 36px -6px rgba(0, 0, 0, .7);
+  --shadow-dialog: 0 0 0 1px rgba(255, 255, 255, .07), 0 6px 16px rgba(0, 0, 0, .5), 0 30px 70px -12px rgba(0, 0, 0, .8);
+}
+/* Type scale (rem, so it follows the text-size setting; 1rem is 15px at M). Every font-size in this file is one of these, an em
+   size relative to its surrounding text (inline code, a role under a name), or the root sizes and SVG label sizes the text-size
+   setting itself defines. Steps sit far enough apart to read as different on purpose: 2xs counters and corner badges, xs tags and
+   meta, sm hints and secondary text, md list rows and controls, base body, lg/xl headings, 2xl–4xl the few display numbers. */
+:root {
+  --fs-2xs: .625rem; --fs-xs: .7rem; --fs-sm: .8rem; --fs-md: .875rem; --fs-base: 1rem;
+  --fs-lg: 1.125rem; --fs-xl: 1.3rem; --fs-2xl: 1.6rem; --fs-3xl: 2.2rem; --fs-4xl: 3.4rem;
+}
+/* Line heights: tight for headings and one-line labels, snug for compact multi-line text, body for reading. 1 (and 0 for icons)
+   stay literal, as does a length that centres text in a fixed-height control. */
+:root { --lh-tight: 1.25; --lh-snug: 1.4; --lh-body: 1.5; }
+/* Selected text: the accent wash, so a selection matches the palette instead of the browser's own blue. The text keeps its color. */
+:root { --text-selection: rgba(var(--accent-rgb), .3); }
+::selection { background: var(--text-selection); }
 /* One keyboard-focus ring for every button-like control. :where() keeps it at zero specificity so the app's own inset rings (rows, cards) and field outlines still win. */
 :root { --focus-ring: 2px solid var(--accent); }
 /* Motion scale: fast = hover, press and reveal; base = entrances and sizing. One easing. Reduced motion is switched off once, at the end of this file. */
@@ -352,7 +379,7 @@ body { background: var(--bg); color: var(--fg); }
    middle of the bar. */
 .tt-header-team-indicator {
   display: none; align-items: center; gap: .35rem;
-  font-family: var(--font-display); font-weight: 600; font-size: .85rem;
+  font-family: var(--font-display); font-weight: 600; font-size: var(--fs-md);
   box-sizing: border-box; height: var(--tt-header-ctl-h); padding: 0 .7rem; border-radius: 999px;
   border: 1px solid var(--border); background: var(--panel); color: var(--fg);
   white-space: nowrap; max-width: 100%; cursor: pointer;
@@ -372,7 +399,7 @@ body { background: var(--bg); color: var(--fg); }
 
 .tt-header-due-summary {
   display: none; align-items: center; justify-content: center;
-  font-size: .95rem; color: var(--fg); flex: none;
+  font-size: var(--fs-base); color: var(--fg); flex: none;
   box-sizing: border-box; height: var(--tt-header-ctl-h); padding: 0 .55rem; border-radius: 999px;
   border: 1px solid var(--border); background: var(--panel); cursor: pointer;
 }
@@ -384,7 +411,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-header-due-dot {
   position: absolute; top: -.3rem; right: -.3rem; min-width: .95rem; height: .95rem; padding: 0 .25rem;
   display: flex; align-items: center; justify-content: center; border-radius: 999px;
-  font-family: var(--font-data); font-size: .62rem; font-weight: 700; line-height: 1;
+  font-family: var(--font-data); font-size: var(--fs-2xs); font-weight: 700; line-height: 1;
   background: var(--danger); color: var(--on-danger); box-shadow: 0 0 0 2px var(--panel);
 }
 .tt-header-due-dot.soon { background: var(--brass); color: var(--on-brass); }
@@ -454,7 +481,7 @@ body { background: var(--bg); color: var(--fg); }
 
 /* Fills its column in .tt-header-left (above): the sidebar-wide slot when the sidebar is open, just its label when collapsed. */
 .tt-app-name {
-  font-family: var(--font-display); font-weight: 700; font-size: .95rem; line-height: .85; white-space: nowrap;
+  font-family: var(--font-display); font-weight: 700; font-size: var(--fs-base); line-height: .85; white-space: nowrap;
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 0; height: var(--tt-header-ctl-h);
   background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: var(--r-sm);
@@ -487,7 +514,7 @@ body { background: var(--bg); color: var(--fg); }
 
 .tt-btn {
   background: transparent; color: var(--fg); border: 1px solid var(--border);
-  border-radius: var(--r-sm); padding: .25rem .5rem; cursor: pointer; font-size: 1rem; line-height: 1;
+  border-radius: var(--r-sm); padding: .25rem .5rem; cursor: pointer; font-size: var(--fs-base); line-height: 1;
 }
 .tt-btn:hover { border-color: var(--accent); color: var(--accent); }
 /* Stroke icons (src/ui/icons.ts): centred in line-height 0 so a button holding only an icon is as tall as its padding, not its font. */
@@ -528,7 +555,7 @@ body { background: var(--bg); color: var(--fg); }
   display: inline-flex; align-items: center; gap: .4rem;
   box-sizing: border-box; height: var(--tt-header-ctl-h); padding: 0 .7rem; border-radius: 999px;
   border: 1px solid var(--border); background: var(--panel); color: var(--muted);
-  font-size: .78rem; font-weight: 600; white-space: nowrap; cursor: default;
+  font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; cursor: default;
   transition: background-color var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease), color var(--dur-base) var(--ease);
 }
 .tt-save-pill-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; }
@@ -593,7 +620,7 @@ body { background: var(--bg); color: var(--fg); }
    (the search dropdown) pops in on every open, not just the first. */
 @keyframes tt-pop-in { from { opacity: 0; transform: translateY(-4px); } }
 .tt-team-switcher-dropdown, .tt-date-picker-popover, .tt-pane-menu, .tt-search-dropdown,
-.tt-atref-dropdown, .tt-context-menu, .tt-backlinks-panel, .tt-emoji-popup, .tt-assignee-menu {
+.tt-atref-dropdown, .tt-context-menu, .tt-backlinks-panel, .tt-emoji-popup, .tt-assignee-menu, .tt-tooltip {
   animation: tt-pop-in var(--dur-fast) var(--ease);
 }
 /* What a layout change reveals fades in; the layout itself snaps. Sizes are never
@@ -603,10 +630,13 @@ body { background: var(--bg); color: var(--fg); }
    the sidebar's content, pane 2 when split view returns, the header's team pill and
    due clock, and the calendar unfolding (.tt-daily-reveal, set by daily-notes.ts only
    on an unfold, so a day change that re-mounts the column does not blink it), and the
-   notes side list unfolding (.tt-notes-list-reveal, set by notes-list.ts the same way). */
+   notes side list unfolding (.tt-notes-list-reveal, set by notes-list.ts the same way), and a pane body that just
+   switched to another module (.tt-module-enter, set by panes.ts only when the module kind changes, so a day step or
+   a note-to-note jump inside one module does not blink). */
 @keyframes tt-fade-in { from { opacity: 0; } }
 .tt-sidebar-content, .tt-pane[data-pane-idx="1"], .tt-header-team-indicator-group,
-.tt-header-team-indicator, .tt-header-due-summary, .tt-daily-reveal .tt-daily-calendar-slot, .tt-notes-list-reveal .tt-notes-list-body {
+.tt-header-team-indicator, .tt-header-due-summary, .tt-daily-reveal .tt-daily-calendar-slot, .tt-notes-list-reveal .tt-notes-list-body,
+.tt-module-enter {
   animation: tt-fade-in var(--dur-base) var(--ease);
 }
 .tt-btn { transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); }
@@ -624,7 +654,7 @@ body { background: var(--bg); color: var(--fg); }
    toolbar; .tt-btn-secondary, any other command, an accent outline led by an icon; .tt-btn-quiet, a change to the
    view only (Expand all), borderless until hovered. A dialog's non-primary buttons wear the secondary look too.
    (The Tasks columns' dashed "+ Task" is a column action, not a toolbar one.) */
-.tt-action { font-size: .9rem; padding: .3rem .7rem; }
+.tt-action { font-size: var(--fs-md); padding: .3rem .7rem; }
 .tt-action.tt-btn-primary { font-weight: 600; }
 /* In a pane's bar or toolbar the tier-2 rule sets the height; side padding only, so the label centres. */
 :is(.tt-pane-bar, .tt-person-header, .tt-editor-toolbar, .tt-people-toolbar, .tt-kanban-toolbar, .tt-milestone-toolbar, .tt-risk-toolbar) .tt-action { padding-block: 0; }
@@ -676,35 +706,35 @@ body { background: var(--bg); color: var(--fg); }
   margin: auto 0; display: flex; flex-direction: column; align-items: center;
   gap: 1.5rem; text-align: center;
 }
-.tt-start-title { font-family: var(--font-display); font-size: 2.2rem; font-weight: 700; }
-.tt-start-version { margin-top: -1.25rem; font-size: .75rem; letter-spacing: .02em; }
+.tt-start-title { font-family: var(--font-display); font-size: var(--fs-3xl); font-weight: 700; }
+.tt-start-version { margin-top: -1.25rem; font-size: var(--fs-sm); letter-spacing: .02em; }
 .tt-start-version a { color: var(--muted); text-decoration: underline; }
 .tt-start-version a:hover { color: var(--fg); }
-.tt-start-tagline { color: var(--muted); max-width: 32em; font-size: .95rem; line-height: 1.5; }
-.tt-start-advantages { list-style: none; padding: 0; display: flex; flex-direction: column; gap: .5rem; max-width: 36em; font-size: .9rem; color: var(--muted); line-height: 1.6; }
+.tt-start-tagline { color: var(--muted); max-width: 32em; font-size: var(--fs-base); line-height: var(--lh-body); }
+.tt-start-advantages { list-style: none; padding: 0; display: flex; flex-direction: column; gap: .5rem; max-width: 36em; font-size: var(--fs-md); color: var(--muted); line-height: var(--lh-body); }
 .tt-start-advantages li { text-align: left; }
-.tt-start-backup-tip { max-width: 36em; font-size: .85rem; color: var(--muted); line-height: 1.6; text-align: left; }
-.tt-mobile-block-title { font-size: 1.25rem; font-weight: 600; }
+.tt-start-backup-tip { max-width: 36em; font-size: var(--fs-md); color: var(--muted); line-height: var(--lh-body); text-align: left; }
+.tt-mobile-block-title { font-size: var(--fs-xl); font-weight: 600; }
 .tt-start-backup-tip a { color: inherit; text-decoration: underline; }
 .tt-start-buttons { display: flex; flex-direction: column; gap: .75rem; min-width: 220px; }
-.tt-start-btn { padding: .6rem 1rem; font-size: 1rem; }
+.tt-start-btn { padding: .6rem 1rem; font-size: var(--fs-base); }
 .tt-start-reopen-row { display: flex; flex-direction: column; gap: .5rem; padding: .5rem; border-radius: var(--r-lg); background: var(--panel); border: 1px solid var(--border); }
-.tt-start-autoload { display: flex; align-items: center; gap: .35rem; font-size: .8rem; color: var(--muted); cursor: pointer; padding: 0 .1rem; }
+.tt-start-autoload { display: flex; align-items: center; gap: .35rem; font-size: var(--fs-sm); color: var(--muted); cursor: pointer; padding: 0 .1rem; }
 /* The reopen box's notes: left-aligned beside a small icon, like the backup tip, and as wide as the button and checkbox
    make the box — width:0 + min-width:100% wraps a long note there instead of letting it widen the column. */
-.tt-start-autoload-hint, .tt-start-crash-note { display: flex; align-items: flex-start; gap: .4rem; width: 0; min-width: 100%; box-sizing: border-box; margin: 0; padding: 0 .1rem; font-size: .75rem; line-height: 1.45; color: var(--muted); text-align: left; text-wrap: pretty; }
+.tt-start-autoload-hint, .tt-start-crash-note { display: flex; align-items: flex-start; gap: .4rem; width: 0; min-width: 100%; box-sizing: border-box; margin: 0; padding: 0 .1rem; font-size: var(--fs-sm); line-height: var(--lh-body); color: var(--muted); text-align: left; text-wrap: pretty; }
 .tt-start-autoload-hint > .tt-icon, .tt-start-crash-note > .tt-icon { flex: none; margin-top: .1em; color: var(--brass-icon); }
-.tt-start-fallback-notice { color: var(--muted); max-width: 32em; font-size: .9rem; }
+.tt-start-fallback-notice { color: var(--muted); max-width: 32em; font-size: var(--fs-md); }
 /* Holds its line while empty, so the buttons don't shift when an open starts. */
-.tt-start-opening { min-height: 1.5em; max-width: 260px; overflow-wrap: anywhere; font-size: 1.05rem; font-weight: 500; color: var(--fg); }
-.tt-promo-card { position: relative; max-width: 36em; margin-top: 1.25rem; padding: .9rem 2.2rem .9rem 1.1rem; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--panel); text-align: left; font-size: .9rem; color: var(--muted); }
-.tt-promo-title { font-size: 1rem; margin: 0 0 .4rem; color: var(--fg); }
-.tt-promo-advantages { list-style: none; padding: 0; margin: 0 0 .6rem; display: flex; flex-direction: column; gap: .3rem; line-height: 1.5; }
-.tt-promo-note { margin: 0 0 .6rem; font-size: .8rem; }
+.tt-start-opening { min-height: 1.5em; max-width: 260px; overflow-wrap: anywhere; font-size: var(--fs-base); font-weight: 500; color: var(--fg); }
+.tt-promo-card { position: relative; max-width: 36em; margin-top: 1.25rem; padding: .9rem 2.2rem .9rem 1.1rem; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--panel); text-align: left; font-size: var(--fs-md); color: var(--muted); }
+.tt-promo-title { font-size: var(--fs-base); margin: 0 0 .4rem; color: var(--fg); }
+.tt-promo-advantages { list-style: none; padding: 0; margin: 0 0 .6rem; display: flex; flex-direction: column; gap: .3rem; line-height: var(--lh-body); }
+.tt-promo-note { margin: 0 0 .6rem; font-size: var(--fs-sm); }
 .tt-promo-action { display: block; margin: .2rem auto 0; }
 .tt-promo-card-flash { animation: tt-promo-flash .9s ease-in-out 2; }
 @keyframes tt-promo-flash { 0%, 100% { box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0); } 50% { box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .55); } }
-.tt-promo-dismiss { position: absolute; top: .3rem; right: .45rem; border: none; background: none; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: .1rem .3rem; }
+.tt-promo-dismiss { position: absolute; top: .3rem; right: .45rem; border: none; background: none; color: var(--muted); font-size: var(--fs-lg); cursor: pointer; padding: .1rem .3rem; }
 .tt-promo-dismiss:hover { color: var(--fg); }
 .tt-hidden-input { display: none; }
 
@@ -719,12 +749,10 @@ body { background: var(--bg); color: var(--fg); }
   box-shadow: var(--shadow-dialog);
   display: flex; flex-direction: column; gap: 1rem;
 }
-.tt-modal-title { font-family: var(--font-display); font-size: 1.25rem; font-weight: 700; }
-/* Only present when a caller passes ModalOptions.headerExtra (e.g.
-   action-items.ts's expand toggle + mirrored save-state pill) — every other
-   modal keeps the plain <h2> alone. */
+.tt-modal-title { font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 700; }
+/* Only present when a caller passes ModalOptions.headerExtra (Help's and
+   Preferences' close mark) — every other modal keeps the plain <h2> alone. */
 .tt-modal-title-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.tt-kanban-modal-header-extra { display: flex; align-items: center; gap: .5rem; flex: none; --tt-header-ctl-h: 2rem; /* the mirrored .tt-save-pill sits outside .tt-header, which is what defines this */ }
 .tt-modal-message { color: var(--fg); }
 .tt-modal-warning {
   margin: .75rem 0 0; padding: .5rem .6rem; border-left: 3px solid var(--danger);
@@ -734,12 +762,12 @@ body { background: var(--bg); color: var(--fg); }
 .tt-modal-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: .5rem; }
 .tt-password-form { display: flex; flex-direction: column; gap: .75rem; }
 .tt-editor-link-form { display: flex; flex-direction: column; gap: .75rem; }
-.tt-field { display: flex; flex-direction: column; gap: .25rem; font-size: .9rem; color: var(--muted); }
+.tt-field { display: flex; flex-direction: column; gap: .25rem; font-size: var(--fs-md); color: var(--muted); }
 .tt-input {
   padding: .4rem .5rem; border: 1px solid var(--border); border-radius: var(--r-sm);
-  background: var(--bg); color: var(--fg); font-size: 1rem;
+  background: var(--bg); color: var(--fg); font-size: var(--fs-base);
 }
-.tt-field-error { color: var(--danger-text); font-size: .85rem; min-height: 1.1em; }
+.tt-field-error { color: var(--danger-text); font-size: var(--fs-md); min-height: 1.1em; }
 
 /* Password-less escape hatch: sits below the Cancel/OK row, ruled off from
    the encrypted flow above it, with its disclaimer next to the button it
@@ -750,7 +778,7 @@ body { background: var(--bg); color: var(--fg); }
 }
 .tt-password-plain-hint {
   margin: 0; align-self: stretch;
-  font-size: .8rem; line-height: 1.45; color: var(--muted); max-width: 46ch;
+  font-size: var(--fs-sm); line-height: var(--lh-body); color: var(--muted); max-width: 46ch;
 }
 
 /* Date picker (replaces native <input type=date> — see ui/date-picker.ts
@@ -765,7 +793,7 @@ body { background: var(--bg); color: var(--fg); }
   display: flex; flex-direction: column; gap: .35rem; padding-bottom: .4rem;
 }
 .tt-date-picker-popover-actions { display: flex; gap: .35rem; padding: 0 .1rem; }
-.tt-date-picker-popover-actions .tt-btn { flex: 1; font-size: .8rem; padding: .3rem .4rem; }
+.tt-date-picker-popover-actions .tt-btn { flex: 1; font-size: var(--fs-sm); padding: .3rem .4rem; }
 
 /* Toast */
 .tt-toast-stack {
@@ -786,12 +814,12 @@ body { background: var(--bg); color: var(--fg); }
   flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.4rem; height: 1.4rem;
   border-radius: 50%; color: var(--toast-c); background: color-mix(in srgb, var(--toast-c) 16%, transparent);
 }
-.tt-toast-body { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; line-height: 1.4; padding-top: .08rem; }
+.tt-toast-body { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; line-height: var(--lh-snug); padding-top: .08rem; }
 .tt-toast-close { flex: none; display: inline-flex; padding: .2rem; border-radius: var(--r-sm); color: var(--muted); }
 .tt-toast:hover .tt-toast-close { color: var(--fg); background: var(--hover); }
 .tt-toast-action {
   background: transparent; color: var(--accent); border: 1px solid var(--accent); border-radius: var(--r-sm);
-  padding: .2rem .6rem; cursor: pointer; font-size: .85rem; align-self: flex-start;
+  padding: .2rem .6rem; cursor: pointer; font-size: var(--fs-md); align-self: flex-start;
 }
 .tt-toast-action:hover { background: var(--hover); }
 
@@ -801,7 +829,7 @@ body { background: var(--bg); color: var(--fg); }
 /* Read-only cross-tab banner */
 .tt-readonly-banner {
   display: flex; align-items: center; justify-content: center; gap: .75rem;
-  padding: .4rem .75rem; background: #7c2d12; color: #fff; font-size: .9rem; text-align: center;
+  padding: .4rem .75rem; background: #7c2d12; color: #fff; font-size: var(--fs-md); text-align: center;
 }
 .tt-readonly-takeover-btn { border-color: rgba(255, 255, 255, .6); color: #fff; }
 .tt-readonly-takeover-btn:hover { border-color: #fff; color: #fff; opacity: .85; }
@@ -809,7 +837,7 @@ body { background: var(--bg); color: var(--fg); }
 /* Update-available banner (fixed to viewport top: can show before any document is open) */
 .tt-update-banner {
   display: flex; flex-direction: column; align-items: center; gap: .3rem;
-  padding: .4rem .75rem; background: var(--accent); color: var(--on-accent); font-size: .9rem; text-align: center;
+  padding: .4rem .75rem; background: var(--accent); color: var(--on-accent); font-size: var(--fs-md); text-align: center;
   position: fixed; top: 0; left: 0; right: 0; z-index: 1000;
 }
 .tt-update-banner-row { display: flex; align-items: center; justify-content: center; gap: .75rem; width: 100%; }
@@ -820,9 +848,9 @@ body { background: var(--bg); color: var(--fg); }
    translucent-white fill as the actual hover highlight instead of dimming. */
 .tt-update-banner-action:hover { border-color: var(--on-accent); color: var(--on-accent); background: color-mix(in srgb, var(--on-accent) 18%, transparent); }
 .tt-update-banner-action:disabled { opacity: .5; cursor: default; }
-.tt-update-banner-dismiss { border: none; background: none; color: var(--on-accent); font-size: 1.1rem; cursor: pointer; padding: .1rem .3rem; }
+.tt-update-banner-dismiss { border: none; background: none; color: var(--on-accent); font-size: var(--fs-lg); cursor: pointer; padding: .1rem .3rem; }
 .tt-update-banner-dismiss:hover { opacity: .85; }
-.tt-update-banner-hint { margin: 0; font-size: .8rem; opacity: .9; max-width: 44em; }
+.tt-update-banner-hint { margin: 0; font-size: var(--fs-sm); opacity: .9; max-width: 44em; }
 
 /* Team sidebar */
 .tt-team-list { display: flex; flex-direction: column; }
@@ -835,23 +863,23 @@ body { background: var(--bg); color: var(--fg); }
 /* Selection reads through fill + bar, not weight: bold is wider, so the active
    row would wrap/clip sooner than its neighbours. */
 .tt-team-item.active { border-left-color: var(--accent); background: var(--selected); --row-bg: color-mix(in srgb, var(--accent) 20%, var(--panel)); }
-.tt-team-num { color: var(--muted); font-size: .8rem; min-width: 1.4em; text-align: right; }
-.tt-team-emoji { font-size: 1rem; }
+.tt-team-num { color: var(--muted); font-size: var(--fs-sm); min-width: 1.4em; text-align: right; }
+.tt-team-emoji { font-size: var(--fs-base); }
 /* Long names wrap to two lines, then shrink (ui/fit-text.ts sets font-size inline), then ellipsis; anywhere-breaking keeps one
    unbroken word from forcing the row wider than the sidebar. */
 .tt-team-name {
-  font-family: var(--font-display); flex: 1; min-width: 0; line-height: 1.25;
+  font-family: var(--font-display); flex: 1; min-width: 0; line-height: var(--lh-tight);
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
   overflow: hidden; overflow-wrap: anywhere;
 }
 /* Takes no room of its own: a real button box, but its negative margin (its width plus the flex gap) cancels its footprint, so it floats over the name's tail on hover, on the row's own fill so the text does not show through. */
 .tt-team-edit-btn { position: relative; flex: none; width: var(--ctl-h-sm); margin-left: calc(-1 * var(--ctl-h-sm) - .4rem); opacity: 0; border: none; background: var(--row-bg); box-shadow: -.5rem 0 .4rem var(--row-bg); }
 .tt-team-item:hover .tt-team-edit-btn, .tt-team-edit-btn:focus { opacity: 1; }
-.tt-sidebar-heading { padding: .7rem .75rem .25rem; font-size: .78rem; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+.tt-sidebar-heading { padding: .7rem .75rem .25rem; font-size: var(--fs-sm); font-weight: 700; color: var(--muted); letter-spacing: .02em; }
 /* A quiet row, not a bordered bar: it is the last entry of the list it adds to, and only takes a fill on hover. */
 .tt-team-add-btn {
   width: calc(100% - 1rem); margin: .25rem .5rem .5rem; justify-content: flex-start; gap: .5rem;
-  border-color: transparent; color: var(--muted); padding: .4rem .5rem; font-size: .9rem; line-height: 1.2;
+  border-color: transparent; color: var(--muted); padding: .4rem .5rem; font-size: var(--fs-md); line-height: var(--lh-tight);
 }
 .tt-team-add-btn:hover { border-color: transparent; color: var(--accent); background: var(--hover); }
 .tt-team-item.drag-over-top { box-shadow: inset 0 2px 0 0 var(--accent); }
@@ -860,7 +888,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-due-btn { position: relative; margin: .6rem .6rem .5rem; width: calc(100% - 1.2rem); display: flex; align-items: center; justify-content: center; gap: .4rem; }
 .tt-due-btn.tt-due-empty { display: none; }
 .tt-team-due-badge {
-  font-family: var(--font-data); font-size: .7rem; font-weight: 700; line-height: 1.05rem;
+  font-family: var(--font-data); font-size: var(--fs-xs); font-weight: 700; line-height: 1.05rem;
   border-radius: 999px; min-width: 1.05rem; height: 1.05rem; padding: 0 .4rem;
   background: var(--danger); color: var(--on-danger); flex: none; cursor: pointer; border: none;
   transition: filter var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
@@ -871,7 +899,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-team-due-badge:hover, .tt-team-due-badge:focus-visible { filter: brightness(1.15); transform: scale(1.08); }
 
 .tt-due-list { display: flex; flex-direction: column; gap: .15rem; max-height: 60vh; overflow-y: auto; }
-.tt-due-section-heading { font-weight: 700; margin-top: .6rem; color: var(--muted); font-size: .8rem; text-transform: uppercase; }
+.tt-due-section-heading { font-weight: 700; margin-top: .6rem; color: var(--muted); font-size: var(--fs-sm); text-transform: uppercase; }
 .tt-due-section-heading:first-child { margin-top: 0; }
 .tt-due-row { display: flex; align-items: center; gap: .5rem; padding: var(--row-pad); border-radius: var(--r-md); cursor: pointer; border: 1px solid transparent; }
 .tt-due-row:hover { background: var(--hover-soft); }
@@ -880,8 +908,8 @@ body { background: var(--bg); color: var(--fg); }
    team and date columns a fixed width, titles all end (and dates start) at the
    same x. */
 .tt-due-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tt-due-row-team { color: var(--muted); font-size: .85rem; flex: none; width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tt-due-row-date { font-family: var(--font-data); font-size: .8rem; color: var(--muted); flex: none; white-space: nowrap; min-width: 12rem; text-align: right; }
+.tt-due-row-team { color: var(--muted); font-size: var(--fs-md); flex: none; width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-due-row-date { font-family: var(--font-data); font-size: var(--fs-sm); color: var(--muted); flex: none; white-space: nowrap; min-width: 12rem; text-align: right; }
 .tt-team-form { display: flex; flex-direction: column; gap: .75rem; }
 
 /* Panes */
@@ -894,8 +922,8 @@ body { background: var(--bg); color: var(--fg); }
   display: flex; flex-direction: column; align-items: center; gap: 1rem;
   text-align: center; max-width: 28em; padding: 2rem;
 }
-.tt-no-teams .tt-pane-cta p { color: var(--muted); font-size: 1.05rem; }
-.tt-no-teams .tt-no-teams-hint { font-size: .88rem; opacity: .8; margin-top: -.25rem; }
+.tt-no-teams .tt-pane-cta p { color: var(--muted); font-size: var(--fs-base); }
+.tt-no-teams .tt-no-teams-hint { font-size: var(--fs-md); opacity: .8; margin-top: -.25rem; }
 .tt-pane {
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
   border: 2px solid var(--border);
@@ -920,13 +948,13 @@ body { background: var(--bg); color: var(--fg); }
 .tt-pane-tabs { display: none; align-items: stretch; align-self: stretch; min-width: 0; margin: calc(-1 * var(--bar-pad-y)) 0 calc(-1 * var(--bar-pad-y)) var(--sp-1); }
 .tt-pane-tab {
   display: inline-flex; align-items: center; gap: .4rem; padding: 0 .55rem; border: none; border-bottom: var(--state-bar) solid transparent; border-radius: 0;
-  background: transparent; color: var(--fg); font-family: var(--font-display); font-size: .95rem; white-space: nowrap; cursor: pointer;
+  background: transparent; color: var(--fg); font-family: var(--font-display); font-size: var(--fs-base); white-space: nowrap; cursor: pointer;
 }
 .tt-pane-tab { position: relative; }
 /* The current tab's bar eases in with its wash (the shared row rule eases only the wash). */
 .tt-pane-tab { transition: background-color var(--dur-fast) var(--ease), border-bottom-color var(--dur-fast) var(--ease); }
 /* The F-key that opens the tab: a tiny corner tag, lower right, so it costs no width. */
-.tt-pane-tab-key { position: absolute; right: 3px; bottom: 2px; font-family: var(--font-data); font-size: .55rem; line-height: 1; color: var(--muted); font-weight: 400; pointer-events: none; }
+.tt-pane-tab-key { position: absolute; right: 3px; bottom: 2px; font-family: var(--font-data); font-size: var(--fs-2xs); line-height: 1; color: var(--muted); font-weight: 400; pointer-events: none; }
 .tt-pane-tab-key::before { content: attr(data-key); }
 /* Due dot (panes.ts dueDot): on a module's icon in the tabs and the menu, top right so it stays clear of the F-key tag, and on the closed dropdown button for the other modules. No count, the sidebar's due button has it; the colours are .tt-team-due-badge's, red when anything is overdue, brass when all of it is still ahead. */
 .tt-pane-tab .tt-kind-icon, .tt-pane-menu-item .tt-kind-icon, .tt-pane-modules-btn { position: relative; }
@@ -982,7 +1010,7 @@ body { background: var(--bg); color: var(--fg); }
   display: inline-flex; align-items: center; gap: .3rem; min-width: 0;
   background: transparent; border: none; color: var(--fg); cursor: pointer;
   box-sizing: border-box; height: var(--ctl-h); padding: 0 .35rem; border-radius: var(--r-sm); font-family: var(--font-display);
-  font-weight: 700; font-size: 1rem;
+  font-weight: 700; font-size: var(--fs-base);
 }
 .tt-pane-title-trigger:not(:disabled):hover { background: var(--hover); color: var(--accent); }
 .tt-pane-title-trigger:disabled { cursor: not-allowed; opacity: .6; }
@@ -995,7 +1023,7 @@ body { background: var(--bg); color: var(--fg); }
   0%, 100% { background: rgba(var(--accent-rgb), 0); color: inherit; }
   50% { background: rgba(var(--accent-rgb), .55); color: var(--accent); }
 }
-.tt-pane-title-chev { font-size: 1.1rem; opacity: .8; flex: none; display: inline-flex; }
+.tt-pane-title-chev { font-size: var(--fs-lg); opacity: .8; flex: none; display: inline-flex; }
 .tt-pane-body { flex: 1; overflow: auto; min-height: 0; }
 .tt-pane-empty, .tt-pane-placeholder {
   display: flex; align-items: center; justify-content: center; height: 100%;
@@ -1014,12 +1042,12 @@ body { background: var(--bg); color: var(--fg); }
 }
 .tt-pane-menu-item {
   background: transparent; color: var(--fg); border: none; text-align: left;
-  padding: var(--row-pad); border-radius: var(--r-sm); cursor: pointer; font-size: .95rem;
+  padding: var(--row-pad); border-radius: var(--r-sm); cursor: pointer; font-size: var(--fs-base);
   display: flex; align-items: center; justify-content: space-between; gap: .75rem;
 }
 .tt-pane-menu-item:hover { background: var(--hover); }
 .tt-pane-menu-item.selected, .tt-pane-menu-item.selected:hover { background: var(--selected); }
-.tt-pane-menu-hotkey { font-size: .75rem; opacity: .5; flex: none; }
+.tt-pane-menu-hotkey { font-size: var(--fs-sm); opacity: .5; flex: none; }
 .tt-pane-menu-label { flex: 1; white-space: nowrap; }
 .tt-pane-menu-check { display: inline-block; width: 1.1em; color: var(--accent); font-weight: 700; }
 .tt-pane-menu-item[aria-current='true'] .tt-pane-menu-label { font-weight: 700; }
@@ -1035,7 +1063,7 @@ body { background: var(--bg); color: var(--fg); }
   width: min(42rem, 92vw); max-height: 60vh; display: flex; flex-direction: column;
   box-shadow: var(--shadow-dialog); overflow: hidden;
 }
-.tt-palette-input { border: none; border-bottom: 1px solid var(--border); border-radius: 0; padding: .75rem; font-size: 1.05rem; }
+.tt-palette-input { border: none; border-bottom: 1px solid var(--border); border-radius: 0; padding: .75rem; font-size: var(--fs-base); }
 .tt-palette-input:focus { outline: none; }
 .tt-palette-list { overflow-y: auto; padding: .25rem; }
 /* Sections (core/switcher.ts): each group gets a heading, and every group after
@@ -1043,7 +1071,7 @@ body { background: var(--bg); color: var(--fg); }
    as separate lists at a glance. */
 .tt-palette-group + .tt-palette-group { margin-top: .35rem; padding-top: .35rem; border-top: 1px solid var(--border); }
 .tt-palette-heading {
-  padding: .25rem .6rem; font-size: .85rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  padding: .25rem .6rem; font-size: var(--fs-md); font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
   color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 /* One line per entry whatever the title length: the label ellipsizes (full text
@@ -1053,9 +1081,9 @@ body { background: var(--bg); color: var(--fg); }
 .tt-palette-item:hover { background: var(--hover); }
 .tt-palette-item.selected, .tt-palette-item.selected:hover { background: var(--selected); }
 .tt-palette-label { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tt-palette-due, .tt-palette-hint { flex: none; color: var(--muted); font-size: .85rem; white-space: nowrap; }
+.tt-palette-due, .tt-palette-hint { flex: none; color: var(--muted); font-size: var(--fs-md); white-space: nowrap; }
 .tt-palette-hint { font-family: inherit; }
-.tt-palette-team { flex: none; max-width: 10rem; color: var(--muted); font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-palette-team { flex: none; max-width: 10rem; color: var(--muted); font-size: var(--fs-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* --muted is tuned for the page, and dipped under 4.5:1 on the --selected wash. */
 .tt-palette-item.selected .tt-palette-due, .tt-palette-item.selected .tt-palette-team, .tt-palette-item.selected .tt-palette-hint { color: color-mix(in srgb, var(--muted) 70%, var(--fg)); }
 .tt-palette-remove {
@@ -1099,7 +1127,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-search-clear-btn {
   display: none; position: absolute; right: .35rem; top: 0; height: var(--tt-header-ctl-h); width: 1.5rem;
   align-items: center; justify-content: center; border: none; background: transparent;
-  color: var(--muted); font-size: 1.1rem; line-height: 1; cursor: pointer; border-radius: var(--r-sm);
+  color: var(--muted); font-size: var(--fs-lg); line-height: 1; cursor: pointer; border-radius: var(--r-sm);
 }
 .tt-search-clear-btn.visible { display: flex; }
 .tt-search-clear-btn:hover { color: var(--fg); background: var(--hover); }
@@ -1112,15 +1140,15 @@ body { background: var(--bg); color: var(--fg); }
 .tt-search-dropdown.open { display: block; }
 .tt-search-all-teams {
   display: flex; align-items: center; gap: .35rem; padding: .3rem .5rem;
-  color: var(--muted); font-size: .85rem; border-bottom: 1px solid var(--border); margin-bottom: .25rem;
+  color: var(--muted); font-size: var(--fs-md); border-bottom: 1px solid var(--border); margin-bottom: .25rem;
 }
 .tt-search-row { padding: var(--row-pad); border-radius: var(--r-sm); cursor: pointer; }
 .tt-search-row:hover { background: var(--hover); }
 .tt-search-row.selected, .tt-search-row.selected:hover { background: var(--selected); }
-.tt-search-row-main { display: flex; align-items: center; gap: .4rem; font-size: .95rem; }
-.tt-search-team { color: var(--muted); font-size: .8rem; }
+.tt-search-row-main { display: flex; align-items: center; gap: .4rem; font-size: var(--fs-base); }
+.tt-search-team { color: var(--muted); font-size: var(--fs-sm); }
 .tt-search-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tt-search-snippet { color: var(--muted); font-size: .85rem; margin-top: .1rem; overflow-wrap: anywhere; /* a long URL has no break opportunity */ }
+.tt-search-snippet { color: var(--muted); font-size: var(--fs-md); margin-top: .1rem; overflow-wrap: anywhere; /* a long URL has no break opportunity */ }
 .tt-search-snippet mark { background: rgba(var(--accent-rgb), .3); color: inherit; border-radius: 2px; }
 .tt-search-empty { padding: .5rem .6rem; color: var(--muted); }
 
@@ -1192,7 +1220,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-editor-toolbar-spacer { flex: 1; }
 .editor {
   flex: 1; overflow: auto; min-height: 0; padding: .75rem 1rem 3rem; outline: none;
-  line-height: 1.5;
+  line-height: var(--lh-body);
   /* Faint ruled-paper texture — background-attachment:local scrolls the
      rule lines with the content instead of staying fixed to the viewport,
      so they stay aligned to the text as the note scrolls. */
@@ -1205,10 +1233,10 @@ body { background: var(--bg); color: var(--fg); }
    nested <hN> — which Chromium's formatBlock can still produce on an odd
    selection — must render at a fixed size, never compound to 2x/4x per
    level. rem keeps the root font-size preference scaling them. */
-.editor h1, .editor h2, .editor h3 { font-family: var(--font-display); font-weight: 600; margin: .5em 0 .25em; line-height: 1.25; }
-.editor h1 { font-size: 1.6rem; }
-.editor h2 { font-size: 1.35rem; }
-.editor h3 { font-size: 1.15rem; }
+.editor h1, .editor h2, .editor h3 { font-family: var(--font-display); font-weight: 600; margin: .5em 0 .25em; line-height: var(--lh-tight); }
+.editor h1 { font-size: var(--fs-2xl); }
+.editor h2 { font-size: var(--fs-xl); }
+.editor h3 { font-size: var(--fs-lg); }
 .editor ul, .editor ol { padding-left: 1.5em; }
 /* Checklist items (editor.ts's makeTask). The box is the <li>'s ::before,
    drawn in the item's left padding: that padding is the gutter a click
@@ -1257,7 +1285,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-cb-controls { position: absolute; z-index: 6; display: flex; gap: 2px; }
 .tt-cb-controls[hidden] { display: none; }
 .tt-cb-btn {
-  box-sizing: border-box; min-width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; font-size: .95rem; line-height: 1;
+  box-sizing: border-box; min-width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0; font-size: var(--fs-base); line-height: 1;
   background: var(--panel); color: var(--fg); border: 1px solid var(--border);
   border-radius: var(--r-sm); cursor: pointer;
 }
@@ -1302,14 +1330,14 @@ body { background: var(--bg); color: var(--fg); }
   border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-pop);
   min-width: 200px; max-width: 320px; max-height: 260px; overflow-y: auto; padding: .25rem;
 }
-.tt-atref-item { padding: var(--row-pad); border-radius: var(--r-sm); cursor: pointer; font-size: .9rem; }
+.tt-atref-item { padding: var(--row-pad); border-radius: var(--r-sm); cursor: pointer; font-size: var(--fs-md); }
 .tt-atref-item:hover { background: var(--hover); }
-.tt-atref-path { margin-left: var(--sp-2); color: var(--muted); font-size: .8rem; }
+.tt-atref-path { margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .tt-atref-item.selected, .tt-atref-item.selected:hover { background: var(--selected); }
-.tt-atref-group-header { padding: .3rem .6rem .15rem; font-size: .8rem; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .03em; }
+.tt-atref-group-header { padding: .3rem .6rem .15rem; font-size: var(--fs-sm); font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .03em; }
 /* The editor's More menu: an Insert row carries its typed shortcut (/ or @) at the right edge. */
 .tt-more-menu-item { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); }
-.tt-more-menu-hint { font: inherit; font-size: .8rem; color: var(--muted); }
+.tt-more-menu-hint { font: inherit; font-size: var(--fs-sm); color: var(--muted); }
 .tt-templates-empty { color: var(--muted); cursor: default; }
 .tt-templates-empty:hover { background: none; }
 
@@ -1321,7 +1349,7 @@ body { background: var(--bg); color: var(--fg); }
 }
 .tt-context-menu-item {
   display: flex; align-items: center; gap: .4rem; width: 100%; text-align: left; padding: var(--row-pad); border-radius: var(--r-sm);
-  cursor: pointer; font-size: .9rem; background: none; border: none; color: inherit; font-family: inherit;
+  cursor: pointer; font-size: var(--fs-md); background: none; border: none; color: inherit; font-family: inherit;
 }
 .tt-context-menu-item:hover { background: var(--hover); }
 .tt-context-menu-item.danger { color: var(--danger-text); }
@@ -1329,7 +1357,7 @@ body { background: var(--bg); color: var(--fg); }
 
 /* Backlinks badge/chip + popover (references pointing at a person/day/action/milestone/risk) */
 .tt-backlinks-chip {
-  display: inline-flex; align-items: center; justify-content: center; font-size: .7rem;
+  display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-xs);
   height: 1.2rem; line-height: 1.2rem; padding: 0 .4rem; border-radius: 999px;
   border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 700;
   cursor: pointer; flex: none;
@@ -1346,16 +1374,16 @@ body { background: var(--bg); color: var(--fg); }
   border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-pop);
   min-width: 240px; max-width: 360px; max-height: 320px; overflow-y: auto; padding: .25rem;
 }
-.tt-backlinks-group-header { padding: .3rem .6rem .15rem; font-size: .8rem; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .03em; }
+.tt-backlinks-group-header { padding: .3rem .6rem .15rem; font-size: var(--fs-sm); font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .03em; }
 .tt-backlinks-row { padding: var(--row-pad); border-radius: var(--r-sm); cursor: pointer; }
 .tt-backlinks-row:hover { background: var(--hover); }
-.tt-backlinks-row-title { font-size: .85rem; font-weight: 600; }
-.tt-backlinks-row-snippet { font-size: .8rem; color: var(--muted); margin-top: .1rem; }
+.tt-backlinks-row-title { font-size: var(--fs-md); font-weight: 600; }
+.tt-backlinks-row-snippet { font-size: var(--fs-sm); color: var(--muted); margin-top: .1rem; }
 /* Shared empty pane (ui/empty-state.ts): muted icon, one sentence, nothing else (the pane's toolbar already has the add button). */
 .tt-empty-state { display: flex; flex-direction: column; align-items: center; gap: .6rem; padding: 2.5rem 1rem; text-align: center; color: var(--muted); }
 .tt-empty-state-icon { display: inline-flex; opacity: .6; }
-.tt-empty-state-text { max-width: 28em; line-height: 1.5; }
-.tt-backlinks-empty { padding: .4rem .6rem; color: var(--muted); font-size: .85rem; }
+.tt-empty-state-text { max-width: 28em; line-height: var(--lh-body); }
+.tt-backlinks-empty { padding: .4rem .6rem; color: var(--muted); font-size: var(--fs-md); }
 
 /* Emoji picker popup (team emoji fields) */
 .tt-emoji-popup {
@@ -1365,7 +1393,7 @@ body { background: var(--bg); color: var(--fg); }
 }
 .tt-emoji-tabs { display: flex; border-bottom: 1px solid var(--border); flex: none; }
 .tt-emoji-tab {
-  flex: 1; padding: .4rem .3rem; font-size: .75rem; background: none; border: none;
+  flex: 1; padding: .4rem .3rem; font-size: var(--fs-sm); background: none; border: none;
   color: var(--muted); cursor: pointer;
 }
 .tt-emoji-tab:hover { color: var(--fg); background: var(--hover); }
@@ -1375,12 +1403,12 @@ body { background: var(--bg); color: var(--fg); }
   overflow-y: auto; flex: 1 1 auto;
 }
 .tt-emoji-grid button {
-  background: none; border: none; font-size: 1.2rem; line-height: 1; padding: .3rem;
+  background: none; border: none; font-size: var(--fs-lg); line-height: 1; padding: .3rem;
   border-radius: var(--r-sm); cursor: pointer;
 }
 .tt-emoji-grid button:hover { background: var(--hover); }
 .tt-emoji-hint {
-  flex: none; padding: .4rem .6rem; font-size: .7rem; color: var(--muted);
+  flex: none; padding: .4rem .6rem; font-size: var(--fs-xs); color: var(--muted);
   border-top: 1px solid var(--border);
 }
 
@@ -1415,7 +1443,7 @@ body { background: var(--bg); color: var(--fg); }
 /* The chip's slots add no box of their own: an empty one leaves no gap, a filled one lays the chip out in its row. */
 .tt-notes-list-badge-slot, .tt-notes-list-chip-slot { display: contents; }
 .tt-notes-list-heading {
-  flex: 1; min-width: 0; font-size: .85rem; font-weight: 700; color: var(--muted);
+  flex: 1; min-width: 0; font-size: var(--fs-md); font-weight: 700; color: var(--muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .tt-notes-list-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--sp-2); display: flex; flex-direction: column; }
@@ -1426,7 +1454,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-notes-list-row {
   display: flex; align-items: center; gap: .4rem; padding: var(--row-pad);
   padding-left: calc(.6rem + var(--depth, 0) * 1rem);
-  border-left: var(--state-bar) solid transparent; cursor: pointer; font-size: .9rem;
+  border-left: var(--state-bar) solid transparent; cursor: pointer; font-size: var(--fs-md);
 }
 .tt-notes-list-row:hover { background: var(--hover-soft); }
 .tt-notes-list-row.tt-notes-list-current { border-left-color: var(--accent); background: var(--selected); }
@@ -1436,7 +1464,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-notes-list-twisty { flex: none; display: inline-flex; width: 12px; color: var(--muted); }
 .tt-notes-list-row > .tt-icon { color: var(--muted); }
 .tt-notes-list-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tt-notes-list-badge { flex: none; font-size: .72rem; color: var(--muted); }
+.tt-notes-list-badge { flex: none; font-size: var(--fs-xs); color: var(--muted); }
 /* On the current row's --selected wash, --muted at this size falls below AA in several palettes (a11y.spec.ts): full text color there. */
 .tt-notes-list-current .tt-notes-list-badge { color: var(--fg); }
 /* Row action: hidden until the row it acts on is hovered or focused (.tt-btn eases the opacity). */
@@ -1463,11 +1491,11 @@ body { background: var(--bg); color: var(--fg); }
   display: flex; align-items: center; justify-content: space-between; gap: .25rem; min-height: 2.5rem; padding: .3rem .4rem;
   background: color-mix(in srgb, var(--accent) 11%, var(--panel)); border-bottom: 1px solid var(--border);
 }
-.tt-calendar-month-label { font-family: var(--font-display); font-weight: 600; font-size: 1rem; text-align: center; flex: 1; }
+.tt-calendar-month-label { font-family: var(--font-display); font-weight: 600; font-size: var(--fs-base); text-align: center; flex: 1; }
 .tt-calendar-nav-btn { border-color: transparent; }
 .tt-calendar-weekdays, .tt-calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); margin: 0 .45rem; }
 .tt-calendar-weekdays { margin-top: .3rem; }
-.tt-calendar-weekday { text-align: center; font-family: var(--font-data); font-size: .6rem; text-transform: uppercase; letter-spacing: .05em; color: color-mix(in srgb, var(--muted) 60%, var(--fg)); padding: .15rem 0 .25rem; }
+.tt-calendar-weekday { text-align: center; font-family: var(--font-data); font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .05em; color: color-mix(in srgb, var(--muted) 60%, var(--fg)); padding: .15rem 0 .25rem; }
 /* One hairline at the top of every week row: the row height is fixed so the rule can be a repeating gradient instead of a wrapper per week. */
 .tt-calendar-grid {
   --cal-row: 2rem; grid-auto-rows: var(--cal-row); margin-bottom: .45rem;
@@ -1475,7 +1503,7 @@ body { background: var(--bg); color: var(--fg); }
 }
 .tt-calendar-day {
   position: relative; align-self: stretch; margin: 2px 1px; padding: .15rem 0 0; border: none; border-radius: var(--r-sm); background: transparent;
-  color: var(--fg); cursor: pointer; font-size: .8rem; font-variant-numeric: tabular-nums;
+  color: var(--fg); cursor: pointer; font-size: var(--fs-sm); font-variant-numeric: tabular-nums;
 }
 .tt-calendar-day:hover { background: var(--hover); }
 .tt-calendar-day-blank { cursor: default; display: grid; place-items: center; }
@@ -1504,8 +1532,8 @@ body { background: var(--bg); color: var(--fg); }
      regardless of how close accent/background luminance happen to land. */
   box-shadow: 0 0 0 2px var(--fg);
 }
-.tt-calendar-flag { position: absolute; top: 1px; right: 1px; font-size: .6rem; line-height: 1; }
-.tt-calendar-check { position: absolute; top: 1px; left: 1px; font-size: .6rem; line-height: 1; }
+.tt-calendar-flag { position: absolute; top: 1px; right: 1px; font-size: var(--fs-2xs); line-height: 1; }
+.tt-calendar-check { position: absolute; top: 1px; left: 1px; font-size: var(--fs-2xs); line-height: 1; }
 .tt-calendar-day-selected .tt-calendar-flag, .tt-calendar-day-selected .tt-calendar-check { color: var(--on-accent); }
 
 /* People tree module (stakeholders / members) — org-chart layout */
@@ -1517,7 +1545,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-people-root-drop {
   display: none; position: absolute; top: .3rem; left: .3rem; right: .3rem; z-index: 5;
   padding: .5rem .75rem; border: 2px dashed var(--accent); border-radius: var(--r-lg);
-  color: var(--fg); background: var(--bg); font-size: .85rem; text-align: center;
+  color: var(--fg); background: var(--bg); font-size: var(--fs-md); text-align: center;
 }
 .tt-people-root-drop.active { display: block; }
 .tt-people-root-drop.drag-over { color: var(--accent); background: rgba(var(--accent-rgb), .12); }
@@ -1546,14 +1574,14 @@ body { background: var(--bg); color: var(--fg); }
 /* A due 1:1: the same dot as .tt-due-dot (red when late, brass when due soon), tucked inside the top-right corner rather than on the border. */
 .tt-org-due { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
 .tt-org-due.soon { background: var(--brass); }
-.tt-org-name { font-family: var(--font-display); font-weight: 700; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; padding: 0 .9rem; box-sizing: border-box; }
+.tt-org-name { font-family: var(--font-display); font-weight: 700; line-height: var(--lh-snug); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; padding: 0 .9rem; box-sizing: border-box; }
 /* line-height/padding are load-bearing, not spacing taste: `overflow: hidden`
    (needed for the ellipsis) clips at the padding box, and both the synthesized
    oblique of the body font — Bahnschrift has no true italic — and the search
    highlight band (::highlight(tt-search), which paints the font's full
    ascent..descent, taller than a `normal` line box at this size) spill past a
    tight content box, so roles rendered visibly shaved on the right and bottom. */
-.tt-org-role { font-size: .85em; font-style: italic; opacity: .75; line-height: 1.4; padding: 0 .9rem; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tt-org-role { font-size: .85em; font-style: italic; opacity: .75; line-height: var(--lh-snug); padding: 0 .9rem; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .tt-org-box.tt-people-drop-before { box-shadow: inset 2px 0 0 0 var(--accent); }
 .tt-org-box.tt-people-drop-after { box-shadow: inset -2px 0 0 0 var(--accent); }
 .tt-org-box.tt-people-drop-child { background: rgba(var(--accent-rgb), .18); }
@@ -1613,7 +1641,7 @@ body { background: var(--bg); color: var(--fg); }
    space-between's even spread across every child. */
 .tt-kanban-col-head .tt-kanban-add-btn { margin-left: auto; }
 /* Tier 3 like the column's trash beside it, so every column head is the same height whether or not it has one. */
-.tt-kanban-add-btn { box-sizing: border-box; height: var(--ctl-h-sm); display: inline-flex; align-items: center; border: 1px dashed var(--border); background: transparent; color: var(--muted); border-radius: var(--r-md); padding: 0 .5rem; font-size: .82rem; cursor: pointer; white-space: nowrap; flex: none; }
+.tt-kanban-add-btn { box-sizing: border-box; height: var(--ctl-h-sm); display: inline-flex; align-items: center; border: 1px dashed var(--border); background: transparent; color: var(--muted); border-radius: var(--r-md); padding: 0 .5rem; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; flex: none; }
 .tt-kanban-add-btn:hover { color: var(--fg); border-color: var(--accent); }
 /* Invisible height-matcher in the Done/Cancelled head, which has no add button of its own. */
 .tt-kanban-head-spacer { visibility: hidden; pointer-events: none; }
@@ -1628,7 +1656,7 @@ body { background: var(--bg); color: var(--fg); }
 
 .tt-kanban-col-name { cursor: pointer; position: relative; padding-right: 1.1rem; }
 .tt-kanban-col-name::after {
-  content: '✎'; position: absolute; right: 0; top: 0; opacity: 0; font-size: .75rem; transition: opacity var(--dur-fast) var(--ease);
+  content: '✎'; position: absolute; right: 0; top: 0; opacity: 0; font-size: var(--fs-sm); transition: opacity var(--dur-fast) var(--ease);
 }
 .tt-kanban-col-name:hover::after { opacity: .6; }
 .tt-kanban-col-rename-input { font: inherit; font-weight: 700; width: 100%; }
@@ -1639,7 +1667,7 @@ body { background: var(--bg); color: var(--fg); }
 /* Grip is the sole drag source for column reorder (wireColumnHeaderDrag) —
    distinct from the header itself so clicking the name/rename input/buttons
    never gets mistaken for the start of a drag. */
-.tt-kanban-col-grip { cursor: grab; opacity: .38; padding: 0 .35rem 0 0; font-size: .9rem; line-height: 1; user-select: none; flex: none; }
+.tt-kanban-col-grip { cursor: grab; opacity: .38; padding: 0 .35rem 0 0; font-size: var(--fs-md); line-height: 1; user-select: none; flex: none; }
 .tt-kanban-col-grip:hover, .tt-kanban-col-grip:focus-visible { opacity: .85; }
 .tt-kanban-col-grip:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 .tt-kanban-col-grip:active { cursor: grabbing; }
@@ -1670,8 +1698,8 @@ body { background: var(--bg); color: var(--fg); }
 /* Leaves clear space for the full-width .tt-kanban-trash bar below (see
    there) — the two must never visually overlap. */
 .tt-kanban.dragging .tt-kanban-dropzone { bottom: 44px; }
-.tt-kanban-empty { color: var(--muted); padding: .5rem; font-size: .85rem; }
-.tt-kanban-zone-label { display: flex; align-items: center; justify-content: space-between; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding-bottom: .3rem; flex: none; }
+.tt-kanban-empty { color: var(--muted); padding: .5rem; font-size: var(--fs-md); }
+.tt-kanban-zone-label { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding-bottom: .3rem; flex: none; }
 /* Hidden until the zone it clears is hovered (its label row, or the body of cards under it), or the button is focused. */
 .tt-kanban-zone-trash { border: none; background: transparent; opacity: 0; cursor: pointer; }
 .tt-kanban-zone-label:hover .tt-kanban-zone-trash, .tt-kanban-zone-label:has(+ .tt-kanban-col-body-wrap:hover) .tt-kanban-zone-trash, .tt-kanban-zone-trash:focus { opacity: 1; }
@@ -1692,7 +1720,7 @@ body { background: var(--bg); color: var(--fg); }
   display: flex; justify-content: space-between; align-items: center; gap: .5rem; min-height: 1.45rem; padding: .2rem .75rem;
   background: color-mix(in srgb, var(--stripe) 15%, var(--panel)); border-bottom: 1px solid color-mix(in srgb, var(--stripe) 38%, var(--border));
   /* --muted is tuned for plain surfaces; on the tint it is pulled a fifth toward --fg (AA in every palette x theme, test/palette-contrast.test.ts). */
-  font-family: var(--font-data); font-size: .7rem; color: color-mix(in srgb, var(--muted) 80%, var(--fg));
+  font-family: var(--font-data); font-size: var(--fs-xs); color: color-mix(in srgb, var(--muted) 80%, var(--fg));
 }
 .tt-kanban-card.color-slate { --stripe: var(--card-slate); }
 .tt-kanban-card.color-brass { --stripe: var(--card-brass); }
@@ -1707,16 +1735,16 @@ body { background: var(--bg); color: var(--fg); }
    above, where it costs no rows. Two-line clamp with the full text on the
    card's own `title` attribute, so nothing is lost, only folded. */
 .tt-kanban-card-title {
-  font-weight: 600; font-size: .9rem; line-height: 1.35; padding: .45rem .75rem .15rem;
+  font-weight: 600; font-size: var(--fs-md); line-height: var(--lh-snug); padding: .45rem .75rem .15rem;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 /* Wraps, not nowrap: a card can carry up to four chips (due / assignee / tag
    / backlinks) and at the larger text sizes their combined width outruns the
    card whatever the column width — so let them fall to a second line instead
    of clipping. row-gap keeps the wrapped line from touching. */
-.tt-kanban-card-meta { display: flex; flex-wrap: wrap; gap: .3rem .55rem; align-items: center; padding: .1rem .55rem .45rem .75rem; font-size: .7rem; color: var(--muted); font-family: var(--font-data); }
+.tt-kanban-card-meta { display: flex; flex-wrap: wrap; gap: .3rem .55rem; align-items: center; padding: .1rem .55rem .45rem .75rem; font-size: var(--fs-xs); color: var(--muted); font-family: var(--font-data); }
 /* The tag is a small-caps label in the band, in the card's own color, pulled toward the text color far enough to keep AA on the tint in every palette x theme (test/palette-contrast.test.ts; 60% fell short on light brass). */
-.tt-kanban-card-tag { color: color-mix(in srgb, var(--stripe) 55%, var(--fg)); font-size: .62rem; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; white-space: nowrap; }
+.tt-kanban-card-tag { color: color-mix(in srgb, var(--stripe) 55%, var(--fg)); font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; white-space: nowrap; }
 /* No margin-left:auto — that pushed the chip to the card's right edge and,
    in a wrapping row, stranded it alone past the edge. It now flows inline
    with the other chips and wraps with them. */
@@ -1745,7 +1773,7 @@ body { background: var(--bg); color: var(--fg); }
   display: none; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; z-index: 6;
   align-items: center; justify-content: center;
   border-top: 2px dashed var(--danger); color: var(--danger-text);
-  background: var(--bg); font-size: .85rem; text-align: center;
+  background: var(--bg); font-size: var(--fs-md); text-align: center;
 }
 .tt-kanban-trash.active { display: flex; }
 .tt-kanban-trash.drag-over { background: rgba(var(--accent-rgb), .12); }
@@ -1756,7 +1784,6 @@ body { background: var(--bg); color: var(--fg); }
    showed square). Safe to clip: the editor's popups (more menu, @ and / lists) are fixed, on <body>.
    The milestone and risk follow-up editors below are the same bordered box. */
 .tt-kanban-form .tt-editor { height: auto; border: 1px solid var(--border); border-radius: var(--r-md); overflow: clip; }
-.tt-kanban-form .editor { min-height: 240px; max-height: 55vh; overflow-y: auto; }
 .tt-kanban-form-row { display: flex; gap: .6rem; }
 .tt-kanban-form-row .tt-field { flex: 1; }
 /* Assignee chip — same color language as .editor a.ref (line ~676), since
@@ -1765,11 +1792,11 @@ body { background: var(--bg); color: var(--fg); }
 .tt-kanban-assignee-chip {
   display: inline-flex; align-items: center; gap: .35rem;
   padding: .4rem .5rem; border-radius: var(--r-sm);
-  background: rgba(var(--accent-rgb), .12); color: var(--accent); font-size: 1rem;
+  background: rgba(var(--accent-rgb), .12); color: var(--accent); font-size: var(--fs-base);
 }
 .tt-kanban-assignee-clear {
   border: none; background: none; cursor: pointer; color: inherit;
-  font-size: 1rem; line-height: 1; padding: 0;
+  font-size: var(--fs-base); line-height: 1; padding: 0;
 }
 /* Assignee combobox: text input + ▾ toggle, with an absolutely-positioned
    people picker. Rows/headers reuse the .tt-atref-* list styles (above). */
@@ -1777,7 +1804,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-assignee-combo .tt-assignee-input { flex: 1; }
 .tt-assignee-toggle {
   flex: none; border: 1px solid var(--border); border-radius: var(--r-md);
-  background: var(--bg); color: var(--fg); cursor: pointer; padding: 0 .5rem; font-size: .8rem;
+  background: var(--bg); color: var(--fg); cursor: pointer; padding: 0 .5rem; font-size: var(--fs-sm);
 }
 .tt-assignee-toggle:hover { background: var(--hover); }
 .tt-assignee-menu {
@@ -1790,7 +1817,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-kanban-color-chip {
   min-width: 26px; height: 26px; border-radius: var(--r-md); cursor: pointer; border: 2px solid transparent; padding: 0 .4rem;
   display: inline-flex; align-items: center; justify-content: center; white-space: nowrap;
-  font-size: .72rem; font-weight: 700;
+  font-size: var(--fs-xs); font-weight: 700;
 }
 .tt-kanban-color-chip { color: var(--on-chip); }
 .tt-kanban-color-chip.color-slate { background: var(--chip-slate); }
@@ -1801,7 +1828,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-kanban-color-chip.color-ledger { background: var(--chip-ledger); }
 .tt-kanban-color-chip.selected { border-color: var(--fg); }
 .tt-kanban-toolbar { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; margin-bottom: var(--sp-2); }
-.tt-kanban-filter-label { color: var(--muted); font-size: .8rem; flex: none; }
+.tt-kanban-filter-label { color: var(--muted); font-size: var(--fs-sm); flex: none; }
 .tt-kanban-add-column-btn { margin-left: auto; }
 /* Color-naming rows — src/modules/action-items.ts's openEditTagsModal. */
 .tt-kanban-color-name-rows { display: flex; flex-direction: column; gap: .4rem; }
@@ -1826,7 +1853,7 @@ body { background: var(--bg); color: var(--fg); }
    rather than a left margin, so an unnamed swatch — where the count is the
    only child — still centers it instead of pushing it off-axis. */
 .tt-kanban-tag-chip { gap: .3rem; }
-.tt-kanban-tag-chip-count { font-family: var(--font-data); font-size: .64rem; opacity: .8; }
+.tt-kanban-tag-chip-count { font-family: var(--font-data); font-size: var(--fs-2xs); opacity: .8; }
 
 /* Milestones module */
 .tt-milestones { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: auto; padding: var(--sp-2); gap: var(--sp-2); }
@@ -1886,7 +1913,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-milestone-row.tt-milestone-just-done .tt-milestone-done-checkbox { animation: tt-done-pop .3s ease-out; }
 .tt-milestone-dot.tt-milestone-just-done { transform-box: fill-box; transform-origin: center; animation: tt-done-pop .35s ease-out; }
 /* "5 of 9 done" next to the Add button. */
-.tt-milestone-progress { display: inline-flex; align-items: center; gap: .5rem; margin-left: .9rem; color: var(--muted); font-size: .85rem; }
+.tt-milestone-progress { display: inline-flex; align-items: center; gap: .5rem; margin-left: .9rem; color: var(--muted); font-size: var(--fs-md); }
 .tt-milestone-progress-bar { width: 5rem; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
 .tt-milestone-progress-fill { display: block; height: 100%; background: var(--ok); transition: width var(--dur-base) var(--ease); }
 .tt-milestone-date-input { font-family: var(--font-data); flex: none; width: 9.5rem; }
@@ -1929,10 +1956,10 @@ body { background: var(--bg); color: var(--fg); }
    single glanceable number rather than making someone add up the dots. */
 .tt-risk-exposure-total { flex: none; display: flex; flex-direction: row; align-items: center; gap: .8rem; }
 .tt-risk-exposure-total-caption { display: flex; flex-direction: column; gap: .1rem; max-width: 9rem; }
-.tt-risk-exposure-total-label { font-size: .8rem; font-weight: 600; color: var(--fg); line-height: 1.25; }
-.tt-risk-exposure-total-count { font-size: .75rem; color: var(--muted); }
+.tt-risk-exposure-total-label { font-size: var(--fs-sm); font-weight: 600; color: var(--fg); line-height: var(--lh-tight); }
+.tt-risk-exposure-total-count { font-size: var(--fs-sm); color: var(--muted); }
 /* The sum in the display face, big, in its exposure color — the single number the matrix adds up to. */
-.tt-risk-exposure-total-value { font-family: var(--font-display); font-weight: 700; font-size: 3.4rem; line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
+.tt-risk-exposure-total-value { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-4xl); line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
 .tt-risk-quadrant-cell { stroke: var(--border); stroke-width: 1; }
 /* Uneven opacity, not a flat 12% across all three: --danger and --brass are
    both muted earthy tones in several palettes, so an equal-alpha tint left
@@ -1963,7 +1990,7 @@ body { background: var(--bg); color: var(--fg); }
    accent-colored border on whichever cell the pointer currently sits over. */
 .tt-risk-quadrant-cell-drag-target { stroke: var(--accent); stroke-width: 2; }
 .tt-risk-quadrant-label { font-size: calc(9px * var(--tt-fs-k, 1)); fill: var(--fg); dominant-baseline: middle; cursor: default; }
-.tt-risk-quadrant-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem 1.5rem; margin-top: .5rem; font-size: .78rem; color: var(--muted); }
+.tt-risk-quadrant-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem 1.5rem; margin-top: .5rem; font-size: var(--fs-sm); color: var(--muted); }
 .tt-risk-quadrant-legend-item { display: inline-flex; align-items: center; gap: .45rem; }
 /* Same static coloring as .tt-risk-quadrant-dot, minus the interactive bits
    (cursor/hover/drag) a legend icon has no use for. */
@@ -1974,7 +2001,7 @@ body { background: var(--bg); color: var(--fg); }
   display: flex; align-items: center; gap: .4rem; padding: .3rem .4rem;
 }
 .tt-risk-header-row {
-  font-size: .8rem; font-weight: 600; color: var(--muted);
+  font-size: var(--fs-sm); font-weight: 600; color: var(--muted);
 }
 /* min-width floor, not 0: with five fixed columns and three action slots
    claiming ~490px, `flex: 1` correctly handed the title whatever was left —
@@ -2006,7 +2033,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-risk-row .tt-backlinks-chip, .tt-risk-row .tt-backlinks-chip-slot { flex: none; width: 1.8rem; padding-inline: 0; text-align: center; }
 .tt-risk-header-exposure {
   display: flex; align-items: center; justify-content: center; gap: .1rem;
-  background: none; border: none; color: inherit; font: inherit; font-size: .72rem; font-weight: 600; cursor: pointer; padding: 0;
+  background: none; border: none; color: inherit; font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; padding: 0;
 }
 .tt-risk-header-exposure:hover, .tt-risk-header-exposure.active { color: var(--accent); }
 .tt-risk-header-chance, .tt-risk-header-impact, .tt-risk-header-plan { text-align: center; }
@@ -2023,7 +2050,7 @@ body { background: var(--bg); color: var(--fg); }
 .tt-risk-chance-select, .tt-risk-impact-select, .tt-risk-plan-select {
   --pill: var(--accent);
   appearance: none; -webkit-appearance: none;
-  font-family: var(--font-data); font-size: .78rem; color: var(--fg);
+  font-family: var(--font-data); font-size: var(--fs-sm); color: var(--fg);
   border: 1px solid color-mix(in srgb, var(--pill) 50%, var(--border)); border-radius: 999px;
   background-color: color-mix(in srgb, var(--pill) 10%, transparent);
   /* Level dot on the left, chevron on the right (two currentColor triangles). */
@@ -2068,7 +2095,7 @@ body { background: var(--bg); color: var(--fg); }
   .tt-risk-chance-select option, .tt-risk-impact-select option, .tt-risk-plan-select option {
     --pill: var(--accent);
     display: flex; align-items: center; gap: .55rem; margin-block: 1px; padding: .2rem .8rem .2rem calc(.7rem - 3px); cursor: pointer;
-    font-family: var(--font-data); font-size: .78rem; color: var(--fg);
+    font-family: var(--font-data); font-size: var(--fs-sm); color: var(--fg);
     border: 1px solid transparent; border-radius: 999px; background: transparent;
   }
   .tt-risk-chance-select option[value="1"], .tt-risk-impact-select option[value="1"] { --pill: var(--exposure-low); }
@@ -2118,7 +2145,7 @@ select option { background: var(--bg); color: var(--fg); }
   display: inline-flex; align-items: center; justify-content: center;
   width: 2rem; height: 2rem; border-radius: 50%; border: 2px solid currentColor;
   background: color-mix(in srgb, currentColor 14%, transparent);
-  font-family: var(--font-display); font-weight: 700; font-size: 1rem; line-height: 1; font-variant-numeric: lining-nums tabular-nums;
+  font-family: var(--font-display); font-weight: 700; font-size: var(--fs-base); line-height: 1; font-variant-numeric: lining-nums tabular-nums;
 }
 /* The level class carries the color; `currentColor` above turns it into the
    border, the inset ring and the numeral in one go. Listed after the base
@@ -2139,7 +2166,7 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-risk-header-close, .tt-risk-close-btn { width: 5.6rem; }
 /* Icon and label, so not a tier-3 square, but the tier-3 height of the row actions beside it. */
 .tt-risk-close-btn, .tt-risk-reopen-btn { box-sizing: border-box; height: var(--ctl-h-sm); padding: 0 .3rem; display: inline-flex; align-items: center; justify-content: flex-start; gap: .35rem; border: 1px solid transparent; color: var(--ok-text); }
-.tt-risk-btn-label { font-size: .8rem; opacity: 0; transition: opacity var(--dur-fast) var(--ease); white-space: nowrap; }
+.tt-risk-btn-label { font-size: var(--fs-sm); opacity: 0; transition: opacity var(--dur-fast) var(--ease); white-space: nowrap; }
 .tt-risk-row:hover .tt-risk-btn-label, .tt-risk-close-btn:focus-visible .tt-risk-btn-label, .tt-risk-reopen-btn:focus-visible .tt-risk-btn-label { opacity: 1; }
 .tt-risk-row:hover .tt-risk-close-btn, .tt-risk-row:hover .tt-risk-reopen-btn { border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
 .tt-risk-close-btn:hover, .tt-risk-reopen-btn:hover { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok-text); }
@@ -2195,7 +2222,7 @@ select option { background: var(--bg); color: var(--fg); }
      cell, the line break) share the element type and would shift the count. */
   .tt-risk-row .tt-risk-meta-label {
     display: inline; flex: none;
-    font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+    font-size: var(--fs-xs); letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
   }
   /* width: auto on the second line — the fixed column widths exist to align
      with the header, and the header is hidden here. */
@@ -2210,7 +2237,7 @@ select option { background: var(--bg); color: var(--fg); }
   .tt-risk-row .tt-risk-plan-select { order: 12; }
 }
 
-.tt-risks-closed { flex: none; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--border); padding-top: .3rem; }
+.tt-risks-closed { flex: none; color: var(--muted); font-size: var(--fs-md); border-top: 1px solid var(--border); padding-top: .3rem; }
 .tt-risks-closed summary { cursor: pointer; padding: .2rem .4rem; list-style: none; }
 .tt-risks-closed summary::-webkit-details-marker { display: none; }
 .tt-risks-closed-summary-row { display: flex; align-items: center; gap: .35rem; }
@@ -2223,7 +2250,7 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-risks-closed .tt-risk-row-closed { gap: .6rem; opacity: .75; }
 .tt-risks-closed .tt-risk-title-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tt-risks-closed .tt-risk-exposure-badge { flex: none; color: var(--muted); }
-.tt-risks-closed .tt-risk-reopen-btn { flex: none; width: 5.6rem; background: transparent; font-size: 1.3rem; line-height: 1; opacity: .55; }
+.tt-risks-closed .tt-risk-reopen-btn { flex: none; width: 5.6rem; background: transparent; font-size: var(--fs-xl); line-height: 1; opacity: .55; }
 .tt-risks-closed .tt-risk-reopen-btn:hover, .tt-risks-closed .tt-risk-reopen-btn:focus { opacity: 1; }
 /* The closed row's caret isn't hover-gated like an open row's — a closed
    risk is read-only, so its one interaction (peek the follow-up) should be
@@ -2248,16 +2275,16 @@ select option { background: var(--bg); color: var(--fg); }
 }
 .tt-person-header-id { min-width: 0; display: flex; flex-direction: column; }
 .tt-person-header-title {
-  font-size: .85rem; color: var(--muted); line-height: 1.2;
+  font-size: var(--fs-md); color: var(--muted); line-height: var(--lh-tight);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .tt-person-header-right { display: flex; align-items: center; gap: .35rem; flex: none; }
 /* Plain boxed .tt-btn, same as the pane bar's printer/split buttons — a
    header control is always on show, so no borderless row-hover-reveal
    treatment here. */
-.tt-person-header-btn { font-size: 1rem; }
+.tt-person-header-btn { font-size: var(--fs-base); }
 /* The 1:1 status, plain text right beside the New 1:1 button (the edit button opens its fields). */
-.tt-person-cadence { display: flex; flex-direction: column; margin-right: var(--sp-2); white-space: nowrap; font-size: .75rem; line-height: 1.2; color: var(--muted); }
+.tt-person-cadence { display: flex; flex-direction: column; margin-right: var(--sp-2); white-space: nowrap; font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--muted); }
 .tt-person-cadence.overdue { color: var(--danger-text); }
 /* Under the header: the notes side list (ui/notes-list.ts), then the editor. */
 .tt-person-notes-body { flex: 1; min-height: 0; display: flex; }
@@ -2283,21 +2310,17 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-modal-dialog:has(.tt-due-list) { width: min(42rem, 92vw); max-width: min(42rem, 92vw); }
 /* Help wears Preferences' frame (it carries .tt-prefs-dialog) but is wider: the tab rail takes 10rem, and a shortcut table needs a key column and a description side by side. */
 .tt-modal-dialog:has(.tt-help-dialog) { width: min(54rem, 94vw); max-width: min(54rem, 94vw); }
-/* Action item edit modal: widened past the generic 480px cap so the notes
-   editor (bumped to min-height 240px above) has real room to read/write in,
-   not a cramped strip inside an otherwise-narrow dialog. */
-.tt-modal-dialog:has(.tt-kanban-form) { width: min(720px, 90vw); max-width: min(720px, 90vw); }
-/* Expand-mode toggle (action-items.ts's card modal header): grows the dialog
-   to fill essentially the whole viewport instead of the 720px cap above —
-   same specificity as that rule (two classes vs. a class + :has()), so
-   source order alone decides the tie whenever a card modal is expanded.
-   Everything below it grows to fill the extra room: the form, and within it
-   only the notes field (every other field keeps its natural height). */
-.tt-modal-dialog.tt-kanban-expanded { width: 96vw; max-width: 96vw; height: 92vh; max-height: 92vh; }
-.tt-modal-dialog.tt-kanban-expanded .tt-kanban-form { flex: 1; min-height: 0; }
-.tt-modal-dialog.tt-kanban-expanded .tt-kanban-notes-field { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.tt-modal-dialog.tt-kanban-expanded .tt-kanban-notes-field .tt-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.tt-modal-dialog.tt-kanban-expanded .tt-kanban-notes-field .editor { flex: 1; min-height: 0; max-height: none; }
+/* Task edit modal: one large, fixed size, so the notes have room to write in
+   without a separate expand mode, and the dialog never resizes as they grow.
+   rem caps (they follow the text-size setting) on a large screen; on a smaller
+   one the height leaves 4rem above and below, so the app header still shows.
+   Only the notes field takes the extra room, scrolling inside itself; every
+   other field keeps its natural height. */
+.tt-modal-dialog:has(.tt-kanban-form) { width: min(64rem, 92vw); max-width: min(64rem, 92vw); height: min(48rem, calc(100vh - 8rem)); }
+.tt-kanban-form { flex: 1; min-height: 0; }
+.tt-kanban-notes-field { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tt-kanban-notes-field .tt-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tt-kanban-notes-field .editor { flex: 1; min-height: 0; overflow-y: auto; }
 /* Preferences is a frame: a header bar with the close mark, then a vertical tab rail beside the scrolling tab content. The dialog keeps one height (rem, so it follows the text size) across every tab; only the content scrolls. There is no OK row because every control applies as it changes. */
 .tt-modal-dialog:has(.tt-prefs-dialog) { height: min(40rem, 92vh); padding: 0; gap: 0; overflow: hidden; }
 .tt-modal-dialog:has(.tt-prefs-dialog) .tt-modal-title-row { flex: none; padding: .75rem .9rem .75rem 1.25rem; border-bottom: 1px solid var(--border); }
@@ -2313,7 +2336,7 @@ select option { background: var(--bg); color: var(--fg); }
 }
 .tt-prefs-tab-btn {
   display: block; width: 100%; padding: var(--row-pad); border: none; border-left: var(--state-bar) solid transparent; border-radius: 0;
-  background: transparent; color: var(--fg); text-align: left; font-family: var(--font-display); line-height: 1.25;
+  background: transparent; color: var(--fg); text-align: left; font-family: var(--font-display); line-height: var(--lh-tight);
 }
 .tt-prefs-tab-btn:hover { border-color: transparent; background: var(--hover-soft); color: var(--fg); }
 .tt-prefs-tab-btn:focus-visible { outline-offset: -2px; }
@@ -2342,7 +2365,7 @@ select option { background: var(--bg); color: var(--fg); }
    muted). Controls read as the primary content; labels and hints as support. */
 .tt-prefs-section { display: flex; flex-direction: column; gap: 1.1rem; }
 .tt-prefs-section-title {
-  font-family: var(--font-display); font-size: 1.05rem; font-weight: 700; margin: 0;
+  font-family: var(--font-display); font-size: var(--fs-base); font-weight: 700; margin: 0;
   padding-bottom: .3rem; border-bottom: 1px solid var(--border);
 }
 .tt-prefs-field { display: flex; flex-direction: column; gap: .5rem; }
@@ -2358,9 +2381,9 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-prefs-field > .tt-btn,
 .tt-prefs-section > .tt-btn,
 .tt-prefs-content > .tt-btn { align-self: flex-start; }
-.tt-prefs-field-label { font-size: .85rem; font-weight: 600; color: var(--muted); display: flex; flex-direction: column; gap: .4rem; }
-.tt-prefs-checkbox-label { display: flex; align-items: center; gap: .5rem; font-size: .95rem; color: var(--fg); cursor: pointer; }
-.tt-prefs-inline-label { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; font-size: .95rem; color: var(--fg); }
+.tt-prefs-field-label { font-size: var(--fs-md); font-weight: 600; color: var(--muted); display: flex; flex-direction: column; gap: .4rem; }
+.tt-prefs-checkbox-label { display: flex; align-items: center; gap: .5rem; font-size: var(--fs-base); color: var(--fg); cursor: pointer; }
+.tt-prefs-inline-label { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; font-size: var(--fs-base); color: var(--fg); }
 .tt-prefs-radio-row { display: flex; flex-wrap: wrap; gap: .5rem; }
 /* Replaces the raw OS-native radio row (inconsistent circle styling across
    browsers, no relation to the Field Ledger look) with a bordered pill —
@@ -2369,7 +2392,7 @@ select option { background: var(--bg); color: var(--fg); }
    selected state straight from the input's own :checked, so no JS beyond
    the existing onchange handler is needed to keep it in sync. */
 .tt-prefs-radio {
-  display: flex; align-items: center; gap: .45rem; font-size: .95rem;
+  display: flex; align-items: center; gap: .45rem; font-size: var(--fs-base);
   padding: .35rem .65rem; border: 1px solid var(--border); border-radius: var(--r-sm);
   background: var(--bg); cursor: pointer;
 }
@@ -2409,21 +2432,21 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-prefs-template-row:hover { background: var(--hover-soft); }
 .tt-prefs-template-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tt-prefs-template-scope-badge {
-  flex: none; font-family: var(--font-data); font-size: .75rem; color: var(--muted); background: var(--panel);
+  flex: none; font-family: var(--font-data); font-size: var(--fs-sm); color: var(--muted); background: var(--panel);
   border: 1px solid var(--border); border-radius: 999px; padding: .05rem .5rem;
 }
 .tt-prefs-template-actions { display: flex; gap: .1rem; flex: none; }
-.tt-prefs-template-actions button { padding: .15rem .45rem; font-size: 1rem; }
+.tt-prefs-template-actions button { padding: .15rem .45rem; font-size: var(--fs-base); }
 .tt-prefs-template-form { display: flex; flex-direction: column; gap: .75rem; }
 .tt-prefs-template-textarea {
-  font-family: var(--font-data); font-size: .9rem; resize: vertical; min-height: 10rem;
+  font-family: var(--font-data); font-size: var(--fs-md); resize: vertical; min-height: 10rem;
 }
-.tt-prefs-template-hint { font-size: .8rem; color: var(--muted); }
+.tt-prefs-template-hint { font-size: var(--fs-sm); color: var(--muted); }
 .tt-prefs-security-form { display: flex; flex-direction: column; gap: .75rem; align-items: flex-start; }
 .tt-prefs-security-form .tt-field { width: 100%; }
 
 /* Data tab (team export/import) */
-.tt-data-hint { font-size: .8rem; color: var(--muted); margin: 0; }
+.tt-data-hint { font-size: var(--fs-sm); color: var(--muted); margin: 0; }
 .tt-data-empty { color: var(--muted); padding: .5rem; }
 .tt-data-images-usage { margin: 0; }
 .tt-data-images-warn { color: var(--brass-text); font-weight: 600; }
@@ -2438,34 +2461,38 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-data-team-emoji { flex: none; }
 .tt-data-team-info { display: flex; flex-direction: column; gap: .1rem; flex: 1; min-width: 0; }
 .tt-data-team-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tt-data-team-summary { font-family: var(--font-data); font-size: .75rem; color: var(--muted); }
+.tt-data-team-summary { font-family: var(--font-data); font-size: var(--fs-sm); color: var(--muted); }
 .tt-data-import-actions { display: flex; justify-content: flex-end; }
 
 /* Help modal: the tab rail and panel are Preferences' (.tt-prefs-tabs, .tt-prefs-content); a tab is a stack of sections. */
 .tt-help-section { display: flex; flex-direction: column; gap: .4rem; }
 .tt-help-section-head { display: flex; align-items: baseline; gap: .6rem; padding-bottom: .3rem; border-bottom: 1px solid var(--border); }
-.tt-help-heading { font-family: var(--font-display); font-size: 1.05rem; font-weight: 700; margin: 0; }
+.tt-help-heading { font-family: var(--font-display); font-size: var(--fs-base); font-weight: 700; margin: 0; }
+/* A group of sections (Person notes: 1:1s, then notes and folders): spaced like the tab's own sections, under a
+   small accent label (no uppercase: it would turn "1:1s" into "1:1S"), a level above the section titles without being louder. */
+.tt-help-group { display: flex; flex-direction: column; gap: 1.75rem; }
+.tt-help-group-heading { font-size: var(--fs-md); font-weight: 700; color: var(--accent); letter-spacing: .02em; margin: 0 0 -1rem; }
 /* Marks a group the module tabs share, and the tab of the focused pane's module. */
 .tt-help-badge, .tt-help-pane-mark {
   /* Small text that also sits on a tab's selected wash, where plain --muted dipped under 4.5:1. */
-  font-size: .7rem; font-weight: 600; color: color-mix(in srgb, var(--muted) 70%, var(--fg)); border: 1px solid var(--border); border-radius: 999px; padding: 0 .45rem;
+  font-size: var(--fs-xs); font-weight: 600; color: color-mix(in srgb, var(--muted) 70%, var(--fg)); border: 1px solid var(--border); border-radius: 999px; padding: 0 .45rem;
 }
 .tt-prefs-tab-btn:has(.tt-help-pane-mark) { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
 /* Fixed layout + one shared first-column width, so every table in a help
    modal puts its descriptions at the same x. With auto layout each table sized
    its own first column to its longest key, leaving the descriptions of the
    shortcut and Markdown tables misaligned. rem so it follows the text size. */
-.tt-help-table { border-collapse: collapse; width: 100%; font-size: .9rem; table-layout: fixed; }
+.tt-help-table { border-collapse: collapse; width: 100%; font-size: var(--fs-md); table-layout: fixed; }
 .tt-help-table td:first-child { width: 18rem; }
 .tt-help-table td { padding: var(--row-pad); border-bottom: 1px solid var(--border); }
 /* About tab: "Check now" and what the last check found. */
 .tt-prefs-update-check-now-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.tt-prefs-update-check-status { font-size: .9rem; color: var(--muted); }
+.tt-prefs-update-check-status { font-size: var(--fs-md); color: var(--muted); }
 .tt-help-code .tt-icon { vertical-align: -2px; }
 .tt-help-code { font-family: var(--font-data); white-space: nowrap; color: var(--muted); }
-.tt-help-text { font-size: .9rem; }
+.tt-help-text { font-size: var(--fs-md); }
 .tt-help-code-block {
-  font-family: var(--font-data); font-size: .85rem; background: var(--panel);
+  font-family: var(--font-data); font-size: var(--fs-md); background: var(--panel);
   border: 1px solid var(--border); border-radius: var(--r-md); padding: .5rem; overflow-x: auto; white-space: pre;
   /* A flex child of the height-capped .tt-help-body: without this its overflow
      lets flex shrink it below one line, leaving a clipped sliver. */
@@ -2477,7 +2504,7 @@ select option { background: var(--bg); color: var(--fg); }
   position: absolute; top: .3rem; right: .3rem; opacity: 0; transition: opacity var(--dur-fast) var(--ease);
 }
 .tt-help-cmd:hover .tt-help-cmd-copy, .tt-help-cmd-copy:focus-visible { opacity: 1; }
-.tt-help-hint { font-size: .8rem; color: var(--muted); }
+.tt-help-hint { font-size: var(--fs-sm); color: var(--muted); }
 
 /* Password strength meter */
 .tt-pwmeter { display: flex; align-items: center; gap: .5rem; margin-top: .25rem; font-size: .85em; }
@@ -2520,7 +2547,7 @@ select option { background: var(--bg); color: var(--fg); }
 
 /* Sidebar due button: icon and label, centred; the per-team badges carry the counts. */
 .tt-due-btn .tt-icon { color: var(--brass-icon); }
-.tt-due-btn-label { font-size: .9rem; white-space: nowrap; }
+.tt-due-btn-label { font-size: var(--fs-md); white-space: nowrap; }
 
 /* Start screen and install card: icon bullets, no orphaned last words, the app's own font on its buttons. */
 .tt-icon-line { display: flex; align-items: flex-start; gap: .6rem; }
@@ -2573,7 +2600,7 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-palette-preview-panel { flex: 1; align-self: stretch; border-radius: 3px; background: var(--panel); border: 1px solid var(--border); }
 .tt-palette-preview-accent { width: .8rem; height: .8rem; border-radius: 50%; background: var(--accent); flex: none; }
 .tt-palette-preview-ink { width: .8rem; height: .3rem; border-radius: 2px; background: var(--fg); flex: none; margin-bottom: .25rem; }
-.tt-palette-card-name { font-size: .85rem; padding: 0 .15rem; }
+.tt-palette-card-name { font-size: var(--fs-md); padding: 0 .15rem; }
 
 /* Preferences, Text size: five joined steps, each an "A" at its own size. */
 .tt-size-steps { gap: 0; flex-wrap: nowrap; align-self: flex-start; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
@@ -2584,7 +2611,7 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-size-step:hover { border-color: var(--border); background: var(--hover-soft); }
 .tt-size-step:has(input:checked) { border-color: var(--border); background: var(--accent); color: var(--on-accent); }
 .tt-size-step:has(input:focus-visible) { outline-offset: -2px; }
-.tt-size-step .tt-prefs-radio-preview { font-weight: 600; line-height: 1.2; }
+.tt-size-step .tt-prefs-radio-preview { font-weight: 600; line-height: var(--lh-tight); }
 
 /* Risks and Milestones rows: title and date fields have no frame at rest (the row is the frame); hover shows it and focus shows the accent. A date in an invalid state keeps its red border. */
 :where(.tt-risk-row, .tt-milestone-row) :is(.tt-risk-title-input, .tt-milestone-title-input, .tt-date-picker-input:not(.tt-date-picker-input-invalid)) { border-color: transparent; background: transparent; }
@@ -2599,6 +2626,49 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-milestones:has(.tt-milestone-empty) > .tt-milestone-toolbar,
 .tt-risks:has(.tt-risk-empty) > .tt-risk-toolbar { display: none; }
 .tt-kanban-col:has(.tt-kanban-empty-board) .tt-kanban-add-btn { display: none; }
+
+/* Typographic finish. Links draw their underline clear of descenders. Counts, dates and clocks set their digits at one width,
+   so a number that changes (a badge ticking up, the due clock) does not shift what follows it. Prose that is read rather than
+   typed wraps without an orphaned last word, and short headings balance their lines. Not the editors: `pretty` re-wraps
+   earlier lines while you type at the end of a paragraph. */
+a, .editor a[href] { text-underline-offset: .18em; text-decoration-thickness: from-font; }
+.tt-team-num, .tt-team-due-badge, .tt-notes-list-badge, .tt-due-row-date, .tt-palette-due, .tt-kanban-card-due,
+.tt-kanban-tag-chip-count, .tt-milestone-progress, .tt-risk-exposure-total-count, .tt-header-due-summary, .tt-person-cadence,
+.tt-date-picker-input, .tt-milestone-date-input, .tt-help-badge, .tt-backlinks-chip, .tt-start-version { font-variant-numeric: tabular-nums; }
+.tt-modal-message, .tt-modal-warning, .tt-toast-body, .tt-empty-state-text, .tt-help-text, .tt-field-error, .tt-data-hint,
+.tt-help-hint, .tt-prefs-template-hint, .tt-tooltip { text-wrap: pretty; }
+.tt-modal-title, .tt-help-heading, .tt-promo-title { text-wrap: balance; }
+/* What sits behind a dialog or the command palette softens, so the eye goes to the one surface in front. */
+.tt-modal-overlay, .tt-palette-overlay { backdrop-filter: blur(2px); }
+
+/* Theme and palette switches crossfade (shell.ts runs them inside document.startViewTransition, and skips it under reduced
+   motion itself: the reduced-motion rule below cannot reach these pseudo-elements). The overlay takes no clicks, so a click
+   during the fade lands on the page. */
+::view-transition { pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--dur-base); animation-timing-function: var(--ease); }
+
+/* Tooltips (ui/tooltip.ts) replace the browser's own: themed, quicker, and shown on keyboard focus too. */
+.tt-tooltip {
+  position: fixed; z-index: 4000; max-width: 20rem; padding: .3rem .55rem; pointer-events: none;
+  background: var(--fg); color: var(--bg); border-radius: var(--r-sm); box-shadow: var(--shadow-pop);
+  font-size: var(--fs-sm); font-weight: 400; line-height: var(--lh-snug); white-space: pre-line; overflow-wrap: anywhere;
+}
+
+/* Windows High Contrast (forced colors) drops every box-shadow and replaces fills with system colors, which erases the inset
+   focus rings on rows and cards, the team switcher's current bar, and every current or selected state drawn as a wash. Outlines
+   survive, so here focus is a 2px outline and current/selected a 1px one, in the system's highlight color. The palette previews
+   exist to show their colors, so they keep them. */
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight !important; outline-offset: -2px !important; }
+  .selected, .active, [aria-pressed="true"], .tt-pane.focused, .tt-notes-list-current, .tt-notes-list-picked, .tt-notes-list-drop-into,
+  .tt-calendar-day-selected, .tt-prefs-radio:has(input:checked), .tt-size-step:has(input:checked), .tt-data-team-row:has(input:checked) {
+    outline: 1px solid Highlight; outline-offset: -1px;
+  }
+  .tt-calendar-day-today { outline: 1px dashed CanvasText; outline-offset: -2px; }
+  .tt-prefs-radio input[type="radio"]:checked::before, .tt-milestone-done-checkbox:checked { background: Highlight; }
+  .tt-tooltip { border: 1px solid CanvasText; }
+  .tt-palette-preview { forced-color-adjust: none; }
+}
 
 /* Reduced motion, once for everything: no transitions, no animations. The pane-title flash keeps a static highlight so the jump is still marked. */
 @media (prefers-reduced-motion: reduce) {
