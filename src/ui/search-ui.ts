@@ -6,7 +6,7 @@ import type { Store } from '../core/store'
 import type { PaneManager } from './panes'
 import { t, type Locale } from '../core/i18n'
 import { teamLabel } from '../core/document'
-import { normalize, normalizeWithOffsets, type SearchResult, type SearchIndex } from '../core/search'
+import { normalizeWithOffsets, queryTerms, type SearchResult, type SearchIndex } from '../core/search'
 import { el, saveFocus, type SavedFocus } from './dom'
 import { hotkeyAllowed, blockedByModal, matchKey } from './hotkeys'
 import { revealLoc } from './reveal-loc'
@@ -159,7 +159,7 @@ export function mountSearch(
   const unsubscribeMutate = store.onMutate(() => syncEnabled())
 
   function currentTerms(): string[] {
-    return normalize(input.value.trim()).split(/\s+/).filter(Boolean)
+    return queryTerms(input.value)
   }
 
   function closeDropdown(): void {

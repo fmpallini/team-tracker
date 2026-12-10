@@ -150,15 +150,86 @@ function stripMdSyntax(s: string): string {
     .join('\n')
 }
 
-/** Each term's first-match index in `haystack`, or `null` if any term is missing (replaces the old allTermsMatch boolean — the AND-check and the ranking data below both fall out of the same per-term scan). */
-function termPositions(haystack: string, terms: string[]): number[] | null {
-  const positions: number[] = []
-  for (const term of terms) {
-    const i = haystack.indexOf(term)
-    if (i < 0) return null
-    positions.push(i)
+/**
+ * Quote marks a search box gets typed around words out of habit ("rollout plan",
+ * 'Ana', the typographic pairs a paste brings). Stripped from a term's edges
+ * only: inside a word they are apostrophes the text really holds (d'água,
+ * O'Brien), and taking those out would make the term miss the note it names.
+ */
+const EDGE_QUOTES = /^["'“”‘’«»„‚]+|["'“”‘’«»„‚]+$/g
+
+/** An already-`normalize`d query split into its search terms: whitespace-separated, edge quotes stripped, empties dropped. */
+function splitTerms(normalizedQuery: string): string[] {
+  return normalizedQuery.split(/\s+/).map((word) => word.replace(EDGE_QUOTES, '')).filter(Boolean)
+}
+
+/** The terms a typed query searches for — what every search box, and every highlighter of its matches, splits a query into. */
+export function queryTerms(query: string): string[] {
+  return splitTerms(normalize(query.trim()))
+}
+
+const WORD_CHAR = /[\p{L}\p{N}]/u
+
+/** Whether the match of `term` at `index` begins a word. A term that itself starts with punctuation ("#tag", "-x") has no word to start, so it always counts. */
+function startsWord(haystack: string, index: number, term: string): boolean {
+  return index === 0 || !WORD_CHAR.test(term[0]!) || !WORD_CHAR.test(haystack[index - 1]!)
+}
+
+/**
+ * Where `term` occurs in `haystack`, or `null` if it does not. When it occurs
+ * at the start of a word anywhere, only those occurrences are returned
+ * (`atWordStart`): "ana" is meant to find Ana, and the "ana" inside "semana"
+ * or "Mariana" is the weaker match. Otherwise every occurrence is. With
+ * `firstOnly` the list holds just the first of whichever kind won — all a
+ * single-term query needs.
+ */
+function occurrences(haystack: string, term: string, firstOnly: boolean): { at: number[]; atWordStart: boolean } | null {
+  const first = haystack.indexOf(term)
+  if (first < 0) return null
+  const wordStarts: number[] = []
+  const inside: number[] = []
+  for (let i = first; i >= 0; i = haystack.indexOf(term, i + 1)) {
+    if (startsWord(haystack, i, term)) {
+      wordStarts.push(i)
+      if (firstOnly) break
+    } else if (!firstOnly) {
+      inside.push(i)
+    }
   }
-  return positions
+  if (wordStarts.length > 0) return { at: wordStarts, atWordStart: true }
+  return { at: firstOnly ? [first] : inside, atWordStart: false }
+}
+
+/**
+ * One occurrence per term, chosen so the terms sit as close together as they
+ * get anywhere in the text: the span from the earliest chosen start to the
+ * latest chosen end is minimal (earliest such window on a tie).
+ *
+ * The usual sliding-window walk over sorted lists: the current window's left
+ * edge is the term whose occurrence starts earliest, and the only move that
+ * can tighten it is advancing that term to its next occurrence — every other
+ * term already sits at its first occurrence not before that edge, which is the
+ * smallest end it can contribute. When the earliest term has no next
+ * occurrence, no later window can include all terms with a smaller span.
+ */
+function tightestWindow(lists: number[][], terms: string[]): number[] {
+  const cursor = lists.map(() => 0)
+  const at = (t: number): number => lists[t]![cursor[t]!]!
+  let best: number[] = []
+  let bestSpan = Infinity
+  for (;;) {
+    let left = 0
+    let end = 0
+    for (let t = 0; t < lists.length; t++) {
+      if (at(t) < at(left)) left = t
+      end = Math.max(end, at(t) + terms[t]!.length)
+    }
+    if (end - at(left) < bestSpan) {
+      bestSpan = end - at(left)
+      best = lists.map((_, t) => at(t))
+    }
+    if (++cursor[left]! >= lists[left]!.length) return best
+  }
 }
 
 // `stripped` and `normalized` are index-aligned for the accented Latin text this
@@ -446,8 +517,10 @@ interface ScoredHit {
   teamId: string
   teamName: string
   teamEmoji: string
-  /** Each term's first-match index in `candidate.normalized` — where the snippet gets anchored. */
+  /** The index in `candidate.normalized` of each term's chosen occurrence (see `scoreCandidate`) — where the snippet gets anchored. */
   positions: number[]
+  /** How many terms occur only inside words, never at the start of one. */
+  wordMisses: number
   span: number
   minPos: number
   /** Position in document order (teams, then each team's candidates) — the final tiebreak, so a narrowed result list orders ties exactly as a fresh scan would. */
@@ -455,23 +528,34 @@ interface ScoredHit {
 }
 
 /**
- * Scores one candidate against `terms` (already required to all match, via
- * `termPositions`), or returns `null` if it doesn't match at all. Two ranking
- * signals, both cheap to derive from the same position scan:
- *   - `minPos`: how early the first term hits — an early match beats one
- *     buried deep in a long note.
+ * Scores one candidate against `terms`, every one of which must occur, or
+ * returns `null` if any is missing. Three ranking signals, all from the same
+ * occurrence scan:
+ *   - `wordMisses`: terms found only inside words — "ana" at the start of a
+ *     word (Ana) beats "ana" inside one (semana).
  *   - `span`: how tightly the terms cluster (last term's end minus first
- *     term's start) — terms found next to each other beat the same terms
- *     scattered across opposite ends of a note. Degenerates to a constant
- *     (the one term's length) for single-term queries, so it naturally drops
- *     out of the sort and `minPos` alone decides.
+ *     term's start), over the closest set of occurrences anywhere in the text
+ *     (`tightestWindow`), each term's word-start occurrences standing in for it
+ *     when it has any — terms next to each other beat the same terms scattered
+ *     across opposite ends of a note. Degenerates to a constant (the one
+ *     term's length) for single-term queries, so it drops out of the sort
+ *     and `minPos` alone decides.
+ *   - `minPos`: how early that cluster starts — an early match beats one
+ *     buried deep in a long note.
  */
 function scoreCandidate(candidate: PreparedCandidate, teamId: string, teamName: string, teamEmoji: string, terms: string[], order: number): ScoredHit | null {
-  const positions = termPositions(candidate.normalized, terms)
-  if (!positions) return null
+  const lists: number[][] = []
+  let wordMisses = 0
+  for (const term of terms) {
+    const found = occurrences(candidate.normalized, term, terms.length === 1)
+    if (!found) return null
+    lists.push(found.at)
+    if (!found.atWordStart) wordMisses++
+  }
+  const positions = tightestWindow(lists, terms)
   const minPos = Math.min(...positions)
   const maxEnd = Math.max(...positions.map((p, i) => p + terms[i]!.length))
-  return { candidate, teamId, teamName, teamEmoji, positions, span: maxEnd - minPos, minPos, order }
+  return { candidate, teamId, teamName, teamEmoji, positions, wordMisses, span: maxEnd - minPos, minPos, order }
 }
 
 /** Cuts the displayed snippet — the one step that needs the markdown-stripped text, so it is paid per shown result rather than per cached candidate. */
@@ -488,13 +572,13 @@ function toResult(hit: ScoredHit): SearchResult {
 }
 
 /**
- * Tightest-cluster-first, then earliest-match-first, then document order. The
+ * Word matches first, then tightest cluster, then earliest match, then document order. The
  * last key is explicit rather than left to the sort's stability: `hits` can
  * arrive already ranked (narrowing re-scores the previous query's sorted
  * matches), and insertion order would then be that earlier ranking instead.
  */
 function rankAndLimit(hits: ScoredHit[]): SearchResult[] {
-  hits.sort((a, b) => (a.span - b.span) || (a.minPos - b.minPos) || (a.order - b.order))
+  hits.sort((a, b) => (a.wordMisses - b.wordMisses) || (a.span - b.span) || (a.minPos - b.minPos) || (a.order - b.order))
   return hits.slice(0, RESULT_LIMIT).map(toResult)
 }
 
@@ -613,6 +697,9 @@ export function createSearchIndex(getDoc: () => Doc, getRev: () => number): Sear
    * term outright). A candidate matching every new term therefore contains
    * every old term too — so anything the new query matches was already in the
    * old query's hits, and anything the old query rejected cannot match now.
+   * Stripping edge quotes (`splitTerms`) keeps that true: the old final word
+   * stripped is a prefix of the new one stripped, since the new word only adds
+   * characters after the old one's last non-quote character.
    *
    * The scope has to be identical: a hit set collected for one team says
    * nothing about candidates in the teams that scope excluded.
@@ -727,7 +814,7 @@ export function createSearchIndex(getDoc: () => Doc, getRev: () => number): Sear
       const trimmedQuery = query.trim()
       if (!trimmedQuery) return []
       const normalizedQuery = normalize(trimmedQuery)
-      const terms = normalizedQuery.split(/\s+/).filter(Boolean)
+      const terms = splitTerms(normalizedQuery)
       if (terms.length === 0) return []
 
       const doc = getDoc()
@@ -768,7 +855,7 @@ export function createSearchIndex(getDoc: () => Doc, getRev: () => number): Sear
 export function searchDocument(doc: Doc, query: string, scopeTeamId: string | null): SearchResult[] {
   const trimmedQuery = query.trim()
   if (!trimmedQuery) return []
-  const terms = normalize(trimmedQuery).split(/\s+/).filter(Boolean)
+  const terms = queryTerms(trimmedQuery)
   if (terms.length === 0) return []
 
   const teams = scopeTeamId === null ? doc.teams : doc.teams.filter(team => team.id === scopeTeamId)
