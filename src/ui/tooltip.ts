@@ -23,11 +23,11 @@
 // pressed (whose tooltip must not come back while the pointer stays on it), is held weakly.
 
 /** Hover time before the first tooltip shows: long enough that passing over things on the way somewhere shows none. */
-export const SHOW_DELAY_MS = 700
+export const SHOW_DELAY_MS = 1000
 /** After a tooltip hides, the next one within this window comes quicker (reading along a toolbar)... */
 export const WARM_MS = 400
 /** ...after this much: short, but not zero, so sweeping the pointer across a list does not flash one per row. */
-export const WARM_DELAY_MS = 150
+export const WARM_DELAY_MS = 200
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const GAP_PX = 6
 const EDGE_PX = 4
