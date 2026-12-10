@@ -24,7 +24,7 @@ export interface ModalOptions {
   onClose?: () => void
   /** Return `false` to veto a close attempt (Escape or any path through `handle.close()`) — e.g. action-items.ts blocks closing a card that has content but no name. `onClose` does not fire on a vetoed attempt. Absent = every close is allowed. */
   beforeClose?: () => boolean
-  /** Rendered in the title row, right-aligned next to `title` — e.g. action-items.ts's expand-mode toggle and (once expanded) its mirrored save-state pill. Omit for the plain title-only header every other modal uses. */
+  /** Rendered in the title row, right-aligned next to `title` — e.g. Help's and Preferences' close mark. Omit for the plain title-only header every other modal uses. */
   headerExtra?: HTMLElement
   /**
    * Marks this as a *modeless* dialog: one that edits live into the store
@@ -42,7 +42,7 @@ export interface ModalOptions {
 
 export interface ModalHandle {
   close: () => void
-  /** The dialog's own element (not the full-viewport overlay) — for a caller that needs to toggle its own classes on it, e.g. action-items.ts's expand-mode sizing. Every other caller can ignore this and use `close()` alone. */
+  /** The dialog's own element (not the full-viewport overlay) — for a caller that listens on it, e.g. action-items.ts's card modal keys. Every other caller can ignore this and use `close()` alone. */
   dialogEl: HTMLElement
 }
 

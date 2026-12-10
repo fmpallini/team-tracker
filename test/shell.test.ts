@@ -1,4 +1,4 @@
-import { createShell, type Shell, type PillContext, type SaveStatusInfo } from '../src/ui/shell'
+import { createShell, type Shell, type PillContext } from '../src/ui/shell'
 import type { FileHealth } from '../src/core/file-snapshot'
 
 function stubMatchMedia(): void {
@@ -352,51 +352,6 @@ describe('save pill', () => {
         shell.setFileHealth(h, ctx(over))
         expect(clickWith(shell)).not.toHaveBeenCalled()
       }
-    })
-
-    test('requestPillAction() is the same as clicking, for a control that mirrors the pill', () => {
-      const shell = setup()
-      const cb = vi.fn()
-      shell.onPillAction(cb)
-      shell.setFileHealth({ kind: 'ok', lastWrittenAt: null }, ctx())
-      shell.requestPillAction()
-      expect(cb).not.toHaveBeenCalled()
-      shell.setFileHealth({ kind: 'permission' }, ctx())
-      shell.requestPillAction()
-      expect(cb).toHaveBeenCalledWith('regrant')
-    })
-  })
-
-  describe('subscribeSaveState', () => {
-    test('fires at once with the formatted snapshot, then on every change, until unsubscribed', () => {
-      const shell = setup()
-      shell.setFileHealth({ kind: 'ok', lastWrittenAt: null }, ctx())
-      const seen: SaveStatusInfo[] = []
-      const off = shell.subscribeSaveState((i) => seen.push(i))
-      expect(seen).toEqual([{ health: 'ok', label: 'Saved', title: expect.any(String), clickable: false, stale: false }])
-      shell.setFileHealth({ kind: 'permission' }, ctx())
-      expect(seen.at(-1)).toMatchObject({ health: 'permission', label: 'Grant access', clickable: true })
-      off()
-      shell.setFileHealth({ kind: 'error' }, ctx())
-      expect(seen).toHaveLength(2)
-    })
-
-    test('read-only and storage-error snapshots carry their own health', () => {
-      const shell = setup()
-      const seen: SaveStatusInfo[] = []
-      shell.subscribeSaveState((i) => seen.push(i))
-      shell.setFileHealth({ kind: 'ok', lastWrittenAt: null }, ctx({ readOnly: true }))
-      shell.setFileHealth({ kind: 'ok', lastWrittenAt: null }, ctx({ storeError: true }))
-      expect(seen.map((i) => i.health)).toEqual(['ok', 'readonly', 'store-error'])
-    })
-
-    test('a locale change re-sends the snapshot in the new language', () => {
-      const shell = setup()
-      shell.setFileHealth({ kind: 'permission' }, ctx())
-      const seen: SaveStatusInfo[] = []
-      shell.subscribeSaveState((i) => seen.push(i))
-      shell.applyPrefs(prefsWith('pt-BR'))
-      expect(seen.at(-1)!.label).toBe('Conceder acesso')
     })
   })
 

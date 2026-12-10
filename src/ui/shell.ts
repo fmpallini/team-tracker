@@ -25,8 +25,8 @@ export interface PillContext {
   readOnly: boolean
 }
 
-/** Already-formatted (current-locale) snapshot of the save pill — what `subscribeSaveState` broadcasts, so a mirroring control (e.g. action-items.ts's expanded-modal header pill) never needs its own copy of the label/tooltip rules. */
-export interface SaveStatusInfo {
+/** Already-formatted (current-locale) snapshot of what the save pill paints. */
+interface SaveStatusInfo {
   health: PillHealth
   label: string
   title: string
@@ -72,19 +72,6 @@ export interface Shell {
   onCloseFile(cb: () => void): void
   /** Registers the handler for clicks on the save pill, called with what the click is for. Only permission, a failed write and export respond; every other state is inert. */
   onPillAction(cb: (action: PillAction) => void): void
-  /**
-   * Same effect as clicking the real pill, for a caller that mirrors it in its own UI (action-items.ts's
-   * expanded-modal header pill) instead of the header pill itself.
-   */
-  requestPillAction(): void
-  /**
-   * Subscribes to every save-state pill update — state plus its
-   * already-formatted (current-locale) label/tooltip, the same strings the
-   * real pill renders. Fires once immediately with the current snapshot (a
-   * fresh subscriber doesn't wait for the next change), then again on every
-   * subsequent `setFileHealth`/locale-changing `applyPrefs` call (and, in export mode, as the age ticks over). Returns an unsubscribe function.
-   */
-  subscribeSaveState(cb: (info: SaveStatusInfo) => void): () => void
   /**
    * Driven by the responsive-layout ResizeObserver (src/ui/responsive.ts):
    * below a width threshold the header goes compact (styles.css
@@ -298,7 +285,6 @@ export function createShell(locale: Locale): Shell {
   let fileHealth: FileHealth = { kind: 'ok', lastWrittenAt: null }
   let pillCtx: PillContext = { nextWriteAt: null, storeError: false, readOnly: false }
   let ageTimer: ReturnType<typeof setInterval> | null = null
-  const saveStateSubscribers = new Set<(info: SaveStatusInfo) => void>()
 
   const clock = (ms: number): string => {
     const d = new Date(ms)
@@ -312,7 +298,7 @@ export function createShell(locale: Locale): Shell {
     return fileHealth.kind
   }
 
-  /** `label`/`title` computation shared by the real pill (renderSaveIndicator) and every subscribeSaveState() listener — one place the text and tooltip rules live, so a mirroring control never drifts from the real pill's wording. */
+  /** The pill's `label`/`title` and state flags, from the raw health and context. */
   function computeSaveInfo(): SaveStatusInfo {
     const health = pillHealth()
     let label: string
@@ -350,7 +336,6 @@ export function createShell(locale: Locale): Shell {
     saveIndicator.dataset.state = info.health
     saveIndicator.classList.toggle('tt-save-pill-clickable', info.clickable)
     saveIndicator.classList.toggle('tt-save-pill-stale', info.stale)
-    for (const sub of saveStateSubscribers) sub(info)
   }
 
   function setFileHealth(health: FileHealth, ctx: PillContext): void {
@@ -416,12 +401,6 @@ export function createShell(locale: Locale): Shell {
     if (action) pillActionHandler?.(action)
   }
 
-  function subscribeSaveState(cb: (info: SaveStatusInfo) => void): () => void {
-    saveStateSubscribers.add(cb)
-    cb(computeSaveInfo())
-    return () => { saveStateSubscribers.delete(cb) }
-  }
-
   // Compact is the narrow-window header, or — with the sidebar collapsed, so the
   // team pill is the header's to show — any width where the full header leaves
   // that pill too little room. The team pill and due clock are what a hidden
@@ -456,5 +435,5 @@ export function createShell(locale: Locale): Shell {
     ageTimer = null
   }
 
-  return { root, headerLeft, headerCenter, headerRight, sidebar, panesRoot, setFileHealth, applyPrefs, setTitle, onSettings, onHelp, onAppNameClick, setAppNameEnabled, onCloseFile, onPillAction, requestPillAction, subscribeSaveState, setHeaderCompactSpaceHidden, setHeaderTeamSpaceHidden, setSidebarCollapsed, dispose }
+  return { root, headerLeft, headerCenter, headerRight, sidebar, panesRoot, setFileHealth, applyPrefs, setTitle, onSettings, onHelp, onAppNameClick, setAppNameEnabled, onCloseFile, onPillAction, setHeaderCompactSpaceHidden, setHeaderTeamSpaceHidden, setSidebarCollapsed, dispose }
 }

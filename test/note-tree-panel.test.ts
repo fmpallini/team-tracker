@@ -51,7 +51,7 @@ function mount(setup: { tree?: Team['noteTree']; prepare?: (tm: Team) => void; c
   }
   const pm = fakePM()
   const searchIndex = createSearchIndex(() => store.doc, () => store.rev)
-  const ctx: ModuleCtx = { store, pm, paneIdx: 0, locale: 'en-US', searchIndex, saveStatus: { requestPillAction: () => {}, subscribeSaveState: () => () => {} } }
+  const ctx: ModuleCtx = { store, pm, paneIdx: 0, locale: 'en-US', searchIndex }
   const container = document.createElement('div')
   document.body.appendChild(container)
   const spec: NoteTreePanelSpec = {

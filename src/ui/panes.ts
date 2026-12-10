@@ -1,7 +1,7 @@
 // src/ui/panes.ts — central navigation hub; every module open goes through here.
 import type { Store } from '../core/store'
 import { findTeam as docFindTeam } from '../core/document'
-import type { Shell, SaveStatusInfo } from './shell'
+import type { Shell } from './shell'
 import type { Doc, Loc, ModuleRef, NoteNode, Person, Team } from '../core/types'
 import { currentLoc, lastLocForTeam, latestReachableIndex, locsConflict, navigateHistory, openLoc, pruneEmptyDailies, reachableHistory, sameLoc } from '../core/nav'
 import { isFavorite, toggleFavorite } from '../core/favorites'
@@ -28,20 +28,6 @@ import { disposeContainer } from '../modules/lifecycle'
 
 export type ModuleRenderer = (container: HTMLElement, loc: Loc, ctx: ModuleCtx) => void
 
-/**
- * The one sliver of Shell a module is allowed to see: mirroring the header's
- * save pill (health/label/tooltip already formatted) and triggering the
- * same action a click on it does. Deliberately narrower than `Shell`
- * itself — a module has no business touching the sidebar, prefs, or any of
- * Shell's other two dozen methods, and a narrow interface keeps every other
- * module test's fake ModuleCtx a two-line stub instead of a full Shell mock.
- * See action-items.ts's expanded-modal header pill, the first consumer.
- */
-export interface SaveStatusApi {
-  requestPillAction(): void
-  subscribeSaveState(cb: (info: SaveStatusInfo) => void): () => void
-}
-
 export interface ModuleCtx {
   store: Store
   pm: PaneManager
@@ -49,7 +35,6 @@ export interface ModuleCtx {
   locale: Locale
   /** One instance per document, shared by every module's backlinks-chip lookups — see createPaneManager's own construction of it below. */
   searchIndex: SearchIndex
-  saveStatus: SaveStatusApi
 }
 
 /** What main.ts holds: the module-facing interface plus what only the app shell calls, outside every module test's fake. */
@@ -652,13 +637,6 @@ export function createPaneManager(shell: Shell, store: Store): AppPaneManager {
       if (barEls[idx].dataset.due !== dueSig) renderBar(idx)
     }
   })
-
-  // The narrow Shell slice every ModuleCtx gets — see SaveStatusApi's doc
-  // comment for why this isn't `shell` itself.
-  const saveStatus: SaveStatusApi = {
-    requestPillAction: () => shell.requestPillAction(),
-    subscribeSaveState: (cb) => shell.subscribeSaveState(cb),
-  }
 
   function effectiveSplit(): boolean {
     return layout$.splitVisible()
@@ -1735,7 +1713,7 @@ ${t(lc, 'pane_history_hint')}`
       container.classList.add('tt-module-enter')
     }
     shownKind[idx] = kind
-    const ctx: ModuleCtx = { store, pm, paneIdx: idx, locale: lc, searchIndex, saveStatus }
+    const ctx: ModuleCtx = { store, pm, paneIdx: idx, locale: lc, searchIndex }
     // Read first: the module's own mount focus lands on its first row and
     // would overwrite this. Applied only when the module did take focus, so a
     // remount never pulls it out of a field elsewhere. A search or @ref jump

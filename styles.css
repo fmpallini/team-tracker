@@ -750,11 +750,9 @@ body { background: var(--bg); color: var(--fg); }
   display: flex; flex-direction: column; gap: 1rem;
 }
 .tt-modal-title { font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 700; }
-/* Only present when a caller passes ModalOptions.headerExtra (e.g.
-   action-items.ts's expand toggle + mirrored save-state pill) — every other
-   modal keeps the plain <h2> alone. */
+/* Only present when a caller passes ModalOptions.headerExtra (Help's and
+   Preferences' close mark) — every other modal keeps the plain <h2> alone. */
 .tt-modal-title-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.tt-kanban-modal-header-extra { display: flex; align-items: center; gap: .5rem; flex: none; --tt-header-ctl-h: 2rem; /* the mirrored .tt-save-pill sits outside .tt-header, which is what defines this */ }
 .tt-modal-message { color: var(--fg); }
 .tt-modal-warning {
   margin: .75rem 0 0; padding: .5rem .6rem; border-left: 3px solid var(--danger);
@@ -1786,7 +1784,6 @@ body { background: var(--bg); color: var(--fg); }
    showed square). Safe to clip: the editor's popups (more menu, @ and / lists) are fixed, on <body>.
    The milestone and risk follow-up editors below are the same bordered box. */
 .tt-kanban-form .tt-editor { height: auto; border: 1px solid var(--border); border-radius: var(--r-md); overflow: clip; }
-.tt-kanban-form .editor { min-height: 240px; max-height: 55vh; overflow-y: auto; }
 .tt-kanban-form-row { display: flex; gap: .6rem; }
 .tt-kanban-form-row .tt-field { flex: 1; }
 /* Assignee chip — same color language as .editor a.ref (line ~676), since
@@ -2313,21 +2310,17 @@ select option { background: var(--bg); color: var(--fg); }
 .tt-modal-dialog:has(.tt-due-list) { width: min(42rem, 92vw); max-width: min(42rem, 92vw); }
 /* Help wears Preferences' frame (it carries .tt-prefs-dialog) but is wider: the tab rail takes 10rem, and a shortcut table needs a key column and a description side by side. */
 .tt-modal-dialog:has(.tt-help-dialog) { width: min(54rem, 94vw); max-width: min(54rem, 94vw); }
-/* Action item edit modal: widened past the generic 480px cap so the notes
-   editor (bumped to min-height 240px above) has real room to read/write in,
-   not a cramped strip inside an otherwise-narrow dialog. */
-.tt-modal-dialog:has(.tt-kanban-form) { width: min(720px, 90vw); max-width: min(720px, 90vw); }
-/* Expand-mode toggle (action-items.ts's card modal header): grows the dialog
-   to fill essentially the whole viewport instead of the 720px cap above —
-   same specificity as that rule (two classes vs. a class + :has()), so
-   source order alone decides the tie whenever a card modal is expanded.
-   Everything below it grows to fill the extra room: the form, and within it
-   only the notes field (every other field keeps its natural height). */
-.tt-modal-dialog.tt-kanban-expanded { width: 96vw; max-width: 96vw; height: 92vh; max-height: 92vh; }
-.tt-modal-dialog.tt-kanban-expanded .tt-kanban-form { flex: 1; min-height: 0; }
-.tt-modal-dialog.tt-kanban-expanded .tt-kanban-notes-field { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.tt-modal-dialog.tt-kanban-expanded .tt-kanban-notes-field .tt-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.tt-modal-dialog.tt-kanban-expanded .tt-kanban-notes-field .editor { flex: 1; min-height: 0; max-height: none; }
+/* Task edit modal: one large, fixed size, so the notes have room to write in
+   without a separate expand mode, and the dialog never resizes as they grow.
+   rem caps (they follow the text-size setting) on a large screen; on a smaller
+   one the height leaves 4rem above and below, so the app header still shows.
+   Only the notes field takes the extra room, scrolling inside itself; every
+   other field keeps its natural height. */
+.tt-modal-dialog:has(.tt-kanban-form) { width: min(64rem, 92vw); max-width: min(64rem, 92vw); height: min(48rem, calc(100vh - 8rem)); }
+.tt-kanban-form { flex: 1; min-height: 0; }
+.tt-kanban-notes-field { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tt-kanban-notes-field .tt-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tt-kanban-notes-field .editor { flex: 1; min-height: 0; overflow-y: auto; }
 /* Preferences is a frame: a header bar with the close mark, then a vertical tab rail beside the scrolling tab content. The dialog keeps one height (rem, so it follows the text size) across every tab; only the content scrolls. There is no OK row because every control applies as it changes. */
 .tt-modal-dialog:has(.tt-prefs-dialog) { height: min(40rem, 92vh); padding: 0; gap: 0; overflow: hidden; }
 .tt-modal-dialog:has(.tt-prefs-dialog) .tt-modal-title-row { flex: none; padding: .75rem .9rem .75rem 1.25rem; border-bottom: 1px solid var(--border); }

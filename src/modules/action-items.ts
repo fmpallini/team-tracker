@@ -292,7 +292,7 @@ export const renderActionItems = withDisposal((container: HTMLElement, loc: Loc,
     })
   }
 
-  interface ModalBundle { richBundle: RichEditorBundle; datePicker: DatePickerHandle; unsubscribeSaveStatus: () => void; refreshAssignee: () => void; teardownAssignee: () => void }
+  interface ModalBundle { richBundle: RichEditorBundle; datePicker: DatePickerHandle; refreshAssignee: () => void; teardownAssignee: () => void }
   let openBundle: ModalBundle | null = null
   // The card modal is modeless (edits commit live), so it doesn't block the
   // nav hotkeys — but a switch they trigger tears this whole renderer down.
@@ -302,12 +302,11 @@ export const renderActionItems = withDisposal((container: HTMLElement, loc: Loc,
   // forever. Null when no card modal is open; reset by that same onClose.
   let closeOpenCard: (() => void) | null = null
 
-  /** Single teardown for the edit modal's editor bundle (plus its header save-state subscription) — called from both the modal's onClose and the container disposer, so the two can't drift. Idempotent. */
+  /** Single teardown for the edit modal's editor bundle — called from both the modal's onClose and the container disposer, so the two can't drift. Idempotent. */
   function disposeOpenBundle(): void {
     if (!openBundle) return
     openBundle.richBundle.dispose()
     openBundle.datePicker.destroy()
-    openBundle.unsubscribeSaveStatus()
     openBundle.teardownAssignee()
     openBundle = null
   }
@@ -554,49 +553,7 @@ export const renderActionItems = withDisposal((container: HTMLElement, loc: Loc,
     })
     const editor = richBundle.editor
 
-    // --- expand-mode toggle + its mirrored save-state pill (header) -------
-    // `handle` (assigned once showModal() returns, below) is only read
-    // inside these onclick callbacks, which never fire before that — same
-    // deferred-reference pattern closeModal() already relies on.
-    let expanded = false
-    const savePillMiniText = el('span', { class: 'tt-save-pill-text' })
-    // Hidden until expanded: the real header pill already covers this while
-    // collapsed, so a second always-visible pill in the card modal would
-    // just be noise. See shell.ts's SaveStatusInfo for why this never needs
-    // its own copy of the label/tooltip formatting rules.
-    //
-    // Reuses the header pill's own `.tt-save-pill` class for the free visual
-    // match — but that class sets `display: inline-flex` unconditionally, so
-    // the plain `hidden` attribute (a low-specificity UA rule) can't actually
-    // hide it; `style.display` is set directly instead, which always wins.
-    const savePillMiniPill = el('span', { class: 'tt-save-pill' }, savePillMiniText)
-    // Same wrap as the header pill: it hosts the click, and `display` goes on it.
-    const savePillMini = el('span', {
-      class: 'tt-save-pill-wrap',
-      onclick: () => ctx.saveStatus.requestPillAction(),
-    }, savePillMiniPill)
-    savePillMini.style.display = 'none'
-    const unsubscribeSaveStatus = ctx.saveStatus.subscribeSaveState((info) => {
-      savePillMiniText.textContent = info.label
-      savePillMiniPill.title = info.title
-      savePillMiniPill.dataset.state = info.health
-      savePillMiniPill.classList.toggle('tt-save-pill-clickable', info.clickable)
-      savePillMiniPill.classList.toggle('tt-save-pill-stale', info.stale)
-    })
-    const expandBtn = iconButton({
-      class: 'tt-kanban-expand-btn', title: t(lc, 'kanban_expand_title'), icon: 'fullscreen',
-      onclick: () => {
-        expanded = !expanded
-        handle.dialogEl.classList.toggle('tt-kanban-expanded', expanded)
-        savePillMini.style.display = expanded ? '' : 'none'
-        const label = t(lc, expanded ? 'kanban_collapse_title' : 'kanban_expand_title')
-        expandBtn.title = label
-        expandBtn.setAttribute('aria-label', label)
-      },
-    })
-    const headerExtra = el('div', { class: 'tt-kanban-modal-header-extra' }, savePillMini, expandBtn)
-
-    openBundle = { richBundle, datePicker, unsubscribeSaveStatus, refreshAssignee: renderAssigneeField, teardownAssignee: () => closeAssigneeMenu() }
+    openBundle = { richBundle, datePicker, refreshAssignee: renderAssigneeField, teardownAssignee: () => closeAssigneeMenu() }
 
     const colorRow = el('div', { class: 'tt-kanban-color-row tt-kanban-tag-chips filtering' })
     function paintSelectedColor(): void {
@@ -665,7 +622,6 @@ export const renderActionItems = withDisposal((container: HTMLElement, loc: Loc,
       title: t(lc, existing === null ? 'kanban_add_title' : 'kanban_edit_title'),
       body,
       buttons,
-      headerExtra,
       // Every field commits to the store as it's edited (see above), so this
       // dialog isn't a blocking decision point — the palette, team switch,
       // pane jumps and same-pane @ref clicks are all allowed over it and

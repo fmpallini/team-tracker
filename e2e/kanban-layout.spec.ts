@@ -3,6 +3,8 @@
 // the board scrolls, the due/assignee/tag chips stay inside their card, and
 // the mouse wheel does exactly what it did before the fades existed — a tall
 // column scrolls itself, anywhere else the wheel pans the board sideways.
+// The task edit modal is one large fixed size (no expand mode): it keeps clear
+// of the app header, holds every field, and gives the notes the rest.
 // jsdom has no layout engine, so this is measured in Chromium.
 import { test, expect } from '@playwright/test'
 import { buildDoc, openDoc } from './layout-fixtures'
@@ -63,4 +65,31 @@ for (const size of ['XS', 'XL'] as const) {
       await expect.poll(() => board.evaluate((b) => b.scrollLeft)).toBeGreaterThan(0)
     })
   })
+}
+
+for (const size of ['XS', 'XL'] as const) {
+  for (const viewport of [{ width: 1366, height: 768 }, { width: 1920, height: 1080 }]) {
+    test(`task modal at ${viewport.width}x${viewport.height}, font size ${size}: below the header, nothing overflows, notes take the room`, async ({ page }) => {
+      await openDoc(page, buildDoc(size, { kind: 'actions' }), viewport)
+      await page.locator('.tt-kanban-card').first().dblclick()
+      const dialog = page.locator('.tt-modal-dialog')
+      await expect(dialog).toBeVisible()
+      await page.waitForTimeout(300) // the dialog rises in
+      const m = await page.evaluate(() => {
+        const d = document.querySelector<HTMLElement>('.tt-modal-dialog')!
+        const r = d.getBoundingClientRect()
+        return {
+          headerBottom: document.querySelector('.tt-header')!.getBoundingClientRect().bottom,
+          top: r.top, bottom: r.bottom,
+          overflow: d.scrollHeight - d.clientHeight,
+          notes: document.querySelector('.tt-kanban-notes-field .editor')!.getBoundingClientRect().height,
+        }
+      })
+      await page.screenshot({ path: test.info().outputPath('modal.png') })
+      expect(m.top).toBeGreaterThan(m.headerBottom)
+      expect(m.bottom).toBeLessThanOrEqual(viewport.height)
+      expect(m.overflow).toBeLessThanOrEqual(1)
+      expect(m.notes).toBeGreaterThan(150) // several lines even at XL on a 768px screen; it scrolls past that
+    })
+  }
 }
