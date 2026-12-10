@@ -4,7 +4,11 @@ import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', 'pwa/**'],
+    // Only src/ and test/, as `npm run lint` scopes it: the type-aware rules need tsconfig.json's project, which
+    // covers nothing else (e2e/, scripts/, configs, git-ignored scratch such as .video-tmp-*). So a run over the
+    // whole folder (a bare `npx eslint`, an editor, a tool that drops the script's paths) agrees with CI instead of
+    // failing on every file outside the project.
+    ignores: ['*', '!src/', '!test/'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
