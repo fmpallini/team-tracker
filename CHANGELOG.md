@@ -9,6 +9,8 @@ See [CLAUDE.md](CLAUDE.md#changelog) for how and when to update this file.
 ### Changed
 - A visual polish pass: one consistent type scale, softer two-layer shadows (deeper in dark themes), selected text in the palette color, and a crossfade when you switch theme, palette, module or team.
 - Tooltips follow the theme, show one at a time (the most specific), and also appear when you reach a button with the keyboard.
+- The task window opens larger, with the notes taking the extra room, so it no longer has an expand button.
+- Search ignores quotes around words and ranks matches at the start of a word first, so "ana" finds Ana before "semana".
 
 ### Fixed
 - In Windows High Contrast mode, keyboard focus on rows and cards and the current item in lists were invisible.
