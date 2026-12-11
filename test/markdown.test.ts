@@ -491,6 +491,13 @@ test('a line with only 1-2 dashes is not treated as a rule', () => {
   expect(mdToHtml(md)).not.toContain('<hr>')
 })
 
+// A copied part of one line arrives as loose inline nodes: they are one line, not one line each.
+test('htmlToPlainText keeps a run of inline nodes on one line', () => {
+  const div = document.createElement('div')
+  div.innerHTML = 'the <strong>new</strong> build to <a href="https://e.com">staging</a> today<br>next <em>line</em><div>block</div>tail'
+  expect(htmlToPlainText(div)).toBe('the new build to staging today\nnext line\nblock\ntail')
+})
+
 test('htmlToPlainText renders an <hr> as "---" (copy without formatting keeps the divider visible instead of a blank line)', () => {
   const div = document.createElement('div')
   div.innerHTML = '<div>before</div><hr><div>after</div>'
@@ -1747,6 +1754,24 @@ describe('convertWordLists (Word list paragraphs are <p style="mso-list:…"> wi
     const root = parse(`${numbered(3, 'Terceiro')}${numbered(4, 'Quarto')}`)
     convertWordLists(root)
     expect(htmlToMd(root)).toBe('3. Terceiro\n4. Quarto')
+  })
+
+  // Outlook writes real <ul>/<ol> whose items also carry mso-list: converting those again nested every item under the first.
+  test.each([
+    ['bullets', 'ul type="disc"', 'mso-list:l0 level1 lfo1', '- alpha\n- beta\n- gamma'],
+    ['numbers', 'ol start="1" type="1"', 'mso-list:l1 level1 lfo2', '1. alpha\n2. beta\n3. gamma'],
+  ])('an Outlook list whose items are already <li> keeps its shape (%s)', (_, open, style, expected) => {
+    const item = (text: string): string => `<li class="MsoListParagraph" style="margin-left:0cm;${style}">${text}<o:p></o:p></li>`
+    const root = parse(`<${open}>${item('alpha')}${item('beta')}${item('gamma')}</${open.slice(0, 2)}>`)
+    convertWordLists(root)
+    expect(htmlToMd(root)).toBe(expected)
+  })
+
+  test('a nested Outlook list keeps its levels', () => {
+    const item = (level: number, text: string): string => `<li class="MsoListParagraph" style="mso-list:l0 level${level} lfo1">${text}<o:p></o:p></li>`
+    const root = parse(`<ul>${item(1, 'top')}<ul>${item(2, 'child')}</ul>${item(1, 'next')}</ul>`)
+    convertWordLists(root)
+    expect(htmlToMd(root)).toBe('- top\n  - child\n- next')
   })
 
   test('non-Word HTML is left untouched', () => {

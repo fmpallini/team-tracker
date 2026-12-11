@@ -1979,6 +1979,7 @@ export function createEditor(hooks: EditorHooks, locale: Locale): Editor {
       const p = el('p', { style: 'text-align:center' }, img)
       block.replaceWith(p)
     }
+    stripEditorChrome(holder)
     return holder
   }
 
@@ -2804,11 +2805,44 @@ export function createEditor(hooks: EditorHooks, locale: Locale): Editor {
     const range = editorSelectionRange()
     if (!range || !e.clipboardData) return false
     const holder = document.createElement('div')
-    holder.appendChild(range.cloneContents())
+    holder.appendChild(withListContext(range))
+    stripEditorChrome(holder)
     e.clipboardData.setData('text/html', holder.innerHTML)
     e.clipboardData.setData('text/plain', htmlToPlainText(holder, locale))
     e.preventDefault()
     return true
+  }
+
+  /**
+   * The range's contents, back in the list they were selected from.
+   * cloneContents() keeps only what lies under the range's common ancestor, so
+   * items selected in one list came without their <ul>/<ol> and a paste read
+   * them as one run-on line ("a" and "b" became "ab", tasks lost their boxes).
+   * A selection across items gets a shallow copy of its list (keeping an
+   * <ol>'s start); one that reaches from an item's own text into its sub-items
+   * gets that item and its list too — the shape the browser's own copy writes.
+   * Words inside one item stay inline text.
+   */
+  function withListContext(range: Range): Node {
+    const content = range.cloneContents()
+    const common = range.commonAncestorContainer
+    if (!(common instanceof HTMLElement)) return content
+    const item = common.tagName === 'LI' && content.querySelector('ul, ol') ? common : null
+    const list = /^(UL|OL)$/.test(common.tagName) ? common : item?.parentElement
+    let out: Node = content
+    for (const ancestor of [item, list]) {
+      if (!ancestor) continue
+      const wrap = ancestor.cloneNode(false)
+      wrap.appendChild(out)
+      out = wrap
+    }
+    return out
+  }
+
+  /** Hover hints and non-editable marks only mean something inside the editor: they stay out of the clipboard. */
+  function stripEditorChrome(holder: HTMLElement): void {
+    holder.querySelectorAll('[title]').forEach((e) => e.removeAttribute('title'))
+    holder.querySelectorAll('[contenteditable]').forEach((e) => e.removeAttribute('contenteditable'))
   }
 
   function onCopy(e: ClipboardEvent): void {
