@@ -4,6 +4,13 @@ All notable changes to Team Tracker are documented here, written for people usin
 
 See [CLAUDE.md](CLAUDE.md#changelog) for how and when to update this file.
 
+## [4.1.3] - 2026-12-11
+
+### Fixed
+- List items copied from a note pasted back fused into one line, losing their numbers and task boxes; they now paste as a list.
+- Copying part of a line as plain text broke it at every bold word, link or mention.
+- Numbered lists pasted from Outlook came in nested under the first item, without their numbers.
+
 ## [4.1.2] - 2026-12-09
 
 ### Fixed

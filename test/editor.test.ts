@@ -450,6 +450,68 @@ describe('copy / cut (Ctrl+C / Ctrl+X routed through the same background-free pa
     editor.destroy()
   })
 
+  /** Selects from `from` (at offset a) to `to` (at offset b): the text nodes whose data they are. */
+  function selectText(editor: Editor, from: string, a: number, to: string, b: number): void {
+    const ed = editor.root.querySelector('.editor') as HTMLElement
+    const nodes: Text[] = []
+    const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text)
+    const r = document.createRange()
+    r.setStart(nodes.find((n) => n.data === from)!, a)
+    r.setEnd(nodes.find((n) => n.data === to)!, b)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(r)
+  }
+  /** What a paste of `html` would read it as. */
+  const asMd = (html: string): string => {
+    const holder = document.createElement('div')
+    holder.innerHTML = html
+    return htmlToMd(holder)
+  }
+
+  // A selection inside one list keeps only the items; without their <ul>/<ol> a paste read them as one run-on line.
+  test.each([
+    ['bullets', '- aa\n- bb\n- c', 'aa', 1, 'bb', 1, '- a\n- b'],
+    ['numbers', '1. aa\n2. bb', 'aa', 0, 'bb', 2, '1. aa\n2. bb'],
+    ['tasks', '- [x] dd\n- [ ] oo', 'dd', 0, 'oo', 2, '- [x] dd\n- [ ] oo'],
+    ['an item and its sub-item', '- pp\n  - cc\n- z', 'pp', 0, 'cc', 2, '- pp\n  - cc'],
+    ['two sub-items', '- p\n  - aa\n  - bb\n- z', 'aa', 0, 'bb', 2, '- aa\n- bb'],
+  ])('copying across %s keeps them a list', (_, md, from, a, to, b, expected) => {
+    const editor = mount(md)
+    selectText(editor, from, a, to, b)
+    const { data } = dispatch(editor, 'copy')
+    expect(asMd(data['text/html']!)).toBe(expected)
+    editor.destroy()
+  })
+
+  test('words copied from inside one item stay inline text', () => {
+    const editor = mount('- hello world\n- z')
+    selectText(editor, 'hello world', 3, 'hello world', 8)
+    const { data } = dispatch(editor, 'copy')
+    expect(data['text/html']).toBe('lo wo')
+    editor.destroy()
+  })
+
+  test('a copied line with formatting stays one line of plain text', () => {
+    const editor = mount('the **new** build to [staging](https://e.com) today')
+    selectText(editor, 'the ', 1, ' today', 3)
+    const { data } = dispatch(editor, 'copy')
+    expect(data['text/plain']).toBe('he new build to staging to')
+    editor.destroy()
+  })
+
+  test('the editor\'s own hover hints and non-editable marks are not copied', () => {
+    const editor = mount('see [site](https://e.com) and @[Ana](person:p1)')
+    selectAll(editor)
+    const { data } = dispatch(editor, 'copy')
+    expect(data['text/html']).toContain('href="https://e.com')
+    expect(data['text/html']).toContain('data-ref="person:p1"')
+    expect(data['text/html']).not.toContain('title=')
+    expect(data['text/html']).not.toContain('contenteditable')
+    editor.destroy()
+  })
+
   test('cut writes the same clipboard payload and removes the selected content', () => {
     vi.useFakeTimers()
     try {
@@ -1925,7 +1987,7 @@ describe('toolbar', () => {
   test('"Copy formatted" writes plain HTML via the async Clipboard API when available, with no background styling anywhere in it', async () => {
     const editor = createEditor(makeHooks(), 'en-US')
     document.body.appendChild(editor.root)
-    editor.setMd('**bold** text')
+    editor.setMd('**bold** text [site](https://e.com) @[Ana](person:p1)')
 
     const write = vi.fn().mockResolvedValue(undefined)
     Object.assign(navigator, { clipboard: { write } })
@@ -1954,6 +2016,10 @@ describe('toolbar', () => {
     const html = blobParts[0]!
     expect(html).toContain('<strong>bold</strong>')
     expect(html).not.toMatch(/background/i)
+    // The editor's hover hints and non-editable marks are display only.
+    expect(html).toContain('data-ref="person:p1"')
+    expect(html).not.toContain('title=')
+    expect(html).not.toContain('contenteditable')
 
     editor.destroy()
     Reflect.deleteProperty(navigator, 'clipboard')

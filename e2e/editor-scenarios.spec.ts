@@ -27,12 +27,20 @@ const TEAM = 'team-0'
 const TODAY = new Date().toLocaleDateString('en-CA')
 const CARET = '‸'
 
-type Step = string | { press: string } | { paste: Record<string, string> } | { wait: string }
+type Step = string | { press: string } | { paste: Record<string, string> } | { wait: string } | { clip: 'copy' | 'cut' | 'paste' | 'pastePlain' }
 const press = (key: string): Step => ({ press: key })
 const paste = (text: string): Step => ({ paste: { 'text/plain': text } })
 const pasteHtml = (html: string, text: string): Step => ({ paste: { 'text/html': html, 'text/plain': text } })
 /** Waits for `selector` to be visible (a picker opening on what was typed). */
 const waitFor = (selector: string): Step => ({ wait: selector })
+/**
+ * Ctrl+C / Ctrl+X on the selection, then Ctrl+V / Ctrl+Shift+V (text only) of what they wrote: the app's own copy and
+ * cut handlers fill the event's clipboard data, kept in the page in place of the system clipboard parallel tests share.
+ */
+const copy: Step = { clip: 'copy' }
+const cut: Step = { clip: 'cut' }
+const pasteCopied: Step = { clip: 'paste' }
+const pasteCopiedPlain: Step = { clip: 'pastePlain' }
 
 interface Row {
   name: string
@@ -115,6 +123,21 @@ const ROWS: Row[] = [
   { name: 'styled HTML pasted into a heading keeps a plain heading', start: `# He${CARET}ad`, steps: [pasteHtml('<span style="color:red;font-size:30px">X</span>', 'X')], saved: '# HeXad' },
   { name: 'HTML pasted inside a code block lands as its literal text', start: `\`\`\`\ncode${CARET}\n\`\`\``, steps: [pasteHtml('<b>bold</b>', 'bold')], saved: '```\ncodebold\n```' },
   { name: 'an HTML heading pasted mid-line splits the line around it', start: `ab${CARET}cd`, steps: [pasteHtml('<h1>H</h1>', 'H')], saved: 'ab\n# H\ncd' },
+  // Outlook's lists are real <ul>/<ol> whose items also carry Word's mso-list style: they were converted twice, nesting every item after the first.
+  { name: 'a bulleted list pasted from Outlook keeps its items side by side', start: '', steps: [pasteHtml('<ul style="margin-top:0cm" type="disc"><li class="MsoListParagraph" style="margin-left:0cm;mso-list:l0 level1 lfo1">alpha<o:p></o:p></li><li class="MsoListParagraph" style="margin-left:0cm;mso-list:l0 level1 lfo1">beta<o:p></o:p></li></ul>', 'alpha\nbeta')], saved: '- alpha\n- beta' },
+  { name: 'a numbered list pasted from Outlook keeps its numbers', start: '', steps: [pasteHtml('<ol start="1" type="1"><li class="MsoListParagraph" style="margin-left:0cm;mso-list:l1 level1 lfo2">alpha<o:p></o:p></li><li class="MsoListParagraph" style="margin-left:0cm;mso-list:l1 level1 lfo2">beta<o:p></o:p></li></ol>', 'alpha\nbeta')], saved: '1. alpha\n2. beta' },
+
+  // --- copy / cut and paste back -------------------------------------------
+  // Items copied out of one list lost their <ul>/<ol> on the clipboard: pasted back they fused into one line ("a" + "b" = "ab").
+  { name: 'two bullets copied and pasted on a new line stay two bullets', start: `- ${CARET}a\n- b${CARET}\nend`, steps: [copy, press('Control+End'), press('Enter'), pasteCopied], saved: '- a\n- b\nend\n- a\n- b' },
+  { name: 'part of two bullets copied pastes as two bullets', start: `- a${CARET}a\n- b${CARET}b\nend`, steps: [copy, press('Control+End'), press('Enter'), pasteCopied], saved: '- aa\n- bb\nend\n- a\n- b' },
+  // Cutting the items' text leaves the line they were on as an empty bullet, as in Docs.
+  { name: 'two bullets cut and pasted under the last item move there', start: `- ${CARET}a\n- b${CARET}\n- c`, steps: [cut, press('Control+End'), press('Enter'), pasteCopied], saved: '- \n- c\n- a\n- b' },
+  { name: 'copied tasks keep their boxes', start: `- [x] ${CARET}d\n- [ ] o${CARET}\nend`, steps: [copy, press('Control+End'), press('Enter'), pasteCopied], saved: '- [x] d\n- [ ] o\nend\n- [x] d\n- [ ] o' },
+  { name: 'copied numbered items keep their numbers', start: `1. ${CARET}a\n2. b${CARET}\nend`, steps: [copy, press('Control+End'), press('Enter'), pasteCopied], saved: '1. a\n2. b\nend\n1. a\n2. b' },
+  { name: 'an item copied with its sub-item keeps both levels', start: `- ${CARET}p\n  - c${CARET}\nend`, steps: [copy, press('Control+End'), press('Enter'), pasteCopied], saved: '- p\n  - c\nend\n- p\n  - c' },
+  // Text-only paste (Ctrl+Shift+V, Notepad, a terminal) broke a copied line at every bold, link or mention.
+  { name: 'a formatted line pasted as plain text stays one line', start: `${CARET}the **new** build to [staging](https://e.com)${CARET}`, steps: [copy, press('End'), press('Enter'), pasteCopiedPlain], saved: 'the **new** build to [staging](https://e.com)\nthe new build to staging' },
 
   // --- undo / redo ------------------------------------------------------------
   { name: 'Ctrl+Z takes a paste back', start: `ab${CARET}`, steps: [paste('XY'), press('Control+z')], saved: 'ab' },
@@ -182,6 +205,19 @@ async function dispatchPaste(page: Page, data: Record<string, string>): Promise<
     for (const [type, value] of Object.entries(data)) dt.setData(type, value)
     document.querySelector('.editor')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
   }, data)
+}
+
+/** A copy or cut at the selection, kept in the page; or a paste of what the last one wrote (all of it, or its text only). */
+async function clipboardStep(page: Page, kind: 'copy' | 'cut' | 'paste' | 'pastePlain'): Promise<void> {
+  await page.evaluate((kind) => {
+    const w = window as unknown as { __ttClip?: Record<string, string> }
+    const dt = new DataTransfer()
+    if (kind === 'paste' || kind === 'pastePlain') {
+      for (const [type, value] of Object.entries(w.__ttClip ?? {})) if (kind === 'paste' || type === 'text/plain') dt.setData(type, value)
+    }
+    document.querySelector('.editor')!.dispatchEvent(new ClipboardEvent(kind === 'copy' || kind === 'cut' ? kind : 'paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    if (kind === 'copy' || kind === 'cut') w.__ttClip = Object.fromEntries(dt.types.map((type) => [type, dt.getData(type)]))
+  }, kind)
 }
 
 /** The note as the browser copy holds it once the editors and the store are flushed (plain document: rows are JSON text). */
@@ -278,6 +314,7 @@ test.describe('editor scenarios (real browser, saved markdown)', () => {
         if (typeof step === 'string') await page.keyboard.type(step)
         else if ('press' in step) await page.keyboard.press(step.press)
         else if ('wait' in step) await expect(page.locator(step.wait)).toBeVisible()
+        else if ('clip' in step) await clipboardStep(page, step.clip)
         else await dispatchPaste(page, step.paste)
       }
       const seen = await visibleNote(page)

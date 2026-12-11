@@ -992,11 +992,14 @@ const WORD_LIST_GLYPH = /^[0-9a-z]+[.)]$/i
  * "· Item" text lines. Rebuilds real nested lists from each run of such
  * paragraphs, in place, dropping the glyph. A glyph shaped like "1." or "a)"
  * makes the list ordered (a numeric one keeps its number on the first item);
- * anything else is a bullet. Input without those paragraphs is left alone.
+ * anything else is a bullet. Input without those paragraphs is left alone,
+ * and so is an `<li>` that carries mso-list: Outlook writes real `<ul>`/`<ol>`
+ * items with that style, and rebuilding those nested each run in its own list.
  */
 export function convertWordLists(root: HTMLElement): void {
   const doc = root.ownerDocument
   const levelOf = (el: Element): number | null => {
+    if (el.tagName === 'LI') return null
     const m = WORD_LIST_LEVEL.exec(el.getAttribute('style') ?? '')
     return m ? Math.min(Number(m[1]), MAX_LIST_DEPTH + 1) : null
   }
@@ -1309,10 +1312,16 @@ export function htmlToPlainText(root: HTMLElement, locale: Locale = 'en-US'): st
   const out: string[] = []
   // A picture is one marker line (`[image: ALT]`), always set off by a blank line each side, as in the note.
   const markerAt = new Set<number>()
+  // Consecutive text and inline elements are one line (split only at <br>): a
+  // copied part of a line arrives as loose inline nodes, not inside its block.
+  let run: Node[] = []
+  const flushRun = () => {
+    const nodes = run
+    run = []
+    if (nodes.some((n) => (n.textContent ?? '') !== '' || (n instanceof HTMLElement && n.tagName.toLowerCase() === 'br'))) out.push(blockToTextNodes(nodes))
+  }
   const walk = (node: Node) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      const t = node.textContent; if (t) out.push(t); return
-    }
+    if (node.nodeType === Node.TEXT_NODE) { run.push(node); return }
     // Non-text, non-element nodes — chiefly the <!--StartFragment-->/
     // <!--EndFragment--> comment markers Windows' clipboard HTML format
     // (CF_HTML) wraps around a partial selection — carry no real content.
@@ -1320,6 +1329,8 @@ export function htmlToPlainText(root: HTMLElement, locale: Locale = 'en-US'): st
     // guard "StartFragment" would leak into the output as if it were text.
     if (!(node instanceof HTMLElement)) return
     const tag = node.tagName.toLowerCase()
+    if (!isBlockTag(node)) { run.push(node); return }
+    flushRun()
     if (node.classList.contains('tt-img')) {
       const alt = node.dataset.alt ?? ''
       markerAt.add(out.length)
@@ -1337,9 +1348,10 @@ export function htmlToPlainText(root: HTMLElement, locale: Locale = 'en-US'): st
     }
     else if (tag === 'pre') for (const l of preLines(node)) out.push(l)
     else if (/^h[1-3]$/.test(tag) || tag === 'div' || tag === 'p') out.push(blockToText(node))
-    else out.push(inlineText(node))
+    else if (tag === 'table') out.push(inlineText(node))
   }
   root.childNodes.forEach(walk)
+  flushRun()
   if (markerAt.size === 0) return out.join('\n')
   const lines: string[] = []
   out.forEach((line, i) => {
