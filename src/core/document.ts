@@ -4,7 +4,7 @@ import { t, type Locale, type MsgKey } from './i18n'
 import { IMAGE_ID_RE } from './image-ref'
 import { randomHex } from './file-stamp'
 
-export const SCHEMA_VERSION = 21
+export const SCHEMA_VERSION = 22
 
 export class SchemaTooNewError extends Error {}
 
@@ -14,7 +14,7 @@ export function createEmptyDocument(locale: Locale): Doc {
     docId: randomHex(16),
     schemaVersion: SCHEMA_VERSION,
     prefs: { theme: 'system', locale, font: 'system', fontSize: 'M', autoSaveMin: 60, palette: 'ledger', dueSoonDays: 7, openRefsInSecondaryPane: false, ctrlWheelFontSize: true, dailyEdgeScroll: true,
-      oneOnOneDefaultDays: 14, oneOnOneTemplateId: templates.find(isOneOnOneTemplate)?.id ?? null },
+      oneOnOneDefaultDays: 14, oneOnOneTemplateId: templates.find(isOneOnOneTemplate)?.id ?? null, autoLockIdle: true },
     templates,
     nav: { activeTeamId: null, split: false, focusedPane: 0,
       panes: [{ history: [], index: -1 }, { history: [], index: -1 }], teamSplit: {}, sidebarCollapsed: false,
@@ -257,6 +257,11 @@ const MIGRATIONS: Record<number, (d: Record<string, unknown>) => void> = {
         }
       }
     }
+  },
+  // Auto-lock after 4 hours idle (main.ts, password-protected documents only): on unless the user turns it off.
+  21: (d) => {
+    const prefs = d.prefs as Record<string, unknown> | undefined
+    if (prefs) prefs.autoLockIdle ??= true
   },
 }
 

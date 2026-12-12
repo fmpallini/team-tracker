@@ -40,6 +40,16 @@ test('Uint8Array fields come back as Uint8Array with the same bytes', async () =
   expect(Array.from(all.blobs[0]!.bytes)).toEqual([9, 8])
 })
 
+test('a blob row keeps its name, a row without one comes back without one, and stat lists the row keys of this document', async () => {
+  const db = await openLiveDb(factory)
+  await db.commit('d1', { ...empty, putBlobs: [{ id: 'k1', bytes: new Uint8Array([1]), name: new Uint8Array([4, 2]) }, { id: 'k2', bytes: new Uint8Array([2]) }], meta: meta('d1') })
+  await db.commit('d1x', { ...empty, putBlobs: [{ id: 'k9', bytes: new Uint8Array([9]), name: 'x' }], meta: meta('d1x') })
+  const [named, bare] = (await db.readAll('d1')).blobs
+  expect(Array.from(named!.name as Uint8Array)).toEqual([4, 2])
+  expect('name' in bare!).toBe(false)
+  expect(await db.stat('d1')).toEqual({ records: 0, blobKeys: ['k1', 'k2'] })
+})
+
 test('readAll returns only the requested document rows', async () => {
   const db = await openLiveDb(factory)
   await db.commit('d1', { putRecords: [{ key: 'a', value: 1 }, { key: 'b', value: 2 }], deleteRecords: [], putBlobs: [{ id: 'i1', bytes: new Uint8Array([1]) }], deleteBlobs: [], meta: meta('d1') })

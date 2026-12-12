@@ -5,7 +5,11 @@
 //
 //   meta    key docId                one LiveMeta per document
 //   records key [docId, recordKey]   { docId, key, value }
-//   blobs   key [docId, imageId]     { docId, id, bytes }
+//   blobs   key [docId, blobKey]     { docId, id, bytes, name }
+//
+// A blob row's `id` is the row key live-store.ts derives for the picture, and `name` the image id it holds, in the
+// form live-store.ts gives it (sealed for an encrypted copy). Rows written by earlier builds have no `name`: their key is
+// the image id itself.
 //
 // Everything a document owns is reachable by the range [docId] .. [docId, []]
 // (an array sorts after any string key part).
@@ -43,21 +47,24 @@ export interface LiveMeta {
 export interface LiveBatch {
   putRecords: { key: string; value: unknown }[]
   deleteRecords: string[]
-  putBlobs: { id: string; bytes: Uint8Array }[]
+  putBlobs: BlobEntry[]
   deleteBlobs: string[]
   meta?: LiveMeta
   /** Delete every record and blob of the document first, in the same transaction: the batch then replaces the document wholesale. */
   clear?: boolean
 }
 
+/** One picture row: `id` is its row key, `name` the image id as live-store.ts stores it (absent on a row from an earlier build). */
+export interface BlobEntry { id: string; bytes: Uint8Array; name?: unknown }
+
 export interface LiveDb {
   getMeta(docId: string): Promise<LiveMeta | undefined>
   listMeta(): Promise<LiveMeta[]>
-  readAll(docId: string): Promise<{ records: { key: string; value: unknown }[]; blobs: { id: string; bytes: Uint8Array }[] }>
+  readAll(docId: string): Promise<{ records: { key: string; value: unknown }[]; blobs: BlobEntry[] }>
   /** One record row's value, or undefined when there is none. */
   readRecord(docId: string, key: string): Promise<unknown>
-  /** What the document holds, without reading a value: the number of records and the ids of its blobs. */
-  stat(docId: string): Promise<{ records: number; blobIds: string[] }>
+  /** What the document holds, without reading a value: the number of records and the row keys of its blobs. */
+  stat(docId: string): Promise<{ records: number; blobKeys: string[] }>
   /** One transaction over all three stores: everything in `batch` lands, or nothing does (a rejection keeps the browser's error name, e.g. QuotaExceededError). */
   commit(docId: string, batch: LiveBatch): Promise<void>
   deleteDoc(docId: string): Promise<void>
@@ -67,7 +74,7 @@ export interface LiveDb {
 const DB_VERSION = 1
 
 interface RecordRow { docId: string; key: string; value: unknown }
-interface BlobRow { docId: string; id: string; bytes: Uint8Array }
+interface BlobRow extends BlobEntry { docId: string }
 
 /** Every key whose first part is `docId`. */
 const docRange = (docId: string): IDBKeyRange => IDBKeyRange.bound([docId], [docId, []])
@@ -143,7 +150,7 @@ export async function openLiveDb(factory: IDBFactory | undefined = globalThis.in
         request<RecordRow[]>(tx.objectStore('records').getAll(docRange(docId))),
         request<BlobRow[]>(tx.objectStore('blobs').getAll(docRange(docId))),
       ])
-      return { records: records.map((r) => ({ key: r.key, value: r.value })), blobs: blobs.map((b) => ({ id: b.id, bytes: b.bytes })) }
+      return { records: records.map((r) => ({ key: r.key, value: r.value })), blobs: blobs.map((b) => ({ id: b.id, bytes: b.bytes, ...(b.name !== undefined ? { name: b.name } : {}) })) }
     }),
     readRecord: (docId, key) => read(['records'], async (tx) =>
       (await request<RecordRow | undefined>(tx.objectStore('records').get([docId, key])))?.value),
@@ -152,7 +159,7 @@ export async function openLiveDb(factory: IDBFactory | undefined = globalThis.in
         request<number>(tx.objectStore('records').count(docRange(docId))),
         request<IDBValidKey[]>(tx.objectStore('blobs').getAllKeys(docRange(docId))),
       ])
-      return { records, blobIds: blobKeys.map((k) => (k as [string, string])[1]) }
+      return { records, blobKeys: blobKeys.map((k) => (k as [string, string])[1]) }
     }),
     async commit(docId, batch) {
       const db = await connect()
@@ -166,7 +173,7 @@ export async function openLiveDb(factory: IDBFactory | undefined = globalThis.in
         }
         for (const r of batch.putRecords) records.put({ docId, key: r.key, value: r.value } satisfies RecordRow)
         for (const k of batch.deleteRecords) records.delete([docId, k])
-        for (const b of batch.putBlobs) blobs.put({ docId, id: b.id, bytes: b.bytes } satisfies BlobRow)
+        for (const b of batch.putBlobs) blobs.put({ docId, id: b.id, bytes: b.bytes, ...(b.name !== undefined ? { name: b.name } : {}) } satisfies BlobRow)
         for (const id of batch.deleteBlobs) blobs.delete([docId, id])
         if (batch.meta) tx.objectStore('meta').put(batch.meta)
       } catch (e) {

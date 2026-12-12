@@ -16,7 +16,12 @@
 // A password change keeps the secret (only its sealing changes), so every row keeps its key
 // and `rekey` just re-seals them in place.
 // Image blobs are stored exactly as the file holds them (ImageStore.getStored:
-// already sealed under the file key, or raw for a plain file); this module never seals them.
+// already sealed under the file key, or raw for a plain file); this module never seals the bytes. A picture's row
+// key is derived the same way from `blob:<imageId>`, and the row carries the image id in `name`, sealed (AAD
+// `<docId>:blob:<key>`) when the copy is encrypted: an image id is the SHA-256 prefix of the picture's bytes, so as a
+// bare key it would tell anyone able to read the browser's storage which known picture a protected document holds.
+// Rows written by earlier builds are keyed by the image id and have no `name`; `load` reports them (`legacyBlobs`) and
+// `rekey` rewrites every picture row under its derived key, which is how live-open.ts moves such a copy.
 //
 // Header-key coupling (the 3.2.0 bug class): the codec handed to
 // `createLiveStore` must come from the same `recordCodec` call whose `salt` ends
@@ -24,7 +29,7 @@
 import type { RecordCodec } from './crypto'
 import { CorruptFileError } from './crypto'
 import type { DocRecords } from './doc-records'
-import type { LiveDb, LiveMeta } from './live-db'
+import type { BlobEntry, LiveDb, LiveMeta } from './live-db'
 import { SCHEMA_VERSION } from './document'
 
 export interface LiveChange {
@@ -42,13 +47,18 @@ export interface LiveStore {
   readonly docId: string
   readonly encrypted: boolean
   meta(): Promise<LiveMeta | undefined>
-  /** Reads and opens every record and blob. Rejects with CorruptFileError if the copy's key secret or any row does not open under this store's codec. */
-  load(): Promise<{ records: DocRecords; blobs: Map<string, Uint8Array> }>
   /**
-   * What the document holds, without reading a value: the number of records and the ids of its blobs. Rejects with
-   * CorruptFileError when the copy cannot be written under this store's codec (no key secret, or one that does not open).
+   * Reads and opens every record and blob (by image id). Rejects with CorruptFileError if the copy's key secret or any
+   * row does not open under this store's codec. `legacyBlobs`: some picture rows are still keyed by image id (see top).
    */
-  stat(): Promise<{ records: number; blobIds: string[] }>
+  load(): Promise<{ records: DocRecords; blobs: Map<string, Uint8Array>; legacyBlobs: boolean }>
+  /**
+   * What the document holds, without reading a value: the number of records, which of `imageIds` it holds a picture
+   * row for, and how many picture rows are none of those (a picture the document lacks, or a row from an earlier build).
+   * Rejects with CorruptFileError when the copy cannot be written under this store's codec (no key secret, or one that
+   * does not open).
+   */
+  stat(imageIds: Iterable<string>): Promise<{ records: number; blobIds: string[]; otherBlobs: number }>
   /**
    * Reads and opens the one record at `path` (undefined: the copy has none), without touching the others. Rejects with
    * CorruptFileError when the key secret or the row does not open under this store's codec, or the row names another path.
@@ -81,6 +91,7 @@ export function createLiveStore(db: LiveDb, docId: string, initialCodec: RecordC
   let keyed: { sealed: Uint8Array; hmac: CryptoKey } | null = null
 
   const aad = (key: string) => `${docId}:${key}`
+  const nameAad = (key: string) => `${docId}:blob:${key}`
   const secretAad = `${docId}:key-secret`
 
   async function seal(c: RecordCodec | null, key: string, text: string): Promise<Row> {
@@ -118,15 +129,37 @@ export function createLiveStore(db: LiveDb, docId: string, initialCodec: RecordC
     try { return await c.open(secretAad, sealed) } catch { throw new CorruptFileError() }
   }
 
+  const hmacOf = (secret: Uint8Array): Promise<CryptoKey> =>
+    crypto.subtle.importKey('raw', secret.slice(), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+
   async function keyer(m: LiveMeta): Promise<CryptoKey> {
     if (keyed && m.keySecret && sameBytes(keyed.sealed, m.keySecret)) return keyed.hmac
-    const hmac = await crypto.subtle.importKey('raw', (await openSecret(codec, m)).slice(), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+    const hmac = await hmacOf(await openSecret(codec, m))
     keyed = { sealed: m.keySecret, hmac }
     return hmac
   }
 
   const rowKey = async (hmac: CryptoKey, path: string): Promise<string> =>
     hex(new Uint8Array(await crypto.subtle.sign('HMAC', hmac, enc(path))).subarray(0, 16))
+  const blobKey = (hmac: CryptoKey, imageId: string): Promise<string> => rowKey(hmac, `blob:${imageId}`)
+
+  async function blobRow(c: RecordCodec | null, hmac: CryptoKey, imageId: string, bytes: Uint8Array): Promise<BlobEntry> {
+    const id = await blobKey(hmac, imageId)
+    return { id, bytes, name: c ? await c.seal(nameAad(id), enc(imageId)) : imageId }
+  }
+
+  /** The image id a picture row holds (null: a row from an earlier build, keyed by it). A name that does not open, or that does not derive the row's own key, is corrupt. */
+  async function openBlobName(c: RecordCodec | null, hmac: CryptoKey | null, row: BlobEntry): Promise<string | null> {
+    if (row.name === undefined) return null
+    let imageId: string
+    try {
+      if (c && ArrayBuffer.isView(row.name)) imageId = dec(await c.open(nameAad(row.id), row.name as Uint8Array))
+      else if (!c && typeof row.name === 'string') imageId = row.name
+      else throw new CorruptFileError()
+    } catch { throw new CorruptFileError() }
+    if (!hmac || (await blobKey(hmac, imageId)) !== row.id) throw new CorruptFileError()
+    return imageId
+  }
 
   async function freshMeta(c: RecordCodec | null): Promise<LiveMeta> {
     return {
@@ -153,21 +186,32 @@ export function createLiveStore(db: LiveDb, docId: string, initialCodec: RecordC
 
     async load() {
       const meta = await db.getMeta(docId)
-      if (meta) await keyer(meta)
+      const hmac = meta ? await keyer(meta) : null
       const all = await db.readAll(docId)
       const records: DocRecords = new Map()
       for (const row of all.records) {
         const { path, value } = await open(codec, row.key, row.value)
         records.set(path, value)
       }
-      return { records, blobs: new Map(all.blobs.map((b) => [b.id, b.bytes])) }
+      const blobs = new Map<string, Uint8Array>()
+      let legacyBlobs = false
+      for (const row of all.blobs) {
+        const imageId = await openBlobName(codec, hmac, row)
+        if (imageId === null) legacyBlobs = true
+        blobs.set(imageId ?? row.id, row.bytes)
+      }
+      return { records, blobs, legacyBlobs }
     },
 
-    async stat() {
+    async stat(imageIds) {
       const meta = await currentMeta()
-      if (!meta) return { records: 0, blobIds: [] }
-      await keyer(meta)
-      return db.stat(docId)
+      if (!meta) return { records: 0, blobIds: [], otherBlobs: 0 }
+      const hmac = await keyer(meta)
+      const { records, blobKeys } = await db.stat(docId)
+      const held = new Set(blobKeys)
+      const blobIds: string[] = []
+      for (const id of imageIds) if (held.has(await blobKey(hmac, id))) blobIds.push(id)
+      return { records, blobIds, otherBlobs: held.size - blobIds.length }
     },
 
     async read(path) {
@@ -192,13 +236,15 @@ export function createLiveStore(db: LiveDb, docId: string, initialCodec: RecordC
         putRecords.push({ key, value: await seal(codec, key, `{"path":${JSON.stringify(path)},"value":${json}}`) })
       }
       const deleteRecords = change.clear ? [] : await Promise.all((change.deletes ?? []).map((p) => rowKey(hmac, p)))
+      const putBlobs: BlobEntry[] = []
+      for (const [imageId, bytes] of change.putBlobs ?? []) putBlobs.push(await blobRow(codec, hmac, imageId, bytes))
+      // The image id itself too: the picture's row may still be one from an earlier build, keyed by it.
+      const deleteBlobs = change.clear ? [] : (await Promise.all((change.deleteBlobs ?? []).map(async (imageId) => [await blobKey(hmac, imageId), imageId]))).flat()
       const needsMeta = existing === undefined || change.meta !== undefined || putRecords.length > 0 || deleteRecords.length > 0
         || (change.putBlobs?.size ?? 0) > 0 || (change.deleteBlobs?.length ?? 0) > 0
       const meta: LiveMeta | undefined = needsMeta ? { ...base, ...change.meta, docId, modifiedAt: Date.now() } : undefined
       await db.commit(docId, {
-        putRecords, deleteRecords,
-        putBlobs: [...(change.putBlobs ?? [])].map(([id, bytes]) => ({ id, bytes })),
-        deleteBlobs: change.deleteBlobs ?? [],
+        putRecords, deleteRecords, putBlobs, deleteBlobs,
         meta,
         clear: change.clear,
       })
@@ -216,6 +262,12 @@ export function createLiveStore(db: LiveDb, docId: string, initialCodec: RecordC
         const payload = await open(codec, row.key, row.value)
         putRecords.push({ key: row.key, value: await seal(next, row.key, JSON.stringify(payload)) })
       }
+      // Every picture is written afresh under its derived key, so a row from an earlier build (keyed by image id) is dropped
+      // with the pictures no longer in the set.
+      const hmac = await hmacOf(secret)
+      const putBlobs: BlobEntry[] = []
+      for (const [imageId, bytes] of blobs) putBlobs.push(await blobRow(next, hmac, imageId, bytes))
+      const kept = new Set(putBlobs.map((b) => b.id))
       const meta: LiveMeta = {
         ...(existing ?? await freshMeta(next)),
         encrypted: next !== null, salt: next ? next.salt : null, check: next ? await next.makeCheck() : null,
@@ -223,9 +275,8 @@ export function createLiveStore(db: LiveDb, docId: string, initialCodec: RecordC
         modifiedAt: Date.now(),
       }
       await db.commit(docId, {
-        putRecords, deleteRecords: [],
-        putBlobs: [...blobs].map(([id, bytes]) => ({ id, bytes })),
-        deleteBlobs: all.blobs.map((b) => b.id).filter((id) => !blobs.has(id)),
+        putRecords, deleteRecords: [], putBlobs,
+        deleteBlobs: all.blobs.map((b) => b.id).filter((key) => !kept.has(key)),
         meta,
       })
       codec = next

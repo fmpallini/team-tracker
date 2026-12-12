@@ -874,6 +874,27 @@ test('security tab: read-only tab (appCtl.isReadOnly() true) disables the submit
   expect(changePassword).not.toHaveBeenCalled()
 })
 
+test('security tab: a protected file offers auto-lock after 4 hours idle, on by default, and the box sets the pref', () => {
+  const { store, shell, appCtl } = setup()
+  openPrefs(store, shell, 'en-US', appCtl)
+  clickTab('Security')
+  const box = document.querySelector('.tt-prefs-auto-lock-checkbox') as HTMLInputElement
+  expect(box.closest('label')!.textContent).toBe('Auto-lock the file after 4 hours idle')
+  expect(box.checked).toBe(true)
+  box.click()
+  expect(store.doc.prefs.autoLockIdle).toBe(false)
+  box.click()
+  expect(store.doc.prefs.autoLockIdle).toBe(true)
+})
+
+test('security tab: a password-less file has nothing to lock, so no auto-lock box', () => {
+  const { store, shell, appCtl, currentPassword } = setup()
+  currentPassword.mockReturnValue(null)
+  openPrefs(store, shell, 'en-US', appCtl)
+  clickTab('Security')
+  expect(document.querySelector('.tt-prefs-auto-lock-checkbox')).toBeNull()
+})
+
 test('security tab: encrypted file shows a "Migrate to password-less" button', () => {
   const { store, shell, appCtl } = setup()
   openPrefs(store, shell, 'en-US', appCtl)

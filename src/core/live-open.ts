@@ -188,7 +188,7 @@ export async function resolveOpen(deps: ResolveOpenDeps): Promise<Reconciled> {
     if (!key) return null
     try {
       const live = createLiveStore(db, docId, key.codec)
-      const { records, blobs } = await live.load()
+      const { records, blobs, legacyBlobs } = await live.load()
       const doc = readDoc(records)
       // "Unwritten" is sticky: edits undone since still count. When the content is the file's, the file is not behind.
       const fileCurrent = fileIsLatest && (await contentFingerprint(doc)) === (await contentFingerprint(opened.doc))
@@ -204,6 +204,8 @@ export async function resolveOpen(deps: ResolveOpenDeps): Promise<Reconciled> {
         rekeyTo = { codec: deps.password === null ? null : await recordCodec(deps.password, fileSalt) }
         password = deps.password
       }
+      // Picture rows from an earlier build are keyed by image id; a re-key under the same key rewrites them keyed like records.
+      if (legacyBlobs) rekeyTo ??= { codec: key.codec }
       const store = deps.createStore(doc, images)
       const persister = await createLivePersister({ store, live, fileName, fileId, stored: { records, blobIds: blobs.keys() }, rekeyTo, fileCurrent })
       if (fileCurrent) return { doc, images, password, stamp: opened.stamp, source: 'browser', store, handle: { live, persister }, needsFileWrite: false }
@@ -233,7 +235,10 @@ export async function resolveOpen(deps: ResolveOpenDeps): Promise<Reconciled> {
     if (m.schemaVersion !== SCHEMA_VERSION) return null
     try {
       const live = createLiveStore(db, docId, key.codec)
-      const stat = await live.stat()
+      const stat = await live.stat(Object.keys(opened.doc.images))
+      // Picture rows the document does not name: rows from an earlier build, keyed by image id. Nothing is unwritten here, so
+      // the file simply replaces the copy (importFile), which writes every picture keyed like the records.
+      if (stat.otherBlobs > 0) return null
       const storedDoc = await live.read('doc')
       // A missing row would never be rewritten (the persister believes the copy holds it), so a copy that is not whole is not reused.
       if (stat.records !== splitDoc(opened.doc).size) throw new CorruptFileError()

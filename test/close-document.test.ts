@@ -164,6 +164,56 @@ describe('closeDocument', () => {
     expect(modal.toast).toHaveBeenCalledTimes(1)
   })
 
+  describe('unattended (the idle auto-lock): nobody is there to answer a dialog', () => {
+    test('a good write closes and leaves a notice that stays until the user is back', async () => {
+      const r = rig()
+      r.deps.unattended = true
+      expect(await closeDocument(r.deps)).toBe('closed')
+      expect(modal.toast).toHaveBeenCalledTimes(1)
+      expect(modal.toast).toHaveBeenCalledWith('The file was locked after 4 hours idle. Open it again to continue.', expect.objectContaining({ sticky: true }))
+    })
+
+    test('a read-only tab closes with the same notice', async () => {
+      const r = rig({ readOnly: true, writes: [{ ok: false, reason: 'readonly' }] })
+      r.deps.unattended = true
+      expect(await closeDocument(r.deps)).toBe('closed')
+      expect(modal.toast).toHaveBeenCalledWith(expect.stringContaining('locked after 4 hours'), expect.objectContaining({ sticky: true }))
+    })
+
+    test('a failed file write with a healthy browser copy closes without asking, and says so', async () => {
+      const r = rig({ writes: [{ ok: false, reason: 'permission' }] })
+      r.deps.unattended = true
+      expect(await closeDocument(r.deps)).toBe('closed')
+      expect(r.ask).not.toHaveBeenCalled()
+      expect(r.teardown).toHaveBeenCalledTimes(1)
+      expect(modal.toast).toHaveBeenCalledTimes(1)
+      expect(modal.toast).toHaveBeenCalledWith(expect.stringContaining('could not be written'), expect.objectContaining({ sticky: true }))
+    })
+
+    test('when the browser copy is failing too, closing would lose the edits: it still asks', async () => {
+      const r = rig({ writes: [{ ok: false, reason: 'error' }], flushError: new Error('quota') })
+      r.deps.unattended = true
+      expect(await closeDocument(r.deps)).toBe('kept-open')
+      expect(r.ask).toHaveBeenCalledTimes(1)
+      expect(r.teardown).not.toHaveBeenCalled()
+    })
+
+    test('with no browser storage at all it asks as well', async () => {
+      const r = rig({ writes: [{ ok: false, reason: 'error' }] })
+      r.deps.persister = null
+      r.deps.unattended = true
+      expect(await closeDocument(r.deps)).toBe('kept-open')
+      expect(r.ask).toHaveBeenCalledTimes(1)
+    })
+
+    test('an external change stays the conflict modal\'s business', async () => {
+      const r = rig({ writes: [{ ok: false, reason: 'conflict' }] })
+      r.deps.unattended = true
+      expect(await closeDocument(r.deps)).toBe('kept-open')
+      expect(r.teardown).not.toHaveBeenCalled()
+    })
+  })
+
   test('without browser storage the file write is all there is', async () => {
     const r = rig()
     r.deps.persister = null

@@ -105,6 +105,16 @@ export function dismissModelessModals(): boolean {
   return !openDialogs.some((e) => e.modeless)
 }
 
+/**
+ * Closes every open dialog, topmost first, each exactly as Escape would (so every dialog's own cancel path runs:
+ * a pending prompt resolves as cancelled, the conflict modal as dismissed). A `beforeClose` veto is respected: the
+ * action-item card refuses to drop typed content, and its module closes it anyway when the document is torn down.
+ * For the idle auto-lock (main.ts), which must not leave a dialog of the closed document on screen.
+ */
+export function closeAllModals(): void {
+  for (const entry of [...openDialogs].reverse()) entry.close()
+}
+
 function renderDialog(opts: ModalOptions): RenderedDialog {
   // Taken before the dialog claims focus. Closing must not strand the user on
   // <body>: Help opened from a note gives the caret back, Settings its button.
