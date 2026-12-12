@@ -702,6 +702,22 @@ export function openPrefs(store: Store, shell: Shell, locale: Locale, appCtl: Pr
       t(locale, isPlain ? 'prefs_security_set_password_btn' : 'prefs_security_submit_btn')
     )
 
+    // Only a protected file has anything to lock: a password-less one reopens without a password. The timer itself
+    // lives in main.ts and reads the pref live, so flipping it needs nothing more.
+    if (!isPlain) {
+      container.append(prefsCheckboxField({
+        inputClass: 'tt-prefs-auto-lock-checkbox',
+        label: t(locale, 'prefs_auto_lock_label'),
+        hint: t(locale, 'prefs_auto_lock_hint'),
+        checked: store.doc.prefs.autoLockIdle,
+        onChange: (checked) => {
+          store.update((d) => {
+            d.prefs.autoLockIdle = checked
+          }, PREFS_ONLY)
+        },
+      }))
+    }
+
     const formChildren: (Node | string | null)[] = [
       isPlain ? el('p', { class: 'tt-data-hint' }, t(locale, 'prefs_security_plain_notice')) : null,
       currentInput ? el('label', { class: 'tt-field' }, t(locale, 'prefs_security_current_label'), currentInput) : null,

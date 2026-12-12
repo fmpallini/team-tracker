@@ -101,12 +101,25 @@ test.describe('a password-protected file leaves nothing readable in the browser'
     await createEncryptedDoc(page, PASSWORD)
     await addTeam(page, 'Secret Team Name')
     await typeNote(page, 'SECRET-NOTE-TEXT-777')
+    // A picture: its id is the SHA-256 prefix of its bytes, so it must not be readable as a row key either.
+    const png = await page.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 240; c.height = 160
+      const g = c.getContext('2d')!; g.fillStyle = '#c0392b'; g.fillRect(0, 0, 240, 160)
+      return c.toDataURL('image/png').split(',')[1]!
+    })
+    await page.locator('.tt-pane[data-pane-idx="0"] .tt-editor input[type="file"]').first().setInputFiles({ name: 'pic.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+    const imageId = await page.locator('.editor .tt-img').first().getAttribute('data-img-id')
+    expect(imageId).toMatch(/^[0-9a-f]{32}$/)
+    await flushLiveCopy(page)
 
-    expect((await liveRowCounts(page)).records).toBeGreaterThan(3) // it really is in there...
+    const counts = await liveRowCounts(page)
+    expect(counts.records).toBeGreaterThan(3) // it really is in there...
+    expect(counts.blobs).toBe(1)
     const dump = await liveDatabaseDump(page)
     expect(dump).not.toContain('SECRET-NOTE-TEXT-777') // ...and unreadable
     expect(dump).not.toContain('Secret Team Name')
     expect(dump).not.toContain(PASSWORD)
+    expect(dump).not.toContain(imageId!)
     expect(dump).not.toMatch(/daily|general|members|actionItems/)
   })
 })

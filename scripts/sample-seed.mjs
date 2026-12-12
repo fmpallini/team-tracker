@@ -70,7 +70,7 @@ const defaultPrefs = {
   theme: 'system', locale: 'en-US', font: 'system', fontSize: 'M', autoSaveMin: 60,
   palette: 'ledger', dueSoonDays: 7, openRefsInSecondaryPane: false,
   ctrlWheelFontSize: true, dailyEdgeScroll: true,
-  oneOnOneDefaultDays: 14, oneOnOneTemplateId: ONE_ON_ONE_TEMPLATE_ID,
+  oneOnOneDefaultDays: 14, oneOnOneTemplateId: ONE_ON_ONE_TEMPLATE_ID, autoLockIdle: true,
 }
 
 // builtinTemplates('en-US') (src/core/templates.ts), with fixed ids so every copy of the file is the same document.

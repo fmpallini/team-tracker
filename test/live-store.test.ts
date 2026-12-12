@@ -316,16 +316,74 @@ describe.each([['password-less', false], ['encrypted', true]] as const)('path-de
     expect((await createLiveStore(db, 'd', codec).load()).records.get('a')).toBe(2)
   }, 30000)
 
-  test('stat counts rows and lists blob ids without reading a value', async () => {
+  test('stat counts rows and tells which of the given pictures the copy holds, without reading a value', async () => {
     const codec = await codecFor()
     await createLiveStore(db, 'd', codec).write({ puts: puts({ a: 1, b: 2 }), putBlobs: new Map([['i1', new Uint8Array([1])], ['i2', new Uint8Array([2])]]) })
     const open = codec ? vi.spyOn(codec, 'open') : null
-    const stat = await createLiveStore(db, 'd', codec).stat()
+    const stat = await createLiveStore(db, 'd', codec).stat(['i1', 'i3'])
     expect(stat.records).toBe(2)
-    expect([...stat.blobIds].sort()).toEqual(['i1', 'i2'])
+    expect(stat.blobIds).toEqual(['i1'])
+    // i2 is held but was not asked about: a copy holding pictures the document lacks is not the file's twin
+    expect(stat.otherBlobs).toBe(1)
     // only the key secret was opened, never a row
     if (open) expect(open).toHaveBeenCalledTimes(1)
-    expect(await createLiveStore(db, 'none', codec).stat()).toEqual({ records: 0, blobIds: [] })
+    expect(await createLiveStore(db, 'none', codec).stat(['i1'])).toEqual({ records: 0, blobIds: [], otherBlobs: 0 })
+  }, 30000)
+
+  // An image id is the SHA-256 prefix of the picture's own bytes: as a row key it would tell anyone who can read the
+  // browser's storage which known picture a protected document holds.
+  const IMG = 'a3f1c2d4e5b60718293a4b5c6d7e8f90'
+
+  test('picture rows are keyed like records, never by the image id, and round-trip by id', async () => {
+    const codec = await codecFor()
+    const s = createLiveStore(db, 'd', codec)
+    await s.write({ putBlobs: new Map([[IMG, new Uint8Array([1, 2, 3])]]) })
+    const rows = (await db.readAll('d')).blobs
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.id).toMatch(/^[0-9a-f]{32}$/)
+    expect(rows[0]!.id).not.toBe(IMG)
+    if (encrypted) expect(await rawDump('d')).not.toContain(IMG)
+    const loaded = await createLiveStore(db, 'd', codec).load()
+    expect([...loaded.blobs.keys()]).toEqual([IMG])
+    expect(Array.from(loaded.blobs.get(IMG)!)).toEqual([1, 2, 3])
+    expect(loaded.legacyBlobs).toBe(false)
+    await createLiveStore(db, 'd', codec).write({ deleteBlobs: [IMG] })
+    expect((await db.readAll('d')).blobs).toEqual([])
+  }, 30000)
+
+  test('a picture row moved to another row key does not open there', async () => {
+    const codec = await codecFor()
+    await createLiveStore(db, 'd', codec).write({ putBlobs: new Map([[IMG, new Uint8Array([1])]]) })
+    const [row] = (await db.readAll('d')).blobs
+    await db.commit('d', { putRecords: [], deleteRecords: [], putBlobs: [{ ...row!, id: 'f'.repeat(32) }], deleteBlobs: [row!.id] })
+    await expect(createLiveStore(db, 'd', codec).load()).rejects.toBeInstanceOf(CorruptFileError)
+  }, 30000)
+
+  test('a copy whose picture rows are keyed by image id (earlier builds) loads, says so, and a rekey moves them', async () => {
+    const codec = await codecFor()
+    const s = createLiveStore(db, 'd', codec)
+    await s.write({ puts: puts({ a: 1 }) })
+    await db.commit('d', { putRecords: [], deleteRecords: [], putBlobs: [{ id: IMG, bytes: new Uint8Array([7]) }], deleteBlobs: [] })
+    const loaded = await createLiveStore(db, 'd', codec).load()
+    expect(loaded.legacyBlobs).toBe(true)
+    expect(Array.from(loaded.blobs.get(IMG)!)).toEqual([7])
+    expect(await createLiveStore(db, 'd', codec).stat([IMG])).toMatchObject({ blobIds: [], otherBlobs: 1 })
+
+    await createLiveStore(db, 'd', codec).rekey(codec, loaded.blobs)
+    const rows = (await db.readAll('d')).blobs
+    expect(rows.map((r) => r.id)).not.toContain(IMG)
+    const again = await createLiveStore(db, 'd', codec).load()
+    expect(again.legacyBlobs).toBe(false)
+    expect(Array.from(again.blobs.get(IMG)!)).toEqual([7])
+    expect(again.records.get('a')).toBe(1)
+  }, 60000)
+
+  test('deleting a picture also removes a row of it keyed by image id', async () => {
+    const codec = await codecFor()
+    await createLiveStore(db, 'd', codec).write({ puts: puts({ a: 1 }) })
+    await db.commit('d', { putRecords: [], deleteRecords: [], putBlobs: [{ id: IMG, bytes: new Uint8Array([7]) }], deleteBlobs: [] })
+    await createLiveStore(db, 'd', codec).write({ deleteBlobs: [IMG] })
+    expect((await db.readAll('d')).blobs).toEqual([])
   }, 30000)
 
   test('read opens the one record at a path, without opening any other row', async () => {
@@ -348,7 +406,7 @@ describe.each([['password-less', false], ['encrypted', true]] as const)('path-de
     await db.commit('d', { putRecords: [], deleteRecords: [], putBlobs: [], deleteBlobs: [], meta: old as LiveMeta })
     const s = createLiveStore(db, 'd', codec)
     await expect(s.load()).rejects.toBeInstanceOf(CorruptFileError)
-    await expect(s.stat()).rejects.toBeInstanceOf(CorruptFileError)
+    await expect(s.stat([])).rejects.toBeInstanceOf(CorruptFileError)
     await expect(s.write({ puts: puts({ a: 2 }) })).rejects.toBeInstanceOf(CorruptFileError)
     expect((await db.readAll('d')).records).toHaveLength(1)
   }, 30000)

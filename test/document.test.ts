@@ -7,7 +7,7 @@ test('createEmptyDocument shape', () => {
     theme: 'system', locale: 'pt-BR', font: 'system', fontSize: 'M',
     autoSaveMin: 60, palette: 'ledger', dueSoonDays: 7, openRefsInSecondaryPane: false,
     ctrlWheelFontSize: true, dailyEdgeScroll: true,
-    oneOnOneDefaultDays: 14, oneOnOneTemplateId: d.prefs.oneOnOneTemplateId,
+    oneOnOneDefaultDays: 14, oneOnOneTemplateId: d.prefs.oneOnOneTemplateId, autoLockIdle: true,
   })
   expect(d.teams).toEqual([])
   expect(d.favorites).toEqual([])
@@ -22,7 +22,7 @@ test('a new document starts open on both sides', () => {
 
 test('new document points oneOnOneTemplateId at the seeded 1:1', () => {
   const d = createEmptyDocument('en-US')
-  expect(d.schemaVersion).toBe(21)
+  expect(d.schemaVersion).toBe(SCHEMA_VERSION)
   expect(d.prefs.oneOnOneDefaultDays).toBe(14)
   expect(d.templates.find(t => t.id === d.prefs.oneOnOneTemplateId)!.name).toBe('1:1')
 })
@@ -267,6 +267,24 @@ describe('v12 → v13 migration (per-team custom kanban columns)', () => {
     }]
     const doc = migrate(d)
     expect(doc.teams[0]!.actionColumns).toEqual([{ id: 'custom-1', name: 'Review', order: 0 }])
+  })
+})
+
+describe('v21 → v22 migration (auto-lock when idle)', () => {
+  it('turns auto-lock on for a file from before the preference', () => {
+    const d = createEmptyDocument('en-US') as any
+    d.schemaVersion = 21
+    delete d.prefs.autoLockIdle
+    const doc = migrate(d)
+    expect(doc.schemaVersion).toBe(22)
+    expect(doc.prefs.autoLockIdle).toBe(true)
+  })
+
+  it('leaves a choice already made alone', () => {
+    const d = createEmptyDocument('en-US') as any
+    d.schemaVersion = 21
+    d.prefs.autoLockIdle = false
+    expect(migrate(d).prefs.autoLockIdle).toBe(false)
   })
 })
 
@@ -839,7 +857,7 @@ describe('v20 → v21 migration (person note pages, team note tree)', () => {
 
   it('migrate 20→21 adds empty notePages/noteTree and nav defaults', () => {
     const doc = migrate(at20())
-    expect(doc.schemaVersion).toBe(21)
+    expect(doc.schemaVersion).toBe(SCHEMA_VERSION)
     const team = doc.teams[0]!
     expect(team.members[0]!.notePages).toEqual([])
     expect(team.stakeholders[0]!.notePages).toEqual([])

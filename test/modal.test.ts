@@ -1,4 +1,4 @@
-import { showModal, promptPassword, toast, confirmDelete, dismissModelessModals } from '../src/ui/modal'
+import { showModal, promptPassword, toast, confirmDelete, dismissModelessModals, closeAllModals } from '../src/ui/modal'
 import { el } from '../src/ui/dom'
 
 function overlays(): NodeListOf<Element> {
@@ -239,6 +239,28 @@ test('modeless: overlay carries tt-modal-modeless; dismissModelessModals closes 
   // the plain modal is untouched
   expect(overlays().length).toBe(1)
   expect(document.querySelector('.tt-modal-title')?.textContent).toBe('Plain')
+})
+
+test('closeAllModals closes every dialog, topmost first, as Escape would', () => {
+  const closed: string[] = []
+  showModal({ title: 'Card', body: el('div'), buttons: [], modeless: true, onClose: () => closed.push('card') })
+  showModal({ title: 'Prefs', body: el('div'), buttons: [], onClose: () => closed.push('prefs') })
+  showModal({ title: 'Confirm', body: el('div'), buttons: [], onClose: () => closed.push('confirm') })
+  closeAllModals()
+  expect(closed).toEqual(['confirm', 'prefs', 'card'])
+  expect(overlays().length).toBe(0)
+})
+
+test('closeAllModals leaves a dialog whose beforeClose vetoes (its owner closes it on teardown)', () => {
+  let allow = false
+  showModal({ title: 'Card', body: el('div'), buttons: [], modeless: true, beforeClose: () => allow })
+  showModal({ title: 'Plain', body: el('div'), buttons: [] })
+  closeAllModals()
+  expect(overlays().length).toBe(1)
+  expect(document.querySelector('.tt-modal-title')?.textContent).toBe('Card')
+  allow = true
+  closeAllModals()
+  expect(overlays().length).toBe(0)
 })
 
 test('dismissModelessModals returns true when there is nothing modeless open', () => {

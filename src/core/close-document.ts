@@ -29,6 +29,13 @@ export interface CloseDocumentDeps {
   teardown(): void | Promise<void>
   /** Whether the conflict modal is up: its Overwrite/Fork/Reload are the way out, so no second dialog is stacked on it. */
   isConflictOpen?(): boolean
+  /**
+   * Nobody is there to answer (the idle auto-lock): a file that cannot be written does not hold the document open on
+   * screen when the browser copy has every edit (sealed, for a protected file) — the next open finds the copy ahead
+   * and writes the file then. A sticky toast says so. When the copy is failing or missing, the dialog is asked as
+   * always: closing would lose the edits.
+   */
+  unattended?: boolean
 }
 
 /**
@@ -76,10 +83,16 @@ export async function closeDocument(deps: CloseDocumentDeps): Promise<'closed' |
     if (result.ok || result.reason === 'readonly' || (result.reason === 'nohandle' && !noWhereToKeepEdits)) {
       // The file now holds the document, so nothing is at risk; the browser merely could not keep its own copy.
       if (result.ok && browserCopyFailed) toast(t(locale, 'close_browser_copy_failed_toast'), { kind: 'warn' })
+      // Hours may pass before anyone looks: the start screen says why the document is gone.
+      if (deps.unattended) toast(t(locale, 'auto_lock_done_toast'), { sticky: true })
       return finish()
     }
     // The conflict modal resolves itself with its own choices; stacking this dialog on it would hide that.
     if (result.reason === 'conflict' || deps.isConflictOpen?.()) return 'kept-open'
+    if (deps.unattended && persister && persister.lastError == null) {
+      toast(t(locale, 'auto_lock_file_unwritten_toast'), { kind: 'warn', sticky: true })
+      return finish()
+    }
 
     const choice = await deps.ask({
       reason: result.reason === 'nohandle' ? 'error' : result.reason,

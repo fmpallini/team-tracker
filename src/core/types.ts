@@ -29,6 +29,8 @@ export interface Prefs {
   oneOnOneDefaultDays: number
   /** The template the 1:1 flow inserts; null when none is set. */
   oneOnOneTemplateId: string | null
+  /** Close a password-protected document after 4 hours without input in its tab (main.ts). Ignored for a password-less file. */
+  autoLockIdle: boolean
 }
 /**
  * A node of a note tree (schema 21), one shape for both owners: a person's `notePages` and a team's `noteTree`.

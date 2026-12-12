@@ -271,6 +271,56 @@ describe.each([['password-less', null], ['encrypted', 'correct horse']] as const
     expect((await rawDb.getMeta(doc.docId))!.schemaVersion).toBe(SCHEMA_VERSION)
   }, 60000)
 
+  /** Rewrites the copy's picture rows the way earlier builds keyed them: by image id, with no name. */
+  async function toLegacyBlobs(docId: string): Promise<void> {
+    const rows = (await rawDb.readAll(docId)).blobs
+    expect(rows).toHaveLength(1)
+    await rawDb.commit(docId, { putRecords: [], deleteRecords: [], putBlobs: [{ id: IMG, bytes: rows[0]!.bytes }], deleteBlobs: [rows[0]!.id] })
+  }
+  const blobRowKeys = async (docId: string) => (await rawDb.readAll(docId)).blobs.map((b) => b.id)
+
+  test('a copy whose pictures are keyed by image id (earlier builds) is replaced by the file without a word', async () => {
+    const doc = docWith('same')
+    const stamp = newStamp()
+    const first = await open(await withImage(doc, stamp), password, asks())
+    await first.handle.persister.flush()
+    first.handle.persister.dispose()
+    await toLegacyBlobs(doc.docId)
+
+    const r = await open(await withImage(doc, stamp), password, asks())
+    await r.handle.persister.flush()
+    expect(modalMocks.toast).not.toHaveBeenCalled()
+    expect(r.doc.nav).toEqual(doc.nav)
+    expect(await blobRowKeys(doc.docId)).toHaveLength(1)
+    expect(await blobRowKeys(doc.docId)).not.toContain(IMG)
+    const codec = password === null ? null : await recordCodec(password, r.images.codec()!.header!.salt)
+    const loaded = await createLiveStore(rawDb, doc.docId, codec).load()
+    expect(loaded.legacyBlobs).toBe(false)
+    expect(loaded.blobs.has(IMG)).toBe(true)
+  }, 60000)
+
+  test('a browser-newer copy whose pictures are keyed by image id keeps its edits and moves the pictures to keyed rows', async () => {
+    const doc = docWith('same')
+    const stamp = newStamp()
+    const first = await open(await withImage(doc, stamp), password, asks())
+    first.store.update((d) => { d.teams[0]!.dailyNotes['2026-07-01'] = 'unwritten edit' })
+    await first.handle.persister.flush()
+    first.handle.persister.dispose()
+    await toLegacyBlobs(doc.docId)
+
+    const r = await open(await withImage(doc, stamp), password, asks())
+    expect(r.source).toBe('browser')
+    expect(r.doc.teams[0]!.dailyNotes['2026-07-01']).toBe('unwritten edit')
+    expect(Array.from((await r.images.getPlain(IMG))!)).toEqual([1, 2, 3])
+    await r.handle.persister.flush()
+    expect(await blobRowKeys(doc.docId)).toHaveLength(1)
+    expect(await blobRowKeys(doc.docId)).not.toContain(IMG)
+    const codec = password === null ? null : await recordCodec(password, r.images.codec()!.header!.salt)
+    const loaded = await createLiveStore(rawDb, doc.docId, codec).load()
+    expect(loaded.legacyBlobs).toBe(false)
+    expect(joinDoc(loaded.records).teams[0]!.dailyNotes['2026-07-01']).toBe('unwritten edit')
+  }, 60000)
+
   test('a copy written by an earlier build (no key secret) is replaced by the file and the user is told', async () => {
     const doc = docWith('same')
     const stamp = newStamp()

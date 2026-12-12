@@ -15,7 +15,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test'
 import { E2E_BASE_URL } from '../playwright.config'
 import { installOpfsPickerShim, readOpfsFile, setNextOpenName } from './opfs-shim'
 import { blockUpdateCheck, clearBrowserCopy, liveDatabaseDump, lockClose, openModule, reopenLastPlain, waitForWritable } from './helpers'
-import { createEmptyDocument, createEmptyTeam } from '../src/core/document'
+import { createEmptyDocument, createEmptyTeam, SCHEMA_VERSION } from '../src/core/document'
 import type { Doc, ModuleRef, NoteNode, Person } from '../src/core/types'
 
 const FILE = 'notes.tmv'
@@ -157,12 +157,12 @@ test('opens a schema-20 file with person and general notes intact as Main and Te
   expect(await rowTitles(pane)).toEqual(['Team notes'])
   await expect(row(pane, 'Team notes')).toHaveAttribute('aria-current', 'page')
 
-  // Lock/Close writes the migrated document: schema 21, both texts where they were, the new collections empty.
+  // Lock/Close writes the migrated document: the current schema, both texts where they were, the new collections empty.
   await lockClose(page)
   const text = new TextDecoder().decode(new Uint8Array(await readOpfsFile(page, FILE)))
   expect(text.startsWith('TMV-PLAIN2\n')).toBe(true)
   const saved = JSON.parse(text.slice('TMV-PLAIN2\n'.length, text.indexOf('\n', 'TMV-PLAIN2\n'.length))).doc as Doc
-  expect(saved.schemaVersion).toBe(21)
+  expect(saved.schemaVersion).toBe(SCHEMA_VERSION)
   const alpha = saved.teams.find((tm) => tm.id === ALPHA)!
   expect(alpha.members[0]!.notes).toBe('Ana main text, from before notes had pages')
   expect(alpha.members[0]!.notePages).toEqual([])

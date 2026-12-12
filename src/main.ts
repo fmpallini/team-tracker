@@ -38,7 +38,7 @@ import { resetSessionKey } from './core/crypto'
 import { decodeForReload, type ReloadedDocument } from './core/reload-document'
 import { readCurrent, sameEntry } from './core/fs'
 import { installCtrlWheelFontSize } from './ui/ctrl-wheel-font'
-import { toast, showErrorModal, dismissModelessModals, dismissToast, promptPassword } from './ui/modal'
+import { toast, showErrorModal, dismissModelessModals, dismissToast, promptPassword, closeAllModals } from './ui/modal'
 import { UNDO_TOAST_KEY, isUndoOfferLive, undoLatestOffer } from './ui/undo-toast'
 import { updateAppBadge } from './core/app-badge'
 import { requestPersistentStorage, ensurePersistentStorage } from './core/storage-persist'
@@ -49,6 +49,7 @@ import { watchFileHealth, watchStoreHealth } from './ui/file-health-toasts'
 import { createChangePassword } from './core/change-password'
 import { contentFingerprint } from './core/snapshot'
 import { createTabLock } from './core/tab-lock'
+import { watchIdle } from './core/idle-lock'
 import { fileLockKey } from './core/file-identity'
 import { createConflictFlow } from './core/conflict-flow'
 import { reopenFork } from './core/fork-reopen'
@@ -134,11 +135,12 @@ function releaseDocument(dispose: () => void): void {
 
 /**
  * Lock/Close (core/close-document.ts): writes the file, or shows why it cannot and what can be done, and releases the
- * document unless the user stays. Shared by the lock button, Ctrl+Alt+L and the swap to another file. Resolves whether
- * the document is gone.
+ * document unless the user stays. Shared by the lock button, Ctrl+Alt+L, the idle auto-lock (`unattended`) and the
+ * swap to another file. Resolves whether the document is gone.
  */
-async function closeAppDocument(a: Pick<AppController, 'store' | 'snapshot' | 'persister' | 'session' | 'dispose' | 'isConflictOpen'> & { getPassword(): string | null }): Promise<boolean> {
+async function closeAppDocument(a: Pick<AppController, 'store' | 'snapshot' | 'persister' | 'session' | 'dispose' | 'isConflictOpen'> & { getPassword(): string | null }, unattended = false): Promise<boolean> {
   const result = await closeDocument({
+    unattended,
     store: a.store, persister: a.persister, snapshot: a.snapshot, session: a.session,
     getPassword: () => a.getPassword(),
     flushEditors: flushAllEditors,
@@ -499,11 +501,11 @@ async function onDocumentOpened(opened: OpenedDocument): Promise<boolean> {
   // A writable document whose final save fails stays open (teardownOrConfirm)
   // unless the user explicitly chooses to discard.
   let closing = false
-  function closeFile(): void {
+  function closeFile(unattended = false): void {
     if (closing) return
     closing = true
     ;(async () => {
-      if (!(await closeAppDocument({ store, snapshot, persister, session, dispose, isConflictOpen: conflictFlow.isOpen, getPassword: currentPassword }))) {
+      if (!(await closeAppDocument({ store, snapshot, persister, session, dispose, isConflictOpen: conflictFlow.isOpen, getPassword: currentPassword }, unattended))) {
         closing = false
         return
       }
@@ -517,7 +519,23 @@ async function onDocumentOpened(opened: OpenedDocument): Promise<boolean> {
       closing = false
     })
   }
-  shell.onCloseFile(closeFile)
+  shell.onCloseFile(() => closeFile())
+
+  // Auto-lock (Preferences → Security, protected files only): 4 hours with no input in this tab closes the document
+  // as the 🔒 button does, so an unattended screen stops showing it and the password-derived key leaves memory. Armed
+  // is read when the period runs out, so a password set or removed meanwhile, or the box flipped, counts at once.
+  // Dialogs go first, each as Escape would close it (a vetoing task card is closed by its module on teardown); then the
+  // close runs unattended: a file that cannot be written does not hold the document on screen while the browser copy
+  // has the edits (core/close-document.ts). A close under way (its own write-failed dialog included) is left alone.
+  disposers.push(watchIdle({
+    target: document,
+    armed: () => currentPassword() !== null && store.doc.prefs.autoLockIdle,
+    onIdle: () => {
+      if (closing) return
+      closeAllModals()
+      closeFile(true)
+    },
+  }))
   // The pill's click: re-grant a lapsed permission; export where no file can be written silently; the failure dialog
   // after a failed write (the same one Lock/Close shows, without the way to close).
   shell.onPillAction((action) => {
