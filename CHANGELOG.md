@@ -4,6 +4,14 @@ All notable changes to Team Tracker are documented here, written for people usin
 
 See [CLAUDE.md](CLAUDE.md#changelog) for how and when to update this file.
 
+## [4.1.4] - 2026-12-12
+
+### Added
+- Password-protected files lock themselves after 4 hours without use, as the 🔒 button does. On by default; turn it off in Preferences → Security. Files saved by this version need 4.1.4 or later to open.
+
+### Fixed
+- The browser's copy of a password-protected file stored each picture under a name derived from its contents, which could reveal whether the document holds a known picture. Pictures are now filed like the rest of the encrypted copy.
+
 ## [4.1.3] - 2026-12-11
 
 ### Fixed
