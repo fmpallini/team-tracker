@@ -68,6 +68,30 @@ test('idbSetDurable resolves only once its transaction has committed, asking for
   spy.mockRestore()
 })
 
+// Callers write a durable marker (permission-probe.ts) precisely because they act on it having reached disk: a
+// transaction that does not commit must reject, not resolve as if the marker were there.
+test('idbSetDurable rejects when its transaction aborts instead of committing, and nothing is stored', async () => {
+  const { idbSetDurable, idbGet } = await freshIdb()
+  const open = indexedDB.open.bind(indexedDB)
+  const spy = vi.spyOn(indexedDB, 'open').mockImplementation((...args) => {
+    const req = open(...args)
+    req.addEventListener('success', () => {
+      const db = req.result
+      const transaction = db.transaction.bind(db)
+      db.transaction = ((names: string | string[], mode?: IDBTransactionMode, opts?: IDBTransactionOptions) => {
+        const t = transaction(names, mode, opts)
+        // After the module has queued its put and wired its handlers, as a quota error or a closing backend would.
+        if (opts?.durability === 'strict') queueMicrotask(() => t.abort())
+        return t
+      }) as typeof db.transaction
+    })
+    return req
+  })
+  await expect(idbSetDurable('marker', 1)).rejects.toThrow(/IndexedDB transaction (failed|aborted)/)
+  spy.mockRestore()
+  await expect(idbGet('marker')).resolves.toBeUndefined()
+})
+
 test('idbKeysWithPrefix lists exactly the string keys under the prefix', async () => {
   const { idbSet, idbKeysWithPrefix } = await freshIdb()
   await idbSet('tt-perm-probe:a', 1)

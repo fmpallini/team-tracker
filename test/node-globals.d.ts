@@ -27,5 +27,9 @@ declare module 'node:fs' {
   /** Just enough to walk `src/` and read a file — used by test/design-rules.test.ts. */
   export interface Dirent { name: string; isDirectory(): boolean }
   export function readdirSync(path: string, options: { withFileTypes: true }): Dirent[]
-  export function readFileSync(path: string, encoding: 'utf-8'): string
+  export function readFileSync(path: string | URL, encoding: 'utf-8'): string
+  /** The raw bytes — test/tmv-fixtures.test.ts reads the frozen .tmv files. */
+  export function readFileSync(path: string | URL): Uint8Array
+  /** `wx` fails if the file exists: test/tmv-fixtures.test.ts never overwrites a fixture. */
+  export function writeFileSync(path: string | URL, data: Uint8Array, options: { flag: 'wx' }): void
 }

@@ -1,0 +1,159 @@
+{
+ "meta": {
+  "docId": "0123456789abcdef0123456789abcdef",
+  "encrypted": false,
+  "salt": null,
+  "check": null,
+  "keySecret": {
+   "$b64": "3B5mLsX5+/NbmRqPW3RVPQ=="
+  },
+  "lastWriteId": "5f0c2a9e1b7d4c3a8e6f0b1d2c3e4f5a",
+  "knownWriteIds": [
+   "5f0c2a9e1b7d4c3a8e6f0b1d2c3e4f5a"
+  ],
+  "unwrittenChanges": true,
+  "schemaVersion": 22,
+  "fileName": "Golden 4.1.4.tmv",
+  "modifiedAt": 1797124711946,
+  "lastFileWriteAt": 1765500000000,
+  "fileId": "golden-file-id"
+ },
+ "records": [
+  {
+   "key": "08df7563d47c8ed70a6ef42a7fde090c",
+   "value": {
+    "t": "{\"path\":\"team/team-a/actionItems/a-1\",\"value\":{\"id\":\"a-1\",\"summary\":\"Migrar o pipeline de CI\",\"notes\":\"Ver `ci.yml`\",\"status\":\"wip\",\"dueDate\":\"2026-12-20\",\"assignee\":\"Ana Souza\",\"color\":\"sage\",\"order\":0}}"
+   }
+  },
+  {
+   "key": "1647781bf47a3197a674dc7772a39d86",
+   "value": {
+    "t": "{\"path\":\"team/team-a/milestones/m-1\",\"value\":{\"id\":\"m-1\",\"date\":\"2027-03-31\",\"title\":\"GA da plataforma\",\"done\":false,\"followup\":\"> Depende do a-1\"}}"
+   }
+  },
+  {
+   "key": "16ce6cc6e3c6482ed86b33cf3142f0b3",
+   "value": {
+    "t": "{\"path\":\"tpl/tpl-1on1\",\"value\":{\"id\":\"tpl-1on1\",\"name\":\"1:1\",\"scope\":\"personal\",\"body\":\"## Como você está?\\n\\n- [ ] Pendências\\n- [ ] Feedback\"}}"
+   }
+  },
+  {
+   "key": "17ce1a39777d9749b0757e9d199627b2",
+   "value": {
+    "t": "{\"path\":\"team/team-a\",\"value\":{\"id\":\"team-a\",\"name\":\"Plataforma Núcleo\",\"emoji\":\"🚀\",\"actionTagNames\":{\"sage\":\"Técnico\",\"brass\":\"Pessoas\"},\"actionColumns\":[{\"id\":\"wip\",\"name\":\"Em andamento\",\"order\":0},{\"id\":\"col-review\",\"name\":\"Revisão\",\"order\":1}],\"_order\":{\"stakeholders\":[\"s-ceo\"],\"members\":[\"p-ana\",\"p-joao\"],\"actionItems\":[\"a-1\",\"a-2\",\"a-3\"],\"milestones\":[\"m-1\"],\"risks\":[\"r-1\"],\"noteTree\":[\"tn-folder\",\"tn-note\"]}}}"
+   }
+  },
+  {
+   "key": "1ee38b0345592cec266ed71bf0be4a44",
+   "value": {
+    "t": "{\"path\":\"team/team-a/members/p-ana\",\"value\":{\"id\":\"p-ana\",\"name\":\"Ana Souza\",\"role\":\"Tech lead\",\"parentId\":null,\"order\":0,\"notes\":\"**Main** note of Ana\",\"notePages\":[{\"id\":\"pn-1\",\"kind\":\"folder\",\"title\":\"1:1s\",\"parentId\":null,\"order\":0,\"body\":\"\"},{\"id\":\"pn-2\",\"kind\":\"note\",\"title\":\"1:1 de dezembro\",\"parentId\":\"pn-1\",\"order\":0,\"body\":\"- [x] Plano de carreira\\n\\n![quadro](img:87edf7b703b298e5a9428f44813b689c)\\n\"}],\"lastOneOnOne\":\"2026-12-01\",\"oneOnOneEveryDays\":7}}"
+   }
+  },
+  {
+   "key": "23464c0417ac6395a949f369c0641f2a",
+   "value": {
+    "t": "{\"path\":\"team/team-a/daily/2026-12-02\",\"value\":\"```ts\\nconst x = 1\\n```\"}"
+   }
+  },
+  {
+   "key": "514cc63b53563d4e0e772e944d3b312e",
+   "value": {
+    "t": "{\"path\":\"team/team-a/members/p-joao\",\"value\":{\"id\":\"p-joao\",\"name\":\"João Pereira\",\"role\":\"Dev\",\"parentId\":\"p-ana\",\"order\":0,\"notes\":\"\",\"oneOnOneEveryDays\":null}}"
+   }
+  },
+  {
+   "key": "545f9a151b304f5f0f58ebd95f8d67f0",
+   "value": {
+    "t": "{\"path\":\"team/team-a/stakeholders/s-ceo\",\"value\":{\"id\":\"s-ceo\",\"name\":\"Beatriz Lima\",\"role\":\"CEO\",\"parentId\":null,\"order\":0,\"notes\":\"Prefere resumos curtos.\"}}"
+   }
+  },
+  {
+   "key": "a073be44b4dd99f2a68b448c663b6391",
+   "value": {
+    "t": "{\"path\":\"team/team-a/noteTree/tn-folder\",\"value\":{\"id\":\"tn-folder\",\"kind\":\"folder\",\"title\":\"Arquitetura\",\"parentId\":null,\"order\":0,\"body\":\"\"}}"
+   }
+  },
+  {
+   "key": "a2879e3752e19b02b50d207a52f4d01a",
+   "value": {
+    "t": "{\"path\":\"img/eb8bedaa0584478d55f04a7905a08412\",\"value\":{\"mime\":\"image/png\",\"w\":3,\"h\":2,\"bytes\":41}}"
+   }
+  },
+  {
+   "key": "ab4e2fcf7e1e2b3288bb22fd1eca1650",
+   "value": {
+    "t": "{\"path\":\"team/team-a/risks/r-1\",\"value\":{\"id\":\"r-1\",\"title\":\"Saída de pessoa-chave\",\"chance\":2,\"impact\":3,\"plan\":\"mitigate\",\"followup\":\"1. Documentar\\n2. Pareamento\",\"order\":0,\"closed\":false}}"
+   }
+  },
+  {
+   "key": "ae121360476c80086f2d5708d44c94d1",
+   "value": {
+    "t": "{\"path\":\"team/team-b\",\"value\":{\"id\":\"team-b\",\"name\":\"Empty team\",\"emoji\":\"🧪\",\"_order\":{\"stakeholders\":[],\"members\":[],\"actionItems\":[],\"milestones\":[],\"risks\":[]}}}"
+   }
+  },
+  {
+   "key": "b92586dd872b76412aad226a9faf3931",
+   "value": {
+    "t": "{\"path\":\"team/team-a/general\",\"value\":\"Notas gerais do time.\"}"
+   }
+  },
+  {
+   "key": "c0ef876fd29a4bdd9e96b99457441c8b",
+   "value": {
+    "t": "{\"path\":\"team/team-a/actionItems/a-2\",\"value\":{\"id\":\"a-2\",\"summary\":\"Revisar orçamento\",\"notes\":\"\",\"status\":\"done\",\"dueDate\":null,\"assignee\":\"\",\"color\":null,\"order\":1}}"
+   }
+  },
+  {
+   "key": "d523bfd05b263260115f715771ccd5f7",
+   "value": {
+    "t": "{\"path\":\"team/team-a/daily/2026-12-01\",\"value\":\"# Daily\\n\\nTudo certo — sem bloqueios. ✅\\n\\n![diagrama](img:eb8bedaa0584478d55f04a7905a08412)\\n\"}"
+   }
+  },
+  {
+   "key": "d5c09053492365a4ccb9453e82a68aa6",
+   "value": {
+    "t": "{\"path\":\"tpl/tpl-daily\",\"value\":{\"id\":\"tpl-daily\",\"name\":\"Daily\",\"scope\":\"daily\",\"body\":\"### Ontem\\n\\n### Hoje\\n\\n### Bloqueios\"}}"
+   }
+  },
+  {
+   "key": "de592f4c44b9744f632e2fc57cc9bf62",
+   "value": {
+    "t": "{\"path\":\"img/87edf7b703b298e5a9428f44813b689c\",\"value\":{\"mime\":\"image/webp\",\"w\":12,\"h\":8,\"bytes\":96}}"
+   }
+  },
+  {
+   "key": "eae27054208b73688df52d94c6e18b35",
+   "value": {
+    "t": "{\"path\":\"team/team-a/actionItems/a-3\",\"value\":{\"id\":\"a-3\",\"summary\":\"Contratar SRE\",\"notes\":\"\",\"status\":\"col-review\",\"dueDate\":\"2027-01-15\",\"assignee\":\"Beatriz Lima\",\"color\":\"brass\",\"order\":0}}"
+   }
+  },
+  {
+   "key": "f12457cefbde2d18db2b8142945e54c8",
+   "value": {
+    "t": "{\"path\":\"doc\",\"value\":{\"docId\":\"0123456789abcdef0123456789abcdef\",\"schemaVersion\":22,\"prefs\":{\"theme\":\"dark\",\"locale\":\"pt-BR\",\"font\":\"serif\",\"fontSize\":\"L\",\"autoSaveMin\":120,\"palette\":\"forest\",\"dueSoonDays\":5,\"openRefsInSecondaryPane\":true,\"ctrlWheelFontSize\":false,\"dailyEdgeScroll\":false,\"oneOnOneDefaultDays\":21,\"oneOnOneTemplateId\":\"tpl-1on1\",\"autoLockIdle\":false},\"nav\":{\"activeTeamId\":\"team-a\",\"split\":true,\"focusedPane\":1,\"panes\":[{\"history\":[{\"teamId\":\"team-a\",\"ref\":{\"kind\":\"daily\",\"date\":\"2026-12-01\"}}],\"index\":0},{\"history\":[{\"teamId\":\"team-a\",\"ref\":{\"kind\":\"person\",\"personId\":\"p-ana\",\"group\":\"members\",\"noteId\":\"pn-2\"}}],\"index\":0}],\"teamSplit\":{\"team-a\":true},\"sidebarCollapsed\":true,\"sideCollapsed\":[true,false],\"collapsedNoteFolders\":[\"tn-folder\"]},\"favorites\":[{\"teamId\":\"team-a\",\"ref\":{\"kind\":\"risks\"}},{\"teamId\":\"team-b\",\"ref\":{\"kind\":\"general\"}}],\"_order\":{\"teams\":[\"team-a\",\"team-b\"],\"templates\":[\"tpl-1on1\",\"tpl-daily\"]}}}"
+   }
+  },
+  {
+   "key": "f81833ce9ae5eeb0ec6ec3ef64353fc0",
+   "value": {
+    "t": "{\"path\":\"team/team-a/noteTree/tn-note\",\"value\":{\"id\":\"tn-note\",\"kind\":\"note\",\"title\":\"ADR 001\",\"parentId\":\"tn-folder\",\"order\":0,\"body\":\"Decisão: usar IndexedDB.\"}}"
+   }
+  }
+ ],
+ "blobs": [
+  {
+   "id": "b14b221adf6abb76b59899b495094bc4",
+   "bytes": {
+    "$b64": "AP8KewD/CnsA/wp7AP8KewD/CnsA/wp7AP8KewD/CnsA/wp7AP8KewA="
+   },
+   "name": "eb8bedaa0584478d55f04a7905a08412"
+  },
+  {
+   "id": "f708ccd066a1fb2f8216ee7d17004676",
+   "bytes": {
+    "$b64": "CjBVep/E6Q4zWH2ix+wRNlsKpcrvFDleg6jN8hc8YYar0AoaP2SJrtP4HUJnjLHW+yBFCo+02f4jSG2St9wBJktwlboKBClOc5i94gcsUXabwOUKLwp5nsPoDTJXfKHG"
+   },
+   "name": "87edf7b703b298e5a9428f44813b689c"
+  }
+ ]
+}

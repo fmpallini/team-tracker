@@ -13,3 +13,6 @@
 *.ico binary
 *.woff binary
 *.woff2 binary
+# A .tmv is the app's file format: the plain one is text with a raw blob area after it, so eol conversion would
+# corrupt it (test/fixtures/tmv/ holds frozen ones).
+*.tmv binary
