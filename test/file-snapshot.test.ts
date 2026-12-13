@@ -1,4 +1,4 @@
-import { createFileSnapshot, type FileHealth, type FileSnapshotDeps } from '../src/core/file-snapshot'
+import { createFileSnapshot, followAutoSaveInterval, writeOpenOnceWritable, type FileHealth, type FileSnapshotDeps } from '../src/core/file-snapshot'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 import { contentFingerprint } from '../src/core/snapshot'
@@ -531,5 +531,66 @@ describe('runExclusive and flush', () => {
     const { snap } = rig()
     await expect(snap.runExclusive(async () => { throw new Error('boom') })).rejects.toThrow('boom')
     expect(await snap.writeNow('close')).toEqual({ ok: true })
+  })
+})
+
+describe('writeOpenOnceWritable (a document opened ahead of its file)', () => {
+  const fakeSnapshot = () => ({ writeNow: vi.fn(async () => ({ ok: true }) as const) })
+
+  test('a writable tab writes the file at once, for the open, and only once', () => {
+    const store = createStore(createEmptyDocument('en-US'))
+    const snap = fakeSnapshot()
+    writeOpenOnceWritable(store, snap)
+    store.setReadOnly(true)
+    store.setReadOnly(false)
+    expect(snap.writeNow.mock.calls).toEqual([['open']])
+  })
+
+  test('a read-only tab writes nothing until the lock makes it writable, then writes once', () => {
+    const store = createStore(createEmptyDocument('en-US'))
+    store.setReadOnly(true)
+    const snap = fakeSnapshot()
+    writeOpenOnceWritable(store, snap)
+    expect(snap.writeNow).not.toHaveBeenCalled()
+    store.setReadOnly(false)
+    store.setReadOnly(true)
+    store.setReadOnly(false)
+    expect(snap.writeNow.mock.calls).toEqual([['open']])
+  })
+
+  test('cancelled before the tab became writable (the document closed), it never writes', () => {
+    const store = createStore(createEmptyDocument('en-US'))
+    store.setReadOnly(true)
+    const snap = fakeSnapshot()
+    writeOpenOnceWritable(store, snap)()
+    store.setReadOnly(false)
+    expect(snap.writeNow).not.toHaveBeenCalled()
+  })
+})
+
+describe('followAutoSaveInterval', () => {
+  test('a new auto-save interval re-arms the timer from the new prefs and repaints; other edits do neither', () => {
+    const store = createStore(createEmptyDocument('en-US'))
+    const snap = { scheduleFrom: vi.fn() }
+    const onRearm = vi.fn()
+    const off = followAutoSaveInterval(store, snap, onRearm)
+
+    store.update((d) => { d.prefs.theme = 'dark' })
+    store.update((d) => { d.favorites.push({ teamId: 't1', ref: { kind: 'risks' } }) })
+    store.updateNav((d) => { d.nav.split = true })
+    expect(snap.scheduleFrom).not.toHaveBeenCalled()
+
+    store.update((d) => { d.prefs.autoSaveMin = 180 })
+    expect(snap.scheduleFrom).toHaveBeenCalledTimes(1)
+    expect(snap.scheduleFrom.mock.calls[0]![0]).toMatchObject({ autoSaveMin: 180 })
+    expect(onRearm).toHaveBeenCalledTimes(1)
+
+    store.update((d) => { d.prefs.autoSaveMin = 180 })
+    expect(snap.scheduleFrom).toHaveBeenCalledTimes(1)
+
+    off()
+    store.update((d) => { d.prefs.autoSaveMin = 240 })
+    expect(snap.scheduleFrom).toHaveBeenCalledTimes(1)
+    expect(onRearm).toHaveBeenCalledTimes(1)
   })
 })

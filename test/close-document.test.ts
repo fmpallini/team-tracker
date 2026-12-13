@@ -1,4 +1,4 @@
-import { closeDocument, createBeforeUnloadHandler, browserCopyAtRisk, retryWrites, type CloseDocumentDeps } from '../src/core/close-document'
+import { closeDocument, createBeforeUnloadHandler, browserCopyAtRisk, retryWrites, flushForHandover, type CloseDocumentDeps } from '../src/core/close-document'
 import { createStore, type Store } from '../src/core/store'
 import { createEmptyDocument } from '../src/core/document'
 import { parsePlainWithVersion } from '../src/core/crypto'
@@ -305,5 +305,40 @@ describe('the window-close handler', () => {
     }
     expect(h(true)).toBe(true)
     expect(h(false)).toBe(false)
+  })
+})
+
+// tab-lock.ts's flushLive: a rejection keeps the write lock in this tab (handOver), so it must reject exactly when the
+// next holder would not find the edits, and never when there is simply no file write to make.
+describe('flushForHandover', () => {
+  test('commits the editors, then the browser copy; with a healthy copy the file is not written', async () => {
+    const r = rig()
+    await flushForHandover(r.deps)
+    expect(r.order).toEqual(['editors', 'persister'])
+    expect(r.snapshot.writeNow).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['an Error', new Error('QuotaExceededError'), 'QuotaExceededError'],
+    ['anything else', 'quota', 'the browser could not store the latest changes'],
+  ])('a browser copy that failed to take the edits (%s) rejects', async (_label, flushError, message) => {
+    const r = rig({ flushError })
+    await expect(flushForHandover(r.deps)).rejects.toThrow(message)
+  })
+
+  test('without browser storage the file is written instead, after the editors', async () => {
+    const r = rig()
+    await flushForHandover({ ...r.deps, persister: null })
+    expect(r.order).toEqual(['editors', 'write:close'])
+  })
+
+  test.each(['permission', 'conflict', 'error'] as const)('without browser storage, a file write that fails (%s) rejects', async (reason) => {
+    const r = rig({ writes: [{ ok: false, reason }] })
+    await expect(flushForHandover({ ...r.deps, persister: null })).rejects.toThrow(`file write failed: ${reason}`)
+  })
+
+  test.each(['nohandle', 'readonly'] as const)('without browser storage, no file write to make (%s) is not a failure', async (reason) => {
+    const r = rig({ writes: [{ ok: false, reason }] })
+    await expect(flushForHandover({ ...r.deps, persister: null })).resolves.toBeUndefined()
   })
 })
