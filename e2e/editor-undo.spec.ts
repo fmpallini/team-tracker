@@ -16,7 +16,7 @@ const k = (page: Page) => page.keyboard
 const html = (editor: Locator) => editor.evaluate((e) => e.innerHTML)
 /** Each top-level block's text, NBSP read as a space. */
 const blockTexts = (editor: Locator) =>
-  editor.evaluate((e) => Array.from(e.children).map((c) => (c.textContent ?? '').replace(/ /g, ' ')))
+  editor.evaluate((e) => Array.from(e.children).map((c) => (c.textContent ?? '').replace(/\u00a0/g, ' ')))
 /** The collapsed caret as {top-level block index, text offset inside it}. */
 const caretPos = (editor: Locator) =>
   editor.evaluate((ed) => {
@@ -32,6 +32,18 @@ const caretPos = (editor: Locator) =>
     return { block: Array.prototype.indexOf.call(ed.children, top), offset: probe.toString().length, collapsed: r.collapsed }
   })
 const IDLE = 1200 // past the stack's 1 s idle threshold: the next keystroke opens a new run
+
+/**
+ * The undo stack's run boundaries (the 1 s idle) and the editors' store commit (300 ms debounce) are timers. Under
+ * Playwright's clock they fire when the test says so (`page.clock.runFor`), not when a starved runner gets round to
+ * them, and the suite does not sleep through them. Time still flows on its own between those calls. Not for the
+ * pictures (real image decoding) or the cost test, which times work with the page's own performance.now().
+ */
+function useFakeClock(): void {
+  test.beforeEach(async ({ page }) => { await page.clock.install() })
+}
+/** Runs the page's timers forward by `ms`, firing everything due on the way. */
+const wait = (page: Page, ms: number): Promise<void> => page.clock.runFor(ms)
 
 /** Collects console errors and page errors; assert on `errors` at the end. */
 function watchErrors(page: Page): string[] {
@@ -50,6 +62,8 @@ function docWith(ref: ModuleRef, opts: { splitRight?: ModuleRef; daily?: string 
 }
 
 test.describe('editor undo — step order and typing runs', () => {
+  useFakeClock()
+
   test('Tab, type, Backspace: Ctrl+Z walks back Backspace, the typing, then the Tab — x never comes back after', async ({ page }) => {
     const editor = await openEditor(page)
     await clearEditor(page)
@@ -79,7 +93,7 @@ test.describe('editor undo — step order and typing runs', () => {
     const editor = await openEditor(page)
     await clearEditor(page)
     await k(page).type('one')
-    await page.waitForTimeout(IDLE)
+    await wait(page, IDLE)
     await k(page).type('two')
     await expect(editor).toHaveText('onetwo')
     await k(page).press('Control+z')
@@ -105,11 +119,13 @@ test.describe('editor undo — step order and typing runs', () => {
 })
 
 test.describe('editor undo — the user keeps their place', () => {
+  useFakeClock()
+
   test('a trailing space survives: the caret comes back right after it', async ({ page }) => {
     const editor = await openEditor(page)
     await clearEditor(page)
     await k(page).type('word ')
-    await page.waitForTimeout(IDLE)
+    await wait(page, IDLE)
     await k(page).type('more')
     await k(page).press('Control+z')
     await expect.poll(() => blockTexts(editor)).toEqual(['word '])
@@ -138,7 +154,7 @@ test.describe('editor undo — the user keeps their place', () => {
     await k(page).press('End')
     await k(page).type(' edited')
     await expect(target).toHaveText('line 150 edited')
-    await page.waitForTimeout(400)
+    await wait(page, 400)
     const before = await editor.evaluate((ed) => ed.scrollTop)
     expect(before).toBeGreaterThan(1000)
     await k(page).press('Control+z')
@@ -168,12 +184,14 @@ test.describe('editor undo — the user keeps their place', () => {
     }
     // The Edit-menu path too.
     await page.evaluate(() => { document.execCommand('undo'); document.execCommand('redo') })
-    await page.waitForTimeout(100)
+    await wait(page, 100)
     expect(await state()).toEqual(start)
   })
 })
 
 test.describe('editor undo — redo and the Edit-menu path', () => {
+  useFakeClock()
+
   // Chromium's Edit/context-menu Undo and Redo fire a cancelable beforeinput (historyUndo/historyRedo);
   // document.execCommand('undo') fires none and runs the browser's own history, which the editor then
   // takes back and replaces with its own step. Both reach the one stack, in one order with the keys.
@@ -181,9 +199,9 @@ test.describe('editor undo — redo and the Edit-menu path', () => {
     const editor = await openEditor(page)
     await clearEditor(page)
     await k(page).type('one')
-    await page.waitForTimeout(IDLE)
+    await wait(page, IDLE)
     await k(page).type(' two')
-    await page.waitForTimeout(IDLE)
+    await wait(page, IDLE)
     await k(page).type(' three')
     await expect(editor).toHaveText('one two three')
 
@@ -234,6 +252,8 @@ test.describe('editor undo — redo and the Edit-menu path', () => {
 })
 
 test.describe('editor undo — out-of-band DOM rewrites', () => {
+  useFakeClock()
+
   // A long block auto-collapses on load (over 8 lines). Once the user expands it and types inside, an undo
   // must not collapse it again: the caret would be hidden inside the collapsed part.
   test('an expanded long code block stays expanded after typing inside it and Ctrl+Z, caret visible', async ({ page }) => {
@@ -250,7 +270,7 @@ test.describe('editor undo — out-of-band DOM rewrites', () => {
     await k(page).press('End')
     await k(page).type('zz')
     await expect(pre).toContainText('zz')
-    await page.waitForTimeout(400)
+    await wait(page, 400)
 
     await k(page).press('Control+z')
     await expect(pre).not.toContainText('zz')
@@ -312,7 +332,7 @@ test.describe('editor undo — out-of-band DOM rewrites', () => {
     await editor.click()
     await k(page).press('Control+End')
     await k(page).type(' later')
-    await page.waitForTimeout(400)
+    await wait(page, 400)
 
     const title = p1.locator('.tt-risk-row[data-risk-id="r1"] .tt-risk-title-input')
     await title.fill('Renamed risk')
@@ -366,6 +386,8 @@ test.describe('editor undo — out-of-band DOM rewrites', () => {
 })
 
 test.describe('editor undo — several editors', () => {
+  useFakeClock()
+
   test('two follow-up editors on one page: Ctrl+Z only acts on the focused one', async ({ page }) => {
     await openDoc(page, docWith({ kind: 'risks' }))
     await page.locator('.tt-risk-expand-all-btn').click()
@@ -374,10 +396,10 @@ test.describe('editor undo — several editors', () => {
     const b = page.locator('.tt-risk-followup-row[data-risk-followup-id="r1"] .editor')
     await a.click()
     await k(page).type('AAA')
-    await page.waitForTimeout(400)
+    await wait(page, 400)
     await b.click()
     await k(page).type('BBB')
-    await page.waitForTimeout(400)
+    await wait(page, 400)
 
     await a.click()
     await k(page).press('Control+End')
@@ -401,10 +423,10 @@ test.describe('editor undo — several editors', () => {
     const leftStart = await blockTexts(left)
     await left.click()
     await k(page).type('left side')
-    await page.waitForTimeout(400)
+    await wait(page, 400)
     await right.click()
     await k(page).type('right side')
-    await page.waitForTimeout(400)
+    await wait(page, 400)
     const rightTyped = await html(right)
 
     await left.click()
@@ -428,14 +450,14 @@ test.describe('editor undo — several editors', () => {
     const right = p1.locator('.tt-risk-followup-row[data-risk-followup-id="r0"] .editor')
     await left.click()
     await k(page).type('left')
-    await page.waitForTimeout(400)
+    await wait(page, 400)
     await expect(right).toHaveText('left')
     await left.evaluate((ed) => { (ed as HTMLElement & { __mark?: number }).__mark = 1 })
 
     await right.click()
     await k(page).press('Control+End')
     await k(page).type(' right')
-    await page.waitForTimeout(400)
+    await wait(page, 400)
     // The left pane rebuilt its editor from the store: a fresh stack.
     await expect(left).toHaveText('left right')
     expect(await left.evaluate((ed) => (ed as HTMLElement & { __mark?: number }).__mark)).toBeUndefined()
@@ -444,7 +466,7 @@ test.describe('editor undo — several editors', () => {
     await k(page).press('Control+End')
     await k(page).press('Control+z')
     await k(page).press('Control+z')
-    await page.waitForTimeout(400)
+    await wait(page, 400)
     await expect(left).toHaveText('left right')
     await expect(right).toHaveText('left right')
   })

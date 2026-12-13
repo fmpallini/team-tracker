@@ -7,7 +7,7 @@ import {
   installOpfsPickerShim, installFileWriteCounter, fileWrites, installPermissionControl, setFilePermission, regrantRequests,
   readOpfsFile, writeOpfsFile, setNextOpenName,
 } from './opfs-shim'
-import { blockUpdateCheck, createEncryptedDoc, createPlainDoc, lockClose, reopenLast, reopenLastPlain, clearBrowserCopy, flushLiveCopy, liveDatabaseDump, liveRowCounts, openModule } from './helpers'
+import { blockUpdateCheck, createEncryptedDoc, createPlainDoc, lockClose, reopenLastPlain, clearBrowserCopy, flushLiveCopy, liveDatabaseDump, liveRowCounts, openModule } from './helpers'
 import { openLargeDoc } from './large-doc'
 import { createEmptyDocument, createEmptyTeam } from '../src/core/document'
 

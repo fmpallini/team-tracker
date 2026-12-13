@@ -42,7 +42,7 @@ function buildSplitDoc(left: ModuleRef, right: ModuleRef): Doc {
       dueDate: null, assignee: '', order: i, notes: `Body ${i} `.repeat(3), color: 'ledger',
     })
     team.milestones.push({ id: `t0-m${i}`, date: `2026-${String((i % 12) + 1).padStart(2, '0')}-15`, title: `Milestone ${i}`, done: false, followup: '' })
-    team.risks.push({ id: `t0-r${i}`, title: `Risk ${i}`, chance: (i % 3) + 1, impact: (i % 3) + 1, plan: 'mitigate', followup: '', order: i, closed: false })
+    team.risks.push({ id: `t0-r${i}`, title: `Risk ${i}`, chance: ((i % 3) + 1) as 1 | 2 | 3, impact: ((i % 3) + 1) as 1 | 2 | 3, plan: 'mitigate', followup: '', order: i, closed: false })
   }
   for (let d = 1; d <= 28; d++) {
     team.dailyNotes[`2026-06-${String(d).padStart(2, '0')}`] = `Daily note for June ${d}.`

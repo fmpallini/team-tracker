@@ -22,8 +22,8 @@ This produces:
 npm test              # run the test suite (vitest)
 npx vitest run test/store.test.ts   # run a single test file
 npm run test:watch    # vitest watch mode
-npm run typecheck     # tsc --noEmit, strict mode
-npm run lint          # eslint src test
+npm run typecheck     # tsc --noEmit, strict mode (src/test, then e2e/ as its own project)
+npm run lint          # eslint src test e2e playwright.config.ts
 npm run test:e2e      # build, then run the Playwright suite against dist/
 npm run build         # produce dist/app.html and dist/pwa/
 ```

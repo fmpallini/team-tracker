@@ -1,8 +1,18 @@
 // e2e/scroll-and-overflow.spec.ts — wheel scrolling, truncation and overflow
 // guards that need real layout (jsdom has none). Shares the awkward fixture in
 // layout-fixtures.ts with font-size-layout.spec.ts.
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { buildDoc, openDoc } from './layout-fixtures'
+
+/**
+ * The themed tooltip (src/ui/tooltip.ts) takes the `title` off whatever sits under the pointer while it is the anchor.
+ * A dialog that opens under the pointer's last position can put a row there, and Chromium fires the hover on its own
+ * once layout settles, so that one row reads `title=""` some of the time. Park the pointer on the empty top-left corner
+ * (no titled owner there: the tooltip lets go) before reading titles.
+ */
+async function parkPointer(page: Page): Promise<void> {
+  await page.mouse.move(0, 0)
+}
 
 test('org chart: the plain wheel scrolls a wide chart sideways when it has no vertical scroll', async ({ page }) => {
   await openDoc(page, buildDoc('M', { kind: 'stakeholders' }, { stakeholderRoots: 14 }))
@@ -27,6 +37,7 @@ test('due panel: as wide as Preferences, one aligned row per item, full title on
   const width = await dialog.evaluate((e) => e.getBoundingClientRect().width)
   expect(width).toBeGreaterThan(40 * rem) // Preferences/help are min(42rem, 92vw)
 
+  await parkPointer(page)
   const rows = await dialog.locator('.tt-due-row').evaluateAll((els) =>
     els.map((e) => {
       const title = e.querySelector<HTMLElement>('.tt-due-row-title')!
@@ -48,6 +59,8 @@ test('fast switch (Ctrl+Shift+K): as wide as Preferences, one ellipsized line pe
   expect(await dialog.evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThan(40 * rem)
 
   await page.locator('.tt-palette-input').fill('legado') // the long summary would otherwise sit past the 20-row cap
+  await expect(dialog.locator('.tt-palette-item', { hasText: 'legado' }).first()).toBeVisible()
+  await parkPointer(page)
   const rows = await dialog.locator('.tt-palette-item').evaluateAll((els) =>
     els.map((e) => {
       const label = e.querySelector<HTMLElement>('.tt-palette-label')!

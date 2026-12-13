@@ -304,7 +304,7 @@ test.describe('rich-text editor — Ctrl+Z after hand-made edits', () => {
       await expect(editor.locator(a.has)).toHaveCount(1)
       await k(page).press('Control+z')
       await expect(editor.locator(a.has)).toHaveCount(0)
-      expect((await editor.innerText()).replace(/ /g, ' ').replace(/\s+$/, '')).toBe(a.text.replace(/\s+$/, ''))
+      expect((await editor.innerText()).replace(/\u00a0/g, ' ').replace(/\s+$/, '')).toBe(a.text.replace(/\s+$/, ''))
       await k(page).press('Control+Shift+z')
       await expect(editor.locator(a.has)).toHaveCount(1)
     })

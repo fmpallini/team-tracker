@@ -4,18 +4,19 @@ import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
   {
-    // Only src/ and test/, as `npm run lint` scopes it: the type-aware rules need tsconfig.json's project, which
-    // covers nothing else (e2e/, scripts/, configs, git-ignored scratch such as .video-tmp-*). So a run over the
-    // whole folder (a bare `npx eslint`, an editor, a tool that drops the script's paths) agrees with CI instead of
-    // failing on every file outside the project.
-    ignores: ['*', '!src/', '!test/'],
+    // Only src/, test/, e2e/ and playwright.config.ts, as `npm run lint` scopes it: the type-aware rules need a
+    // tsconfig project (tsconfig.json for src/test, e2e/tsconfig.json for the specs and the Playwright config), and
+    // none covers anything else (scripts/, other configs, e2e/static-server.mjs, git-ignored scratch such as
+    // .video-tmp-*). So a run over the whole folder (a bare `npx eslint`, an editor, a tool that drops the script's
+    // paths) agrees with CI instead of failing on every file outside a project.
+    ignores: ['*', '!src/', '!test/', '!e2e/', '!playwright.config.ts', 'e2e/**/*.mjs'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   {
     languageOptions: {
       parserOptions: {
-        project: './tsconfig.json',
+        project: ['./tsconfig.json', './e2e/tsconfig.json'],
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -44,16 +45,24 @@ export default tseslint.config(
     },
   },
   {
-    files: ['test/**/*.ts'],
+    files: ['test/**/*.ts', 'e2e/**/*.ts'],
     rules: {
-      // Test files intentionally exercise error paths, mocks, and
-      // dynamically-typed fixtures where the extra rigor doesn't pay for
-      // itself.
-      '@typescript-eslint/no-floating-promises': 'off',
+      // Tests and specs hold on to original methods to wrap or restore them
+      // (Element.prototype.querySelectorAll, window.showOpenFilePicker, …).
       '@typescript-eslint/unbound-method': 'off',
       // Mock/stub methods are declared async to match the real API's return
       // type; the stub itself has nothing to await.
       '@typescript-eslint/require-await': 'off',
+    },
+  },
+  {
+    files: ['test/**/*.ts'],
+    rules: {
+      // Test files intentionally exercise error paths, mocks, and
+      // dynamically-typed fixtures where the extra rigor doesn't pay for
+      // itself. Not e2e/: there a promise left floating is almost always a
+      // missing `await expect(...)`, an assertion that silently never runs.
+      '@typescript-eslint/no-floating-promises': 'off',
       // Spy fixtures capture whatever raw value the app handed them (e.g. a
       // Blob constructor arg) purely to assert on it — not meant to be a
       // display-safe string.

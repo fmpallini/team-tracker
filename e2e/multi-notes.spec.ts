@@ -101,7 +101,6 @@ async function openFixture(page: Page, doc: unknown, viewport?: { width: number;
 
 const pane0 = (page: Page): Locator => page.locator('.tt-pane[data-pane-idx="0"]')
 const list = (pane: Locator): Locator => pane.locator('.tt-notes-list')
-const rows = (pane: Locator): Locator => pane.locator('.tt-notes-list-row')
 const row = (pane: Locator, title: string): Locator =>
   pane.locator('.tt-notes-list-row', { has: pane.page().locator('.tt-notes-list-title', { hasText: new RegExp(`^${title.replace(/[()]/g, '\\$&')}$`) }) })
 const crumbCurrent = (pane: Locator): Locator => pane.locator('.tt-pane-crumb-current')

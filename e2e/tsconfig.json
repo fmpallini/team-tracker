@@ -1,0 +1,9 @@
+{
+  // The Playwright specs and their helpers, typechecked apart from src/ and test/: no vitest globals (specs import
+  // test/expect from @playwright/test), and the Node surface they use comes from e2e/node-globals.d.ts alone.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": []
+  },
+  "include": [".", "../playwright.config.ts", "../src/**/*.d.ts"]
+}

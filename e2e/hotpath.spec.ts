@@ -39,7 +39,7 @@ function buildDoc(): Doc {
   const team = createEmptyTeam('team-0', 'Team Zero', '🚀', 'en-US')
   for (let i = 0; i < RISKS; i++) {
     team.risks.push({
-      id: `r${i}`, title: `Risk ${i}`, chance: (i % 3) + 1, impact: (i % 3) + 1,
+      id: `r${i}`, title: `Risk ${i}`, chance: ((i % 3) + 1) as 1 | 2 | 3, impact: ((i % 3) + 1) as 1 | 2 | 3,
       plan: 'mitigate', followup: `Mitigation ${i}\n\n${FENCE}\n`, order: i, closed: false,
     })
   }
@@ -56,7 +56,7 @@ async function installCounters(page: Page): Promise<void> {
     const w = window as unknown as { __c: Counters }
     w.__c = { qsaPre: 0, preInnerHtmlRead: 0, paneChurn: 0 }
     const origQsa = Element.prototype.querySelectorAll
-    Element.prototype.querySelectorAll = function (sel: string) {
+    Element.prototype.querySelectorAll = function (this: Element, sel: string) {
       if (sel === 'pre') w.__c.qsaPre++
       return origQsa.call(this, sel) as never
     } as typeof Element.prototype.querySelectorAll
