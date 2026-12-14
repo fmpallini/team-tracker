@@ -42,8 +42,8 @@ import { toast, showErrorModal, dismissModelessModals, dismissToast, promptPassw
 import { UNDO_TOAST_KEY, isUndoOfferLive, undoLatestOffer } from './ui/undo-toast'
 import { updateAppBadge } from './core/app-badge'
 import { requestPersistentStorage, ensurePersistentStorage } from './core/storage-persist'
-import { createFileSnapshot, type FileSnapshot } from './core/file-snapshot'
-import { closeDocument, createBeforeUnloadHandler, downloadCopy, browserCopyAtRisk, retryWrites } from './core/close-document'
+import { createFileSnapshot, followAutoSaveInterval, writeOpenOnceWritable, type FileSnapshot } from './core/file-snapshot'
+import { closeDocument, createBeforeUnloadHandler, downloadCopy, browserCopyAtRisk, retryWrites, flushForHandover } from './core/close-document'
 import { showWriteFailedDialog } from './ui/write-failed'
 import { watchFileHealth, watchStoreHealth } from './ui/file-health-toasts'
 import { createChangePassword } from './core/change-password'
@@ -359,16 +359,8 @@ async function onDocumentOpened(opened: OpenedDocument): Promise<boolean> {
   void ensurePersistentStorage()
   disposers.push(watchFileHealth(snapshot, () => store.doc.prefs.locale))
   if (persister) disposers.push(watchStoreHealth(persister, () => store.doc.prefs.locale))
-  // A document opened from the browser's copy starts ahead of its file: write it as soon as this tab may write
-  // (the tab lock decides that a moment after opening; a read-only tab never writes the file).
-  let openWriteOwed = needsFileWrite
-  const writeOpenIfOwed = (): void => {
-    if (!openWriteOwed || store.readOnly) return
-    openWriteOwed = false
-    void snapshot.writeNow('open')
-  }
-  disposers.push(store.onReadOnlyChange(writeOpenIfOwed))
-  writeOpenIfOwed()
+  // A document opened from the browser's copy starts ahead of its file.
+  if (needsFileWrite) disposers.push(writeOpenOnceWritable(store, snapshot))
 
   // The browser copy is the live store, so leaving the page must not strand an edit still in the debounce.
   // Hidden covers tab switches and mobile-style backgrounding; pagehide covers the close itself.
@@ -384,20 +376,8 @@ async function onDocumentOpened(opened: OpenedDocument): Promise<boolean> {
     window.removeEventListener('pagehide', flushBrowserCopy)
   })
 
-  // Re-arm the auto-save timer whenever `prefs.autoSaveMin` changes.
-  // Nav-only changes (`updateNav`) don't notify `subscribe()`, and prefs are
-  // only ever touched via `store.update`, so this is a simple, single-point
-  // hook that doesn't need to widen ui/prefs.ts's contract.
-  let lastAutoSaveMin = store.doc.prefs.autoSaveMin
-  disposers.push(
-    store.subscribe(() => {
-      if (store.doc.prefs.autoSaveMin !== lastAutoSaveMin) {
-        lastAutoSaveMin = store.doc.prefs.autoSaveMin
-        snapshot.scheduleFrom(store.doc.prefs)
-        paintPill() // the next-write time in its hover
-      }
-    })
-  )
+  // The pill's hover shows the next write time.
+  disposers.push(followAutoSaveInterval(store, snapshot, paintPill))
 
   // Closing the window cannot wait for an asynchronous file write: see createBeforeUnloadHandler.
   const onBeforeUnload = createBeforeUnloadHandler({ flushEditors: flushAllEditors, store, persister, snapshot })
@@ -406,18 +386,7 @@ async function onDocumentOpened(opened: OpenedDocument): Promise<boolean> {
 
   const releaseTabLock = createTabLock({
     session, store, shell, locks: navigator.locks,
-    flushLive: async () => {
-      // A keystroke still inside the editors' debounce is not in the store yet, so not in the browser copy either.
-      flushAllEditors()
-      // No browser storage: the file is all there is to hand over through.
-      if (!persister) {
-        const r = await snapshot.writeNow('close')
-        if (!r.ok && r.reason !== 'nohandle' && r.reason !== 'readonly') throw new Error(`file write failed: ${r.reason}`)
-        return
-      }
-      await persister.flush()
-      if (persister.lastError) throw persister.lastError instanceof Error ? persister.lastError : new Error('the browser could not store the latest changes')
-    },
+    flushLive: () => flushForHandover({ flushEditors: flushAllEditors, persister, snapshot }),
     // Per file, not per file name — see core/file-identity.ts.
     lockKey: Promise.resolve(fileLockKey(session, opened.fileId)),
     onReadOnlyChange: (readOnly) => {

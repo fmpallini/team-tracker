@@ -334,3 +334,34 @@ export function createFileSnapshot(deps: FileSnapshotDeps): FileSnapshot {
     },
   }
 }
+
+/**
+ * A document opened ahead of its file (from the browser copy) is written as soon as this tab may write: the tab lock
+ * decides that a moment after opening, and a read-only tab never writes the file. At most once. Returns the canceller.
+ */
+export function writeOpenOnceWritable(store: Pick<Store, 'readOnly' | 'onReadOnlyChange'>, snapshot: Pick<FileSnapshot, 'writeNow'>): () => void {
+  let owed = true
+  const writeIfOwed = (): void => {
+    if (!owed || store.readOnly) return
+    owed = false
+    void snapshot.writeNow('open')
+  }
+  const off = store.onReadOnlyChange(writeIfOwed)
+  writeIfOwed()
+  return off
+}
+
+/**
+ * Re-arms the file timer whenever `prefs.autoSaveMin` changes, then calls `onRearm` (the save pill shows the next
+ * write time). Prefs only ever change through `store.update`, which notifies `subscribe`; nav-only updates do not, and
+ * cannot change the interval. Returns the canceller.
+ */
+export function followAutoSaveInterval(store: Pick<Store, 'doc' | 'subscribe'>, snapshot: Pick<FileSnapshot, 'scheduleFrom'>, onRearm: () => void): () => void {
+  let last = store.doc.prefs.autoSaveMin
+  return store.subscribe(() => {
+    if (store.doc.prefs.autoSaveMin === last) return
+    last = store.doc.prefs.autoSaveMin
+    snapshot.scheduleFrom(store.doc.prefs)
+    onRearm()
+  })
+}

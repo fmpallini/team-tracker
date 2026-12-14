@@ -15,8 +15,8 @@ async function dragToEdgeAndHold(page: Page, source: Locator, x: number, y: numb
   await page.mouse.down()
   await page.mouse.move(gx + 10, gy + 10) // starts the native drag
   await page.mouse.move(x, y, { steps: 8 })
-  await expect.poll(() => scroller.evaluate((s, p) => (s as unknown as Record<string, number>)[p], prop)).toBeGreaterThan(0)
-  const at = await scroller.evaluate((s, p) => (s as unknown as Record<string, number>)[p], prop)
+  await expect.poll(() => scroller.evaluate((s, p) => s[p], prop)).toBeGreaterThan(0)
+  const at = await scroller.evaluate((s, p) => s[p], prop)
   await page.mouse.up()
   return at
 }

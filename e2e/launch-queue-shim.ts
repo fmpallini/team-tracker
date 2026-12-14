@@ -13,6 +13,8 @@ interface FileHandlingLaunchParams {
 
 declare global {
   interface Window {
+    // Chromium's File Handling API, not in TypeScript's DOM lib.
+    launchQueue?: { setConsumer(consumer: (launchParams: FileHandlingLaunchParams) => void): void }
     __launchConsumer?: (launchParams: FileHandlingLaunchParams) => void
   }
 }

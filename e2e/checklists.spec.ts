@@ -31,7 +31,7 @@ async function outline(page: Page): Promise<string[]> {
       for (let n: Element | null = li; n && n !== ed; n = n.parentElement) if (n.tagName === 'UL' || n.tagName === 'OL') depth++
       const own = li.cloneNode(true) as HTMLElement
       own.querySelectorAll('ul, ol').forEach((l) => l.remove())
-      return { depth, task: li.parentElement?.tagName === 'UL' ? li.getAttribute('data-task') : null, text: (own.textContent ?? '').replace(/ /g, ' ') }
+      return { depth, task: li.parentElement?.tagName === 'UL' ? li.getAttribute('data-task') : null, text: (own.textContent ?? '').replace(/\u00a0/g, ' ') }
     })
   })
   return raw.map((i) => `${'  '.repeat(i.depth)}${i.task ? MARK[i.task] : '- '}${i.text}`)

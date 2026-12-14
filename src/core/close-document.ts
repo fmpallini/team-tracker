@@ -47,6 +47,26 @@ export function browserCopyAtRisk(store: Pick<Store, 'dirty'>, persister: Pick<L
 }
 
 /**
+ * Before this tab hands the write lock to another (tab-lock.ts's `flushLive`): every edit must be where the next holder
+ * reads it from. With a browser copy that is the copy; with none, the file is all there is to hand over through. Throws
+ * when the edits did not get there, and the tab keeps the lock and says so (tab-lock.ts's `handOver`). No file handle,
+ * or a read-only tab, has no file write to make: not a failure.
+ */
+export async function flushForHandover(deps: Pick<CloseDocumentDeps, 'persister' | 'flushEditors'> & { snapshot: Pick<FileSnapshot, 'writeNow'> }): Promise<void> {
+  const { persister, snapshot } = deps
+  // A keystroke still inside the editors' debounce is not in the store yet, so not in the browser copy either.
+  deps.flushEditors()
+  if (!persister) {
+    const r = await snapshot.writeNow('close')
+    if (!r.ok && r.reason !== 'nohandle' && r.reason !== 'readonly') throw new Error(`file write failed: ${r.reason}`)
+    return
+  }
+  await persister.flush()
+  const e = persister.lastError
+  if (e) throw e instanceof Error ? e : new Error('the browser could not store the latest changes')
+}
+
+/**
  * "Try again" in the write-failed dialog: the browser copy first, then the file where there is a file to write. True
  * only when everything that can hold the edits does. With no file handle and no browser storage nothing can be fixed.
  */

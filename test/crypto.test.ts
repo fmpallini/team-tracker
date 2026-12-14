@@ -233,6 +233,40 @@ test('a wrong-password attempt racing a correct one does not poison the cache fo
   resetSessionKey()
 }, 20000)
 
+/**
+ * A v2 file built byte by byte, not by encryptDocument, so a test can reach the failures past the key check that
+ * encryptDocument never writes. The right password passes the key check; the body is `plain` sealed under the same
+ * key, with the IV the header names (`authentic`) or with another one, which fails GCM auth.
+ */
+async function handBuiltV2(password: string, plain: string, authentic: boolean): Promise<{ bytes: Uint8Array; salt: Uint8Array }> {
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey'])
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 600_000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  const ivKcv = crypto.getRandomValues(new Uint8Array(12)), ivData = crypto.getRandomValues(new Uint8Array(12))
+  const kcv = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: ivKcv }, key, new Uint8Array(16)))
+  const sealIv = authentic ? ivData : crypto.getRandomValues(new Uint8Array(12))
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: sealIv }, key, new TextEncoder().encode(plain)))
+  const out = new Uint8Array(77 + 4 + data.length)
+  out.set([0x54, 0x4d, 0x56, 0x31, 2], 0); out.set(salt, 5); out.set(ivKcv, 21); out.set(kcv, 33); out.set(ivData, 65)
+  new DataView(out.buffer).setUint32(77, data.length, false)
+  out.set(data, 81)
+  return { bytes: out, salt }
+}
+
+// Past the key check the session cache holds the failed file's {password, salt}. If a corrupt body left it there, the
+// next new document under the same password would be written with that unrelated file's salt (see resetSessionKey).
+test.each([
+  ['fails GCM auth', '{"doc":{}}', false],
+  ['decrypts but is not JSON', 'not json {', true],
+] as const)('a body that %s past a passing key check is corrupt, and the session key cache is restored', async (_label, plain, authentic) => {
+  resetSessionKey()
+  const { bytes, salt } = await handBuiltV2('pw', plain, authentic)
+  await expect(decryptDocument(bytes, 'pw')).rejects.toBeInstanceOf(CorruptFileError)
+  const fresh = await encryptDocument(createEmptyDocument('en-US'), 'pw')
+  expect(Array.from(fresh.slice(5, 21))).not.toEqual(Array.from(salt))
+  resetSessionKey()
+}, 30000)
+
 // --- Plain (password-less) file format ---
 
 test('serializePlain/parsePlain round-trip', async () => {

@@ -27,7 +27,7 @@ export function buildLargeDoc(): Doc {
         dueDate: null, assignee: `Person ${i % 7}`, order: i, notes: `Notes body ${i} `.repeat(4), color: 'ledger',
       })
       team.milestones.push({ id: `t${t}-m${i}`, date: `2026-${String((i % 12) + 1).padStart(2, '0')}-15`, title: `Milestone ${i}`, done: false, followup: `Follow-up ${i} `.repeat(3) })
-      team.risks.push({ id: `t${t}-r${i}`, title: `Risk ${i}`, chance: (i % 3) + 1, impact: (i % 3) + 1, plan: 'mitigate', followup: `Mitigation ${i} `.repeat(3), order: i, closed: false })
+      team.risks.push({ id: `t${t}-r${i}`, title: `Risk ${i}`, chance: ((i % 3) + 1) as 1 | 2 | 3, impact: ((i % 3) + 1) as 1 | 2 | 3, plan: 'mitigate', followup: `Mitigation ${i} `.repeat(3), order: i, closed: false })
     }
     for (let d = 0; d < NOTES_PER_TEAM; d++) {
       const date = `2026-06-${String((d % 28) + 1).padStart(2, '0')}`

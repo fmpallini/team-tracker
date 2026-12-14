@@ -31,8 +31,8 @@ to the checked-out branch against `origin/dev`.
 
 | Gate | Blocks push? | Notes |
 |------|-------------|-------|
-| Lint (`eslint src test`) | Yes | flat config, type-checked rules — see `eslint.config.mjs` |
-| TypeCheck (`tsc --noEmit`) | Yes | |
+| Lint (`eslint src test e2e playwright.config.ts`) | Yes | flat config, type-checked rules — see `eslint.config.mjs` |
+| TypeCheck (`tsc --noEmit && tsc --noEmit -p e2e`) | Yes | e2e specs have their own project (`e2e/tsconfig.json`) |
 | Tests (`vitest run`) | Yes | |
 | Test coverage sanity | Yes (new files only) | dev pushes only — see below |
 | Changelog entry | No | dev pushes only — warns if `package.json` version changed vs remote `dev` with no matching `## [x.y.z]` in `CHANGELOG.md`, and nags (also non-blocking) when that entry is wordy — more than 6 bullets or a line over 200 chars; CI hard-fails the missing-entry check on the `dev → main` PR |
