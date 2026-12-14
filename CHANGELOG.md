@@ -4,6 +4,10 @@ All notable changes to Team Tracker are documented here, written for people usin
 
 See [CLAUDE.md](CLAUDE.md#changelog) for how and when to update this file.
 
+## [4.1.5] - 2026-12-14
+
+_No user-facing changes — internal cleanup only._
+
 ## [4.1.4] - 2026-12-12
 
 ### Added
