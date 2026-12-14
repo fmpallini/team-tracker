@@ -1,11 +1,23 @@
 version: 2
 updates:
+  # Nothing auto-merges these PRs: the release skill folds the green ones into
+  # dev and pushes them with the release, so one CI run (E2E included) covers
+  # them all. Grouping keeps that to one PR per ecosystem a month, and stops
+  # separate npm PRs from conflicting with each other in package-lock.json.
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
       interval: "monthly"
     target-branch: "dev"
     open-pull-requests-limit: 5
+    groups:
+      # Majors stay out of the group and get a PR each: one that needs code
+      # changes (e.g. TypeScript 7, still blocked by typescript-eslint) would
+      # otherwise hold back every routine bump bundled with it.
+      npm-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -15,6 +27,11 @@ updates:
     open-pull-requests-limit: 5
     groups:
       # init and analyze must run the same CodeQL version: bumped one at a time, each PR fails on its own.
+      # Listed first: a dependency joins the first group it matches.
       codeql-action:
         patterns:
           - "github/codeql-action*"
+      actions-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
