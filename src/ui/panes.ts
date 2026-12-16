@@ -448,9 +448,18 @@ function dueText(lc: Locale, c: DueCounts): string {
   return c.overdue > 0 ? t(lc, 'pane_due_overdue', { overdue }) : t(lc, 'pane_due_soon', { soon })
 }
 
-/** A dot only, no count (the sidebar's due button already counts): red when anything is overdue, brass when all of it is still ahead, the .tt-team-due-badge rule. */
+/** A dot only, for a tab, which has no room for a count: red when anything is overdue, brass when all of it is still ahead, the .tt-team-due-badge rule. */
 function dueDot(c: DueCounts): HTMLElement {
   return el('span', { class: 'tt-due-dot' + (c.overdue > 0 ? '' : ' soon'), 'aria-hidden': 'true' })
+}
+
+/**
+ * The module switcher's due count (closed trigger and menu row): the team switcher's badge, counting overdue and
+ * coming-up items together as the team's does (core/due.ts teamDueSummary). Hidden from assistive tech: the control
+ * it sits in already says it in words (dueText), in its title or aria-label.
+ */
+function dueCount(c: DueCounts): HTMLElement {
+  return el('span', { class: 'tt-team-due-badge tt-due-count' + (c.overdue > 0 ? '' : ' soon'), 'aria-hidden': 'true' }, String(c.overdue + c.dueSoon))
 }
 
 /** A module's icon wearing its due dot, inside the icon's wrapper so it sits on the icon's corner, clear of the tab's F-key tag. */
@@ -837,7 +846,7 @@ ${t(lc, 'pane_history_hint')}`
     const items: ContextMenuItem[] = entries.map((e) => ({
       label: historyEntryLabel(e.loc),
       icon: kindIcon(e.loc.ref.kind),
-      checked: e.current,
+      current: e.current,
       onClick: () => {
         if (layout$.jumpToIndex(idx, e.index)) renderAll()
       },
@@ -1078,6 +1087,8 @@ ${t(lc, 'pane_history_hint')}`
     // menu must be self-removing or it would linger in the torn-down bar.
     menuListEls[idx]?.remove()
     menuListEls[idx] = null
+    // Same reason: the trigger's open state is reset here, not left to a repaint that some closes never get.
+    barEls[idx]?.querySelector('.tt-pane-modules-btn')?.setAttribute('aria-expanded', 'false')
     document.removeEventListener('keydown', idx === 0 ? onMenuKeydown0 : onMenuKeydown1, true)
   }
 
@@ -1175,7 +1186,7 @@ ${t(lc, 'pane_history_hint')}`
           ...(dueLabel !== null ? { title: dueLabel, 'aria-label': dueLabel } : {}),
           ...(row.kind === curKind ? { 'aria-current': 'true' } : {}),
           ...selectableRowProps({
-            class: 'tt-pane-menu-item',
+            class: 'tt-pane-menu-item tt-switcher-item',
             selected: i === menuSelected[idx],
             onCommit: () => pick(row.ref),
             onHover: () => {
@@ -1184,14 +1195,14 @@ ${t(lc, 'pane_history_hint')}`
             },
           }),
         },
-        el('span', { class: 'tt-pane-menu-check' }, row.kind === curKind ? '✓' : ''),
-        kindIconWithDue(row.kind, counts),
+        kindIcon(row.kind),
         el('span', { class: 'tt-pane-menu-label' }, t(lc, row.labelKey)),
-        el('span', { class: 'tt-pane-menu-hotkey' }, moduleFKey(i))
+        ...(counts ? [dueCount(counts)] : []),
+        el('span', { class: 'tt-pane-menu-hotkey tt-switcher-key' }, moduleFKey(i))
       )
     })
 
-    const listEl = el('div', { class: 'tt-pane-menu' }, ...itemBtns)
+    const listEl = el('div', { class: 'tt-pane-menu tt-switcher-menu' }, ...itemBtns)
     menuListEls[idx] = listEl
     return listEl
   }
@@ -1488,8 +1499,8 @@ ${t(lc, 'pane_history_hint')}`
     const { owner, tree } = crumbs
     const openId = crumbs.note?.id
     const parentId = crumbs.folders.at(-1)?.id ?? null
-    const noteItem = (label: string, checked: boolean, loc: Loc): ContextMenuItem =>
-      ({ label, icon: icon('note'), checked, onClick: () => openFromCrumb(idx, loc) })
+    const noteItem = (label: string, current: boolean, loc: Loc): ContextMenuItem =>
+      ({ label, icon: icon('note'), current, onClick: () => openFromCrumb(idx, loc) })
     const main = t(lc, owner.kind === 'person' ? 'notes_person_main' : 'notes_team_main')
     return [
       ...(parentId === null ? [noteItem(main, openId === undefined, noteLoc(owner))] : []),
@@ -1570,26 +1581,30 @@ ${t(lc, 'pane_history_hint')}`
     const due = dueState(teamId)
     barEl.dataset.due = dueSignature(due)
     barEl.dataset.crumbs = crumbSignature(store.doc, cur)
-    // Dots sit only on the module that has the due items. The closed dropdown
-    // shows the current module, so it carries that module's dot, as its tab does.
+    // Counts sit only on the module that has the due items. The closed switcher
+    // shows the current module, so it carries that module's count, as its tab carries its dot.
     const curDue = cur ? due.get(cur.ref.kind) : undefined
+    const menuShown = menuOpen[idx] && teamId !== null
     const modulesBtn = el(
       'button',
       {
-        class: 'tt-pane-title-trigger tt-pane-modules-btn',
+        class: 'tt-switcher-trigger tt-pane-title-trigger tt-pane-modules-btn',
         type: 'button',
+        'aria-haspopup': 'true',
+        'aria-expanded': String(menuShown),
         title: (teamId ? `${t(lc, 'pane_modules_title')} (${moduleFKey(0)}–${moduleFKey(paneMenuItems().length - 1)})` : t(lc, 'pane_no_team'))
           + (curDue ? ` · ${dueText(lc, curDue)}` : ''),
         disabled: teamId === null,
         onclick: () => toggleMenu(idx),
       },
+      ...(cur ? [kindIcon(cur.ref.kind)] : []),
       el(
         'span',
-        { class: flashTitle ? 'tt-pane-title-text tt-pane-title-flash' : 'tt-pane-title-text' },
+        { class: flashTitle ? 'tt-switcher-label tt-pane-title-text tt-pane-title-flash' : 'tt-switcher-label tt-pane-title-text' },
         cur ? titleFor(store.doc, cur, lc) : t(lc, 'pane_empty')
       ),
-      el('span', { class: 'tt-pane-title-chev' }, icon('chevDown', 12)),
-      ...(curDue ? [dueDot(curDue)] : [])
+      ...(curDue ? [dueCount(curDue)] : []),
+      el('span', { class: 'tt-switcher-chev', 'aria-hidden': 'true' }, icon('chevDown', 12))
     )
     const isFav = cur !== null && isFavorite(store.doc, cur)
     const favBtn = el(
@@ -1618,7 +1633,7 @@ ${t(lc, 'pane_history_hint')}`
       'div',
       { class: 'tt-pane-title-trigger-wrap' },
       modulesBtn,
-      ...(menuOpen[idx] && teamId !== null ? [buildMenu(idx, teamId, due)] : [])
+      ...(menuShown && teamId !== null ? [buildMenu(idx, teamId, due)] : [])
     )
     const left = el(
       'div',

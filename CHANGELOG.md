@@ -4,6 +4,15 @@ All notable changes to Team Tracker are documented here, written for people usin
 
 See [CLAUDE.md](CLAUDE.md#changelog) for how and when to update this file.
 
+## [4.1.5] - 2026-12-16
+
+### Changed
+- The header's team switcher and the pane's module picker now share one look: the same pill and menu, with due counts and shortcuts on the right of every row.
+- The current entry in those menus, the back/forward history and the note switcher is marked with the list's bar instead of a ✓.
+
+### Fixed
+- The dropdown arrows on a risk's chance, impact and plan, and on a task's assignee, sat off-centre, most visibly at small text sizes.
+
 ## [4.1.4] - 2026-12-12
 
 ### Added

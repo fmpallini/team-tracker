@@ -131,11 +131,11 @@ test('1:1 flow: carry-over, undo, Alt+O, and an overdue 1:1 in the due surfaces'
   await editDialog.waitFor({ state: 'hidden' })
   await expect(pane.locator('.tt-person-cadence')).toHaveClass(/overdue/)
   // The split pane is narrow, so its selector is the dropdown: the closed button
-  // carries no dot, the Members row inside it does.
-  await expect(pane.locator('.tt-pane-modules-btn .tt-due-dot')).toHaveCount(0)
+  // (on Ana's notes, not the Members module) carries no count; the Members row inside it does.
+  await expect(pane.locator('.tt-pane-modules-btn .tt-due-count')).toHaveCount(0)
   await pane.locator('.tt-pane-modules-btn').click()
   const membersRow = pane.locator('.tt-pane-menu-item', { has: page.locator('.tt-kind-members') })
-  await expect(membersRow.locator('.tt-due-dot:not(.soon)')).toBeVisible()
+  await expect(membersRow.locator('.tt-due-count:not(.soon)')).toBeVisible()
   await page.keyboard.press('Escape')
   // The notes replaced the org chart in the pane; "Show in org chart" brings it back.
   await pane.locator('.tt-person-header-goto-org-btn').click()

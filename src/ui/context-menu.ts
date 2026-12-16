@@ -13,9 +13,9 @@ export interface ContextMenuItem {
   label: string
   onClick: () => void
   danger?: boolean
-  /** Renders a leading ✓ (and reserves the gutter on every row when any item sets this, so labels stay aligned). */
-  checked?: boolean
-  /** A leading icon (e.g. a module's `kindIcon`), drawn between the ✓ gutter and the label. */
+  /** The entry the menu was opened on (history's current place, the open note): `aria-current`, drawn as the switcher menus' current row (bar + fill). */
+  current?: boolean
+  /** A leading icon (e.g. a module's `kindIcon`), drawn before the label. */
   icon?: HTMLElement
 }
 
@@ -59,7 +59,6 @@ export function showContextMenu(x: number, y: number, items: ContextMenuItem[], 
     origin?.focus()
   }
 
-  const hasChecks = items.some((it) => it.checked !== undefined)
   const buttonEls: HTMLButtonElement[] = items.map((item, i) =>
     el(
       'button',
@@ -71,8 +70,8 @@ export function showContextMenu(x: number, y: number, items: ContextMenuItem[], 
           onHover: () => { selected = i; paint() },
         }),
         type: 'button',
+        ...(item.current ? { 'aria-current': 'true' } : {}),
       },
-      ...(hasChecks ? [el('span', { class: 'tt-context-menu-check' }, item.checked ? '✓' : '')] : []),
       ...(item.icon ? [item.icon] : []),
       item.label
     )

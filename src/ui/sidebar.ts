@@ -119,8 +119,10 @@ export function mountSidebar(shell: Shell, store: Store, pm: PaneManager, action
   // already runs through (manual toggle, responsive auto-hide, and the
   // generic render() below). It doubles as the team switcher's trigger
   // (openTeamSwitcher() below) — with the sidebar's own team list hidden,
-  // this pill is the only way left to change teams without a hotkey.
-  const headerTeamIndicatorLabel = el('span', { class: 'tt-header-team-indicator-label' })
+  // this pill is the only way left to change teams without a hotkey. Drawn as
+  // the shared switcher trigger (styles.css .tt-switcher-trigger), the same
+  // control as the pane's module picker (panes.ts).
+  const headerTeamIndicatorLabel = el('span', { class: 'tt-header-team-indicator-label tt-switcher-label' })
   const headerTeamIndicatorDueBadge = el('span', {
     class: 'tt-team-due-badge',
     onclick: (e: Event) => {
@@ -130,12 +132,14 @@ export function mountSidebar(shell: Shell, store: Store, pm: PaneManager, action
       openDuePanel({ locale: locale(), buckets: dueBuckets(), teamId: team.id, teamName: team.name, onOpenItem })
     },
   })
-  const headerTeamIndicatorCaret = el('span', { class: 'tt-header-team-indicator-caret', 'aria-hidden': 'true' })
-  headerTeamIndicatorCaret.innerHTML =
-    '<svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>'
+  const headerTeamIndicatorCaret = el('span', { class: 'tt-switcher-chev', 'aria-hidden': 'true' }, icon('chevDown', 12))
   const headerTeamIndicator = el(
     'button',
-    { class: 'tt-header-team-indicator', type: 'button', onclick: () => toggleTeamSwitcher() },
+    {
+      class: 'tt-switcher-trigger tt-header-team-indicator', type: 'button',
+      'aria-haspopup': 'true', 'aria-expanded': 'false',
+      onclick: () => toggleTeamSwitcher(),
+    },
     headerTeamIndicatorLabel,
     headerTeamIndicatorDueBadge,
     headerTeamIndicatorCaret
@@ -218,9 +222,10 @@ export function mountSidebar(shell: Shell, store: Store, pm: PaneManager, action
 
   // --- header team switcher: a dropdown opened from headerTeamIndicator,
   // letting the collapsed header pick a team the same way the sidebar's own
-  // team list would (row layout intentionally mirrors it — num/emoji/name/
-  // due-badge — see the shared .tt-team-num/.tt-team-emoji/.tt-team-name/
-  // .tt-team-due-badge classes in styles.css). Structurally modeled on
+  // team list would. Rows are the shared switcher row (styles.css
+  // .tt-switcher-item, as in the pane's module picker): emoji, name and due
+  // badge in the sidebar list's own .tt-team-emoji/-name/-due-badge classes,
+  // then the Alt+n shortcut at the right. Structurally modeled on
   // showContextMenu() (context-menu.ts): a fixed-position overlay appended to
   // <body>, dismissed via bindOutsideDismiss (outside click or Escape) —
   // plus arrow-key/Enter navigation via select-list.ts, matching every other
@@ -263,6 +268,7 @@ export function mountSidebar(shell: Shell, store: Store, pm: PaneManager, action
     switcherListEl = null
     unbindSwitcherDismiss?.()
     unbindSwitcherDismiss = null
+    headerTeamIndicator.setAttribute('aria-expanded', 'false')
     document.removeEventListener('keydown', onSwitcherKeydown, true)
   }
 
@@ -280,15 +286,12 @@ export function mountSidebar(shell: Shell, store: Store, pm: PaneManager, action
         {
           ...(isActive ? { 'aria-current': 'true' } : {}),
           ...selectableRowProps({
-            class: 'tt-team-switcher-item' + (isActive ? ' active' : ''),
+            class: 'tt-team-switcher-item tt-switcher-item',
             selected: index === switcherSelected,
             onCommit: () => pickSwitcherTeam(team),
             onHover: () => { switcherSelected = index; paintSelection(switcherListEl, '.tt-team-switcher-item', switcherSelected) },
           }),
-          ...(index < 9 ? { title: t(locale(), 'team_alt_hint') } : {}),
         },
-        el('span', { class: 'tt-team-switcher-check' }, isActive ? '✓' : ''),
-        el('span', { class: 'tt-team-num' }, String(index + 1)),
         el('span', { class: 'tt-team-emoji' }, team.emoji),
         el('span', { class: 'tt-team-name' }, team.name),
         ...(due
@@ -308,11 +311,13 @@ export function mountSidebar(shell: Shell, store: Store, pm: PaneManager, action
                 String(due.count)
               ),
             ]
-          : [])
+          : []),
+        // Alt+1..9 reach the first nine teams; a later row keeps the empty column so the badges stay aligned.
+        el('span', { class: 'tt-switcher-key' }, index < 9 ? `Alt+${index + 1}` : '')
       )
       switcherListEl!.appendChild(row)
     })
-    switcherEl = el('div', { class: 'tt-team-switcher-dropdown' }, switcherListEl)
+    switcherEl = el('div', { class: 'tt-team-switcher-dropdown tt-switcher-menu' }, switcherListEl)
     document.body.appendChild(switcherEl)
     fitText(switcherListEl, '.tt-team-name')
     const rect = headerTeamIndicator.getBoundingClientRect()
@@ -322,6 +327,7 @@ export function mountSidebar(shell: Shell, store: Store, pm: PaneManager, action
     // the bottom edge, and a narrow window can push it past the right edge.
     // Same pattern as ui/context-menu.ts/ui/backlinks-panel.ts's popovers.
     clampToViewport(switcherEl)
+    headerTeamIndicator.setAttribute('aria-expanded', 'true')
     unbindSwitcherDismiss = bindOutsideDismiss(
       (target) => !switcherEl!.contains(target) && !headerTeamIndicator.contains(target),
       closeTeamSwitcher
