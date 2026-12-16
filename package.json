@@ -21,13 +21,13 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.0",
     "esbuild": "^0.28.1",
-    "eslint": "^10.12.0",
+    "eslint": "^10.17.0",
     "fake-indexeddb": "^6.2.9",
-    "jsdom": "^31.0.0",
+    "jsdom": "^31.2.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.2",
+    "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.0"
   },
   "allowScripts": {
