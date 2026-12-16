@@ -344,9 +344,9 @@ test('breadcrumb: name step returns to Main; folder step menu opens a sibling no
   await expect(crumbCurrent(pane)).toHaveText('Ana')
   await expect(pane.locator('.editor')).toContainText('Ana main')
   await expect(pane.locator('.tt-pane-crumb-person')).toHaveCount(0)
-  // The ▾ switches between her notes (the current one checked) and back.
+  // The ▾ switches between her notes (the current one marked) and back.
   await pane.locator('.tt-pane-crumb-menu').click()
-  await expect(menuItem(page, 'Main').locator('.tt-context-menu-check')).toHaveText('✓')
+  await expect(menuItem(page, 'Main')).toHaveAttribute('aria-current', 'true')
   await menuItem(page, 'Career plan').click()
   await expect(crumbCurrent(pane)).toHaveText('Career plan')
 
@@ -621,7 +621,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 108
       await expectReachable(step, bar)
     }
     await pane.locator('.tt-pane-crumb-menu').click()
-    await expect(menuItem(page, 'Kickoff meeting with every stakeholder').locator('.tt-context-menu-check')).toHaveText('✓')
+    await expect(menuItem(page, 'Kickoff meeting with every stakeholder')).toHaveAttribute('aria-current', 'true')
     await menuItem(page, 'Retro').click()
     await expect(crumbCurrent(pane)).toHaveText('Retro')
   })
@@ -713,9 +713,9 @@ const pane1 = (page: Page): Locator => page.locator('.tt-pane[data-pane-idx="1"]
 const calendarCol = (pane: Locator): Locator => pane.locator('.tt-daily-calendar-col')
 const DAY = '2026-12-09'
 
-/** The open context menu's labels, top to bottom, without the ✓ of the checked one. */
+/** The open context menu's labels, top to bottom. */
 async function menuLabels(page: Page): Promise<string[]> {
-  return (await page.locator('.tt-context-menu .tt-context-menu-item').allTextContents()).map((s) => s.replace('✓', '').trim())
+  return (await page.locator('.tt-context-menu .tt-context-menu-item').allTextContents()).map((s) => s.trim())
 }
 
 test('person folders: create one, a note and a subfolder inside, drag a note in, delete + Undo', async ({ page }) => {

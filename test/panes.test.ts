@@ -790,12 +790,12 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       ({ teamId: 'T1', ref: noteId === undefined ? { kind: 'person', group: 'members', personId: 'p2' } : { kind: 'person', group: 'members', personId: 'p2', noteId } })
     const paneBody0 = (): HTMLElement => document.querySelector<HTMLElement>('[data-pane-idx="0"] .tt-pane-body')!
     const menuLabels = (): string[] => Array.from(document.querySelectorAll('.tt-context-menu-item'))
-      .map((b) => (b.textContent ?? '').replace(/^✓/, ''))
-    const checkedLabels = (): string[] => Array.from(document.querySelectorAll('.tt-context-menu-item'))
-      .filter((b) => b.querySelector('.tt-context-menu-check')?.textContent === '✓').map((b) => (b.textContent ?? '').replace(/^✓/, ''))
+      .map((b) => b.textContent ?? '')
+    const currentLabels = (): string[] => Array.from(document.querySelectorAll('.tt-context-menu-item[aria-current="true"]'))
+      .map((b) => b.textContent ?? '')
     const pickMenu = (label: string): void => {
       const item = Array.from(document.querySelectorAll<HTMLButtonElement>('.tt-context-menu-item'))
-        .find((b) => (b.textContent ?? '').replace(/^✓/, '') === label)
+        .find((b) => b.textContent === label)
       if (!item) throw new Error(`menu item ${label} not found`)
       item.click()
     }
@@ -830,11 +830,11 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'person', group: 'members', personId: 'p1', noteId: 'pn1' } })
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
       expect(menuLabels()).toEqual([t('en-US', 'notes_person_main'), 'Career plan', 'Feedback'])
-      expect(checkedLabels()).toEqual(['Career plan'])
+      expect(currentLabels()).toEqual(['Career plan'])
       pickMenu('Feedback')
       expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'person', group: 'members', personId: 'p1', noteId: 'pn2' })
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
-      expect(checkedLabels()).toEqual(['Feedback'])
+      expect(currentLabels()).toEqual(['Feedback'])
     })
 
     test('a person note in a folder shows Members › Mei Chen › 1:1 prep › Q1 ▾', () => {
@@ -893,7 +893,7 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       expect(child().querySelector('.tt-pane-crumb-current')!.textContent).toBe(t('en-US', 'notes_team_main'))
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
       expect(menuLabels()).toEqual([t('en-US', 'notes_team_main'), 'Loose'])
-      expect(checkedLabels()).toEqual([t('en-US', 'notes_team_main')])
+      expect(currentLabels()).toEqual([t('en-US', 'notes_team_main')])
       pickMenu('Loose')
       expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'general', noteId: 'top' })
 
@@ -922,7 +922,7 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       expect(child().querySelectorAll('.tt-pane-crumb-folder')).toHaveLength(0)
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
       expect(menuLabels()).toEqual([t('en-US', 'notes_team_main'), 'Loose'])
-      expect(checkedLabels()).toEqual(['Loose'])
+      expect(currentLabels()).toEqual(['Loose'])
       pickMenu(t('en-US', 'notes_team_main'))
       expect(currentLoc(store.doc.nav.panes[0])!.ref).toEqual({ kind: 'general' })
     })
@@ -956,7 +956,7 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       pm.openInPane(0, meiLoc('pq1'))
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
       expect(menuLabels()).toEqual(['Q1', 'Q2'])
-      expect(checkedLabels()).toEqual(['Q1'])
+      expect(currentLabels()).toEqual(['Q1'])
       expect(menuLabels().filter((l) => NOTE_ACTIONS.includes(l))).toEqual([])
       pickMenu('Q2')
       expect(currentLoc(store.doc.nav.panes[0])).toEqual(meiLoc('pq2'))
@@ -965,14 +965,14 @@ describe('module tabs (CSS picks tabs or the dropdown by pane width; both are al
       pm.openInPane(0, meiLoc())
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
       expect(menuLabels()).toEqual([t('en-US', 'notes_person_main'), 'Loose page'])
-      expect(checkedLabels()).toEqual([t('en-US', 'notes_person_main')])
+      expect(currentLabels()).toEqual([t('en-US', 'notes_person_main')])
       document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) // close the menu
 
       // A team note in a folder: the same rule.
       pm.openInPane(0, { teamId: 'T1', ref: { kind: 'general', noteId: 'n2' } })
       child().querySelector<HTMLButtonElement>('.tt-pane-crumb-menu')!.click()
       expect(menuLabels()).toEqual(['Retro'])
-      expect(checkedLabels()).toEqual(['Retro'])
+      expect(currentLabels()).toEqual(['Retro'])
     })
 
     test('the folder steps are the part that gives way when the bar is short: they shrink and clip, the title and ▾ do not', () => {
@@ -1989,13 +1989,15 @@ describe('pane history: tooltips, list menu, jump-to-latest, mouse buttons', () 
     expect(fwd).not.toContain('Forward to')
   })
 
-  test('right-click on back opens the history list, newest first, current entry ticked', () => {
+  test('right-click on back opens the history list, newest first, current entry marked', () => {
     setupHistory()
     rightClick(paneBtn(0, 'tt-pane-back-btn'))
-    expect(menuLabels()).toEqual([`✓${label('risks')}`, label('milestones'), label('actions')])
+    expect(menuLabels()).toEqual([label('risks'), label('milestones'), label('actions')])
+    const current = Array.from(document.querySelectorAll('.tt-context-menu-item')).map((b) => b.getAttribute('aria-current'))
+    expect(current).toEqual(['true', null, null])
   })
 
-  test('each history entry wears its module icon, between the tick gutter and the label', () => {
+  test('each history entry wears its module icon before the label', () => {
     setupHistory()
     rightClick(paneBtn(0, 'tt-pane-back-btn'))
     const kinds = Array.from(document.querySelectorAll('.tt-context-menu-item')).map((b) => b.querySelector('.tt-kind-icon')?.className ?? '')
@@ -2032,7 +2034,7 @@ describe('pane history: tooltips, list menu, jump-to-latest, mouse buttons', () 
     pm.openInPane(0, locB)
     pm.openInPane(0, locC)
     rightClick(paneBtn(0, 'tt-pane-back-btn'))
-    expect(menuLabels()).toEqual([`✓${label('risks')}`, label('milestones'), label('actions')])
+    expect(menuLabels()).toEqual([label('risks'), label('milestones'), label('actions')])
   })
 
   test('press-and-hold opens the list and swallows the click that ends the hold', () => {
@@ -2109,17 +2111,24 @@ describe('pane module menu: current-module check, typeahead, quick-pick', () => 
   const key = (k: string): void => { document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) }
   const selected = (): string | null | undefined => document.querySelector('[data-pane-idx="0"] .tt-pane-menu-item.selected .tt-pane-menu-label')?.textContent
 
-  test('only the current module row carries the ✓ (and aria-current)', () => {
+  const current = (): boolean[] => Array.from(document.querySelectorAll('[data-pane-idx="0"] .tt-pane-menu-item'))
+    .map((r) => r.getAttribute('aria-current') === 'true')
+
+  test('only the current module row is marked current', () => {
     openMenuOn('risks')
-    const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-pane-idx="0"] .tt-pane-menu-item'))
-    expect(rows.map((r) => r.querySelector('.tt-pane-menu-check')?.textContent)).toEqual(['', '', '', '', '', '', '✓'])
-    expect(rows.filter((r) => r.getAttribute('aria-current') === 'true')).toHaveLength(1)
+    expect(current()).toEqual([false, false, false, false, false, false, true])
   })
 
-  test('a daily note on any date ticks the Daily row', () => {
+  test('a daily note on any date marks the Daily row', () => {
     openMenuOn('daily')
-    const ticked = Array.from(document.querySelectorAll('[data-pane-idx="0"] .tt-pane-menu-check')).map((n) => n.textContent)
-    expect(ticked).toEqual(['', '✓', '', '', '', '', ''])
+    expect(current()).toEqual([false, true, false, false, false, false, false])
+  })
+
+  test('the trigger says whether its menu is open', () => {
+    openMenuOn('risks')
+    expect(paneBtn(0, 'tt-pane-modules-btn').getAttribute('aria-expanded')).toBe('true')
+    key('Escape')
+    expect(paneBtn(0, 'tt-pane-modules-btn').getAttribute('aria-expanded')).toBe('false')
   })
 
   test('the other pane\'s module is not marked', () => {
@@ -2130,8 +2139,7 @@ describe('pane module menu: current-module check, typeahead, quick-pick', () => 
     pm.openInPane(0, { teamId: 'T1', ref: { kind: 'members' } })
     pm.openInPane(1, { teamId: 'T1', ref: { kind: 'risks' } })
     paneBtn(0, 'tt-pane-modules-btn').click()
-    const ticked = Array.from(document.querySelectorAll('[data-pane-idx="0"] .tt-pane-menu-check')).map((n) => n.textContent)
-    expect(ticked).toEqual(['', '', '', '✓', '', '', ''])
+    expect(current()).toEqual([false, false, false, true, false, false, false])
   })
 
   test('Home/End jump to the first/last row', () => {
@@ -2492,9 +2500,11 @@ describe('due dots on the module selector', () => {
     return found
   }
   const dot = (host: Element): Element | null => host.querySelector('.tt-due-dot')
+  // The module switcher (closed trigger and menu row) counts; a tab only has room for the dot.
+  const count = (host: Element): Element | null => host.querySelector('.tt-due-count')
   const modulesBtn = (): HTMLButtonElement => paneBtn(0, 'tt-pane-modules-btn')
 
-  test('tab and menu row show a red dot for a module with an overdue item', () => {
+  test('tab shows a red dot and menu row a red count for a module with an overdue item', () => {
     const { store } = setupDue()
     addAction(store, 'a', addDaysIso(today(), -1))
     const tabDot = dot(tab('actions'))
@@ -2503,19 +2513,21 @@ describe('due dots on the module selector', () => {
     expect(tabDot!.getAttribute('aria-hidden')).toBe('true')
     // Inside the icon's wrapper, so it sits on the icon, clear of the F-key tag.
     expect(tabDot!.parentElement!.classList.contains('tt-kind-actions')).toBe(true)
-    const rowDot = dot(menuRow('actions'))
-    expect(rowDot).not.toBeNull()
-    expect(rowDot!.classList.contains('soon')).toBe(false)
+    const rowCount = count(menuRow('actions'))
+    expect(rowCount?.textContent).toBe('1')
+    expect(rowCount!.classList.contains('soon')).toBe(false)
+    expect(rowCount!.getAttribute('aria-hidden')).toBe('true')
+    expect(dot(menuRow('actions'))).toBeNull()
   })
 
-  test('brass dot when only due soon; none when nothing is due', () => {
+  test('brass when only due soon; nothing when nothing is due', () => {
     const { store } = setupDue()
-    expect(document.querySelectorAll('[data-pane-idx="0"] .tt-due-dot')).toHaveLength(0)
+    expect(document.querySelectorAll('[data-pane-idx="0"] .tt-due-dot, [data-pane-idx="0"] .tt-due-count')).toHaveLength(0)
     addMilestone(store, today())
     expect(dot(tab('milestones'))!.classList.contains('soon')).toBe(true)
-    expect(dot(menuRow('milestones'))!.classList.contains('soon')).toBe(true)
+    expect(count(menuRow('milestones'))!.classList.contains('soon')).toBe(true)
     expect(dot(tab('actions'))).toBeNull()
-    expect(dot(menuRow('actions'))).toBeNull()
+    expect(count(menuRow('actions'))).toBeNull()
   })
 
   test('members tab dots for an overdue 1:1', () => {
@@ -2527,20 +2539,23 @@ describe('due dots on the module selector', () => {
     expect(dot(tab('stakeholders'))).toBeNull()
   })
 
-  test('the closed dropdown carries the current module dot, like its tab', () => {
+  test('the closed switcher carries the current module count, as its tab carries the dot', () => {
     const { store, pm } = setupDue()
     pm.openInPane(0, { teamId: 'T1', ref: { kind: 'actions' } })
     addMilestone(store, addDaysIso(today(), -1)) // overdue, but in another module
     expect(dot(tab('milestones'))!.classList.contains('soon')).toBe(false)
-    expect(dot(modulesBtn())).toBeNull()
+    expect(count(modulesBtn())).toBeNull()
     addAction(store, 'a', today()) // due soon, in the current module
     expect(dot(tab('actions'))!.classList.contains('soon')).toBe(true)
-    expect(dot(modulesBtn())!.classList.contains('soon')).toBe(true)
+    expect(count(modulesBtn())!.classList.contains('soon')).toBe(true)
+    expect(count(modulesBtn())!.textContent).toBe('1')
     expect(modulesBtn().title).toContain(` · ${t('en-US', 'pane_due_soon', { soon: '1' })}`)
     addAction(store, 'late', addDaysIso(today(), -2))
-    expect(dot(modulesBtn())!.classList.contains('soon')).toBe(false)
+    // Overdue and due-soon items together, as the team switcher counts them.
+    expect(count(modulesBtn())!.textContent).toBe('2')
+    expect(count(modulesBtn())!.classList.contains('soon')).toBe(false)
     pm.openInPane(0, { teamId: 'T1', ref: { kind: 'milestones' } })
-    expect(dot(modulesBtn())!.classList.contains('soon')).toBe(false)
+    expect(count(modulesBtn())!.classList.contains('soon')).toBe(false)
   })
 
   test('tooltip and aria-label carry the state', () => {

@@ -199,18 +199,19 @@ test('clamps to the viewport when opened near the right/bottom edge', () => {
   }
 })
 
-test('checked reserves a gutter on every row and ticks only the checked one', () => {
+test('current marks only that row, with aria-current and no text mark of its own', () => {
   showContextMenu(0, 0, [
-    { label: 'A', onClick: () => {}, checked: false },
-    { label: 'B', onClick: () => {}, checked: true },
+    { label: 'A', onClick: () => {}, current: false },
+    { label: 'B', onClick: () => {}, current: true },
   ])
-  const marks = Array.from(document.querySelectorAll('.tt-context-menu-check')).map((n) => n.textContent)
-  expect(marks).toEqual(['', '✓'])
+  const rows = Array.from(document.querySelectorAll('.tt-context-menu-item'))
+  expect(rows.map((r) => r.getAttribute('aria-current'))).toEqual([null, 'true'])
+  expect(rows.map((r) => r.textContent)).toEqual(['A', 'B'])
 })
 
-test('no check gutter when no item sets checked', () => {
+test('no row is current when no item sets current', () => {
   showContextMenu(0, 0, [{ label: 'A', onClick: () => {} }])
-  expect(document.querySelector('.tt-context-menu-check')).toBeNull()
+  expect(document.querySelector('.tt-context-menu-item[aria-current]')).toBeNull()
 })
 
 test('selectedIndex pre-selects and focuses that row', () => {

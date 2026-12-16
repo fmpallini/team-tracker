@@ -883,20 +883,25 @@ test('the team switcher\'s Enter/Arrow keys do not act while a modal is open (e.
   expect(document.querySelector('.tt-team-switcher-dropdown')).not.toBeNull() // still open, untouched
 })
 
-test('the team switcher marks only the active team with a ✓ (same mark as the history menu)', () => {
+test('the team switcher marks only the active team current, and shows each Alt shortcut at the right', () => {
   const { store } = setup()
   addTeam(store, 'Alpha')
   addTeam(store, 'Beta')
   store.updateNav((d) => { d.nav.activeTeamId = 'Beta' })
 
   ;(document.querySelector('.tt-sidebar-toggle') as HTMLButtonElement).click()
-  ;(document.querySelector('.tt-header-team-indicator') as HTMLElement).click()
+  const trigger = document.querySelector('.tt-header-team-indicator') as HTMLElement
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  trigger.click()
+  expect(trigger.getAttribute('aria-expanded')).toBe('true')
 
-  const marks = [...document.querySelectorAll('.tt-team-switcher-item')].map(
-    (row) => row.querySelector('.tt-team-switcher-check')?.textContent
-  )
-  expect(marks).toEqual(['', '✓'])
-  expect(document.querySelectorAll('.tt-team-switcher-item[aria-current="true"]')).toHaveLength(1)
+  const rows = [...document.querySelectorAll('.tt-team-switcher-item')]
+  expect(rows.map((row) => row.getAttribute('aria-current'))).toEqual([null, 'true'])
+  expect(rows.map((row) => row.lastElementChild?.className)).toEqual(['tt-switcher-key', 'tt-switcher-key'])
+  expect(rows.map((row) => row.lastElementChild?.textContent)).toEqual(['Alt+1', 'Alt+2'])
+
+  trigger.click()
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
 })
 
 describe('team switcher dropdown due badge', () => {

@@ -183,8 +183,9 @@ for (const size of ['M', 'XL'] as const) {
     expect(Math.abs(box.width - box.height)).toBeLessThanOrEqual(1)
     await expect(page.locator('.tt-save-pill-text')).not.toHaveText('')
     expect(await headerClashes(page)).toEqual([])
-    // The pill still switches team.
-    await team.click()
+    // The pill still switches team. Clicked on its name: this narrow, the pill's centre can fall on its due badge,
+    // which opens the team's due list instead.
+    await page.locator('.tt-header-team-indicator-label').click()
     await page.locator('.tt-team-switcher-item', { hasText: 'Other team' }).click()
     await expect(page.locator('.tt-header-team-indicator-label')).toContainText('Other team')
   })
